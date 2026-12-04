@@ -12,7 +12,6 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <Description>Orchard: free Apple Magic Keyboard, Trackpad and Mouse support for Windows.</Description>
-    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <!-- Native interop uses DllImport for readability; the source-generated form is not required here. -->
     <NoWarn>$(NoWarn);SYSLIB1054;CA1416</NoWarn>
   </PropertyGroup>
