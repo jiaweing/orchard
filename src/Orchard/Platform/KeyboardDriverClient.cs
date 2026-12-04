@@ -22,9 +22,28 @@ internal static class KeyboardDriverClient
 
     private const int ErrorCancelled = 1223;
 
-    /// <summary>The driver package is Windows 11 x64 only.</summary>
-    public static bool Supported =>
-        Environment.OSVersion.Version.Build >= 22000 && RuntimeInformation.OSArchitecture == Architecture.X64;
+    /// <summary>
+    /// Windows 11, and a prebuilt driver for this CPU in the scripts folder (prebuilt\x64, prebuilt\arm64). Without
+    /// the folder this is just the Windows check; the install script makes the final call.
+    /// </summary>
+    public static bool Supported
+    {
+        get
+        {
+            if (Environment.OSVersion.Version.Build < 22000)
+            {
+                return false;
+            }
+
+            string arch = RuntimeInformation.OSArchitecture switch
+            {
+                Architecture.X64 => "x64",
+                Architecture.Arm64 => "arm64",
+                _ => string.Empty,
+            };
+            return arch.Length > 0 && (ScriptsFolder is not { } folder || Directory.Exists(Path.Combine(folder, "prebuilt", arch)));
+        }
+    }
 
     public static string? ScriptsFolder =>
         KeyboardDriverControl.FindScripts(AppContext.BaseDirectory, File.Exists);

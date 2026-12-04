@@ -845,7 +845,7 @@ internal sealed partial class SettingsWindow : Window
         string status = KeyboardDriverControl.Describe(globeInfo.Status, globeInfo.KeyboardOnUsb);
         if (!installed && !globeInfo.Supported)
         {
-            status = "Not installed. The driver needs Windows 11 on an x64 PC.";
+            status = "Not installed. There is no build of the driver for this PC yet (it needs Windows 11 on x64 or Arm).";
         }
         else if (globeInfo.ScriptsFolder is null)
         {

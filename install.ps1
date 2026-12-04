@@ -10,6 +10,14 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Get-Process Orchard -ErrorAction SilentlyContinue | Stop-Process -Force
 Copy-Item $Source (Join-Path $dir 'Orchard.exe') -Force
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') $dir -Force -ErrorAction SilentlyContinue
+# The globe key driver's files, so the Keyboard tab can install it (the release zip carries them in drivers\keyboard).
+$keyboardDriver = Join-Path $PSScriptRoot 'drivers\keyboard'
+if (Test-Path (Join-Path $keyboardDriver 'Install-OrchardKeyboardDriver.ps1')) {
+    $target = Join-Path $dir 'drivers\keyboard'
+    Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+    Copy-Item $keyboardDriver $target -Recurse -Force
+}
 
 # Start menu shortcut.
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Orchard.lnk'
