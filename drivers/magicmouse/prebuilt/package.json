@@ -1,0 +1,8 @@
+{
+  "note": "Unsigned build of src\\ (build.ps1 -UpdatePrebuilt). Install-OrchardMagicMouseDriver.ps1 checks this hash, then signs the package with a per-PC certificate.",
+  "driverVer": "12/04/2026,1.0.0.0",
+  "umdfVersion": "2.15",
+  "files": {
+    "x64/OrchardMagicMouse.dll": "A17D33B211910B8AC29782071DF9C92956234629FA9FE3A793FD93BA3D0FEADD"
+  }
+}
