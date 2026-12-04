@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    User-mode half of the experimental Magic Mouse design: parses the touch frames that the
+    OrchardMagicMouse KMDF filter (drivers/magicmouse, not built in CI) forwards, and holds the
+    mode-switch bytes the filter sends. Plain C#, no dependencies.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Orchard.MagicMouse.Protocol</RootNamespace>
+  </PropertyGroup>
+
+</Project>

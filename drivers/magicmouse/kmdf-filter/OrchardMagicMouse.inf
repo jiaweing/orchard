@@ -1,0 +1,79 @@
+;
+; OrchardMagicMouse.inf - lower filter under the in-box Bluetooth HID driver (HidBth) for
+; Apple Magic Mouse 2 (PID 0x0269) and the USB-C Magic Mouse (PID 0x0323).
+; It reuses the in-box hidbth.inf install sections (section names checked against
+; C:\Windows\INF\hidbth.inf on Windows 11 26200) and adds OrchardMagicMouse to LowerFilters.
+;
+; SKELETON: not built, not signed, not installed anywhere yet.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ProviderName%
+CatalogFile = OrchardMagicMouse.cat
+DriverVer   = ; set by stampinf at build time
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+OrchardMagicMouse.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Orchard, NT$ARCH$.10.0...19041
+
+[Orchard.NT$ARCH$.10.0...19041]
+%MagicMouse2.DeviceDesc%    = OrchardMM_Inst, BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0269
+%MagicMouseUsbC.DeviceDesc% = OrchardMM_Inst, BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0323
+; 2009 Magic Mouse (BTHENUM\{00001124-...}_VID&000205ac_PID&030d) is left out until the
+; report 0x29 path is written. USB is left out on purpose: the mouse cannot be used while
+; its charging cable is plugged in, and Linux does not enable multitouch over USB either.
+
+[OrchardMM_Inst.NT]
+Include   = hidbth.inf
+Needs     = HIDBTH_Inst.NT
+CopyFiles = OrchardMM_CopyFiles
+
+[OrchardMM_CopyFiles]
+OrchardMagicMouse.sys
+
+[OrchardMM_Inst.NT.HW]
+Include = hidbth.inf
+Needs   = HIDBTH_Inst.NT.HW
+AddReg  = OrchardMM_HW_AddReg
+
+[OrchardMM_HW_AddReg]
+; FLG_ADDREG_TYPE_MULTI_SZ | FLG_ADDREG_APPEND
+HKR,,"LowerFilters",0x00010008,"OrchardMagicMouse"
+
+[OrchardMM_Inst.NT.Services]
+Include    = hidbth.inf
+Needs      = HIDBTH_Inst.NT.Services
+AddService = OrchardMagicMouse,,OrchardMM_Service_Inst
+
+[OrchardMM_Service_Inst]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\OrchardMagicMouse.sys
+
+[OrchardMM_Inst.NT.Wdf]
+KmdfService = OrchardMagicMouse, OrchardMM_WdfSect
+
+[OrchardMM_WdfSect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName            = "Orchard"
+ManufacturerName        = "Orchard (open source)"
+DiskName                = "Orchard Magic Mouse filter install disk"
+MagicMouse2.DeviceDesc  = "Magic Mouse 2 (Orchard multitouch filter)"
+MagicMouseUsbC.DeviceDesc = "Magic Mouse USB-C (Orchard multitouch filter)"
+ServiceDesc             = "Orchard Magic Mouse multitouch filter"
