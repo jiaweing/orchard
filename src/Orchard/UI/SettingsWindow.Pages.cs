@@ -23,7 +23,10 @@ internal sealed partial class SettingsWindow
         Button refresh = Btn("Refresh", "Btn");
         refresh.Click += (_, _) => app.Rescan();
         refresh.HorizontalAlignment = HorizontalAlignment.Right;
-        refresh.Margin = new Thickness(0, 14, 0, 0);
+        refresh.Height = 30;
+        refresh.Padding = new Thickness(12, 0, 12, 0);
+        refresh.VerticalAlignment = VerticalAlignment.Top;
+        refresh.Margin = new Thickness(0, 16, 0, 0);
         var header = new Grid();
         header.Children.Add(Section("Apple devices"));
         header.Children.Add(refresh);

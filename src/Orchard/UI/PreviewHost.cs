@@ -41,6 +41,8 @@ internal sealed class PreviewHost : ISettingsHost
     // Never the real path: preview screenshots must not show a user name.
     public string SettingsPathText => @"%APPDATA%\Orchard\settings.json";
 
+    public bool HasScanned { get; private set; }
+
     public event Action? DevicesUpdated;
 
     public void SaveSettings()
@@ -55,6 +57,7 @@ internal sealed class PreviewHost : ISettingsHost
     {
         if (sampleDevices)
         {
+            HasScanned = true;
             DevicesUpdated?.Invoke();
             return;
         }
@@ -66,8 +69,10 @@ internal sealed class PreviewHost : ISettingsHost
                 if (t.IsCompletedSuccessfully)
                 {
                     Devices = t.Result;
-                    DevicesUpdated?.Invoke();
                 }
+
+                HasScanned = true;
+                DevicesUpdated?.Invoke();
             },
             TaskScheduler.FromCurrentSynchronizationContext());
     }
@@ -90,19 +95,19 @@ internal sealed class PreviewHost : ISettingsHost
     // Example data for the preview and its screenshots. Not real devices.
     private static List<AppleDevice> Samples() =>
     [
-        Sample("Magic Keyboard", AppleDeviceKind.Keyboard, 0x029C, 87, 0x01, 0x06),
-        Sample("Magic Trackpad", AppleDeviceKind.Trackpad, 0x0265, 64, 0x0D, 0x05),
-        Sample("Magic Mouse", AppleDeviceKind.Mouse, 0x0269, 41, 0x01, 0x02),
+        Sample("Magic Keyboard", AppleDeviceKind.Keyboard, 0x029C, DeviceTransport.Bluetooth, new BatteryReading(87, false, "sample"), 0x01, 0x06),
+        Sample("Magic Trackpad", AppleDeviceKind.Trackpad, 0x0265, DeviceTransport.Usb, new BatteryReading(64, true, "sample"), 0x0D, 0x05),
+        Sample("Magic Mouse", AppleDeviceKind.Mouse, 0x0269, DeviceTransport.Bluetooth, new BatteryReading(12, false, "sample"), 0x01, 0x02),
     ];
 
-    private static AppleDevice Sample(string name, AppleDeviceKind kind, ushort pid, int battery, ushort usagePage, ushort usage) => new()
+    private static AppleDevice Sample(string name, AppleDeviceKind kind, ushort pid, DeviceTransport transport, BatteryReading? battery, ushort usagePage, ushort usage) => new()
     {
         Key = name,
         Name = name,
         Kind = kind,
         ProductId = pid,
-        Transport = DeviceTransport.Bluetooth,
-        Battery = new BatteryReading(battery, false, "sample"),
-        Collections = [new AppleCollection("sample", new HidDeviceId(0x004C, pid, DeviceTransport.Bluetooth, null, null), usagePage, usage, 0, 0, new HidCollectionCaps(usagePage, usage, [], []))],
+        Transport = transport,
+        Battery = battery,
+        Collections = [new AppleCollection("sample", new HidDeviceId(transport == DeviceTransport.Usb ? (ushort)0x05AC : (ushort)0x004C, pid, transport, null, null), usagePage, usage, 0, 0, new HidCollectionCaps(usagePage, usage, [], []))],
     };
 }

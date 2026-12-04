@@ -87,7 +87,11 @@ internal sealed partial class SettingsWindow : Window
 
         // Orchard runs a WinForms message loop (tray icon): let this WPF window get its keyboard input from it.
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
-        SourceInitialized += (_, _) => Theme.ApplyTitleBar(this);
+        SourceInitialized += (_, _) =>
+        {
+            Theme.ApplyTitleBar(this);
+            Theme.HideCaptionText(this);
+        };
         Theme.Changed += OnThemeChanged;
         app.DevicesUpdated += OnDevicesUpdated;
         Closed += (_, _) =>
@@ -151,6 +155,38 @@ internal sealed partial class SettingsWindow : Window
         Height *= scale;
         MinWidth *= scale;
         MinHeight *= scale;
+    }
+
+    /// <summary>
+    /// UI preview only: save every page as a PNG (devices.png, keyboard.png, ...) in <paramref name="folder"/>.
+    /// Draws the window's content directly, so it works with the screen off or locked. The title bar is not included.
+    /// </summary>
+    public void SavePages(string folder, double scale)
+    {
+        Directory.CreateDirectory(folder);
+        for (int i = 0; i < pages.Count; i++)
+        {
+            Nav.SelectedIndex = i;
+            UpdateLayout();
+            int w = (int)Math.Ceiling(Root.ActualWidth * scale);
+            int h = (int)Math.Ceiling(Root.ActualHeight * scale);
+            var image = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            var back = new DrawingVisual();
+            using (DrawingContext dc = back.RenderOpen())
+            {
+                dc.DrawRectangle(Background, null, new Rect(0, 0, Root.ActualWidth, Root.ActualHeight));
+            }
+
+            image.Render(back);
+            image.Render(Root);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            string name = ((AutomationProperties.GetName((ListBoxItem)Nav.Items[i]) is { Length: > 0 } n) ? n : "page" + i).ToLowerInvariant();
+            using FileStream file = File.Create(Path.Combine(folder, name + ".png"));
+            png.Save(file);
+        }
+
+        Nav.SelectedIndex = 0;
     }
 
     private void OnThemeChanged() => Theme.ApplyTitleBar(this);
@@ -433,7 +469,7 @@ internal sealed partial class SettingsWindow : Window
 
         if (app.Devices.Count == 0)
         {
-            TextBlock empty = Text("No Apple keyboard, trackpad or mouse found", "Body");
+            TextBlock empty = Text(app.HasScanned ? "No Apple keyboard, trackpad or mouse found" : "Looking for devices…", "Body");
             empty.Margin = new Thickness(18, 16, 18, 16);
             empty.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             deviceList.Children.Add(empty);
@@ -454,7 +490,7 @@ internal sealed partial class SettingsWindow : Window
 
         var mice = app.Devices.Where(d => d.Kind == AppleDeviceKind.Mouse).ToList();
         mouseStatus.Text = mice.Count == 0
-            ? "No Magic Mouse found."
+            ? app.HasScanned ? "No Magic Mouse found." : "Looking for devices…"
             : string.Join(Environment.NewLine, mice.Select(m => $"{m.Name} connected over {m.TransportText}" + (m.Battery is { } b ? $", battery {b.Percent}%" : string.Empty) + "."));
 
         bool appleKeyboard = app.Devices.Any(d => d.Kind == AppleDeviceKind.Keyboard);

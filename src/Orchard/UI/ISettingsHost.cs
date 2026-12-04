@@ -24,6 +24,9 @@ internal interface ISettingsHost
     /// <summary>Where settings are stored, as shown on the About page.</summary>
     string SettingsPathText { get; }
 
+    /// <summary>False until the first device scan has finished (a scan can take several seconds).</summary>
+    bool HasScanned { get; }
+
     event Action? DevicesUpdated;
 
     void SaveSettings();

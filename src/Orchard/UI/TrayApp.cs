@@ -21,15 +21,16 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private readonly RegisteredWaitHandle showWait;
     private readonly ToolStripMenuItem pauseItem;
     private readonly ToolStripMenuItem fkeysItem;
-    private readonly Icon icon;
+    private Icon icon;
     private SettingsWindow? form;
+    private BatteryFlyout? flyout;
 
     public TrayApp(SettingsStore store, EventWaitHandle showEvent, bool openSettings)
     {
         this.store = store;
         Settings = store.Load();
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        icon = AppIcon.Load();
+        icon = AppIcon.Tray(Theme.TaskbarIsLight);
 
         input = new InputService(Settings.Keyboard);
         input.ActionRequested += a => brightness.Change(a == MacAction.BrightnessUp ? 1 : a == MacAction.BrightnessDown ? -1 : 0);
@@ -51,7 +52,17 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             out pauseItem);
 
         tray = new NotifyIcon { Icon = icon, Text = "Orchard", ContextMenuStrip = menu, Visible = true };
+        Theme.Changed += UpdateTrayIcon;
+        // Left click: the battery panel. Double click: the settings window. Right click: the menu.
         tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                flyout ??= new BatteryFlyout(this, ShowSettings);
+                flyout.Toggle(Cursor.Position);
+            }
+        };
+        tray.MouseDoubleClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
             {
@@ -91,6 +102,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     public bool IsPreview => false;
 
     public string SettingsPathText => SettingsStore.DefaultPath;
+
+    public bool HasScanned { get; private set; }
 
     public event Action? DevicesUpdated;
 
@@ -150,6 +163,11 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                     Devices = t.Result;
                     CheckBatteries();
                     UpdateTooltip();
+                }
+
+                if (t.IsCompletedSuccessfully || !HasScanned)
+                {
+                    HasScanned = true;
                     DevicesUpdated?.Invoke();
                 }
             },
@@ -159,6 +177,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     protected override void ExitThreadCore()
     {
         tray.Visible = false;
+        flyout?.Close();
         form?.Close();
         base.ExitThreadCore();
     }
@@ -167,12 +186,14 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         if (disposing)
         {
+            Theme.Changed -= UpdateTrayIcon;
             showWait.Unregister(null);
             batteryTimer.Dispose();
             rescanDebounce.Dispose();
             input.Dispose();
             tray.Dispose();
             icon.Dispose();
+            flyout?.Close();
             form?.Close();
         }
 
@@ -238,6 +259,15 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                 tray.ShowBalloonTip(10_000, "Low battery", $"{d.Name} is at {b.Percent}%. Charge it soon.", ToolTipIcon.Warning);
             }
         }
+    }
+
+    // Windows switched between light and dark: the taskbar may have changed colour, so draw the matching mark.
+    private void UpdateTrayIcon()
+    {
+        Icon old = icon;
+        icon = AppIcon.Tray(Theme.TaskbarIsLight);
+        tray.Icon = icon;
+        old.Dispose();
     }
 
     private void UpdateTooltip() =>

@@ -31,6 +31,8 @@ internal static class Theme
         ("ThumbOff", 0xFFFFFF, 0xFAFAFA),
         ("Popup", 0xFFFFFF, 0x27272A),
         ("PopupHover", 0xF4F4F5, 0x3F3F46),
+        ("Flyout", 0xFFFFFF, 0x18181B),
+        ("Tile", 0xF4F4F5, 0x27272A),
         ("ScrollThumb", 0xD4D4D8, 0x3F3F46),
         ("Ring", 0xA1A1AA, 0x71717A),
         ("Danger", 0xDC2626, 0xF87171),
@@ -42,7 +44,10 @@ internal static class Theme
     /// <summary>Set by the UI preview to show one theme without changing Windows.</summary>
     public static bool? ForceDark { get; set; }
 
-    public static bool IsDark => ForceDark ?? WindowsAppsUseDark();
+    public static bool IsDark => ForceDark ?? !PersonalizeIsLight("AppsUseLightTheme", whenMissing: true);
+
+    /// <summary>The taskbar's colour, which Windows sets apart from the app theme. Decides which tray icon is drawn.</summary>
+    public static bool TaskbarIsLight => PersonalizeIsLight("SystemUsesLightTheme", whenMissing: false);
 
     /// <summary>Raised on the UI thread after Windows switched between light and dark.</summary>
     public static event Action? Changed;
@@ -86,6 +91,22 @@ internal static class Theme
 
     /// <summary>Match the title bar to the window: dark caption when dark, caption colour equal to the background, no frame line.</summary>
     public static void ApplyTitleBar(System.Windows.Window window) => ApplyFrame(new WindowInteropHelper(window).Handle, "Bg", caption: true);
+
+    /// <summary>
+    /// Leave the title bar empty apart from the window buttons. The window shows its own name and mark in the sidebar;
+    /// the taskbar and Alt+Tab still get the title and icon.
+    /// </summary>
+    public static void HideCaptionText(System.Windows.Window window)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var options = new WtaOptions { Flags = WtncaNoDrawCaption | WtncaNoDrawIcon, Mask = WtncaNoDrawCaption | WtncaNoDrawIcon };
+        _ = SetWindowThemeAttribute(hwnd, WtaNonClient, ref options, Marshal.SizeOf<WtaOptions>());
+    }
 
     public static void ApplyFrame(IntPtr hwnd, string backgroundKey, bool caption)
     {
@@ -152,16 +173,16 @@ internal static class Theme
         }
     }
 
-    private static bool WindowsAppsUseDark()
+    private static bool PersonalizeIsLight(string valueName, bool whenMissing)
     {
         try
         {
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("AppsUseLightTheme") is int light && light == 0;
+            return key?.GetValue(valueName) is int light ? light != 0 : whenMissing;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
-            return false;
+            return whenMissing;
         }
     }
 
@@ -176,6 +197,20 @@ internal static class Theme
     private const int DwmCornerRound = 2;
     private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
 
+    private const int WtaNonClient = 1;
+    private const uint WtncaNoDrawCaption = 1;
+    private const uint WtncaNoDrawIcon = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WtaOptions
+    {
+        public uint Flags;
+        public uint Mask;
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("uxtheme.dll")]
+    private static extern int SetWindowThemeAttribute(IntPtr hwnd, int attribute, ref WtaOptions options, int size);
 }
