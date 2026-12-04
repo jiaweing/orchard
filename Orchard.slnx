@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Orchard.Core/Orchard.Core.csproj" />
+    <Project Path="src/Orchard/Orchard.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Orchard.Core.Tests/Orchard.Core.Tests.csproj" />
+  </Folder>
+</Solution>

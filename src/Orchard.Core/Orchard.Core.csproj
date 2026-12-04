@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Orchard.Core</RootNamespace>
+    <Description>Platform-independent mapping logic for Orchard: device IDs, HID report parsing, key remapping, gesture presets, settings.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Orchard.Core.Tests" />
+  </ItemGroup>
+
+</Project>
