@@ -1,7 +1,7 @@
 /*
  * Orchard keyboard driver (UMDF 2 HID minidriver for Apple Magic Keyboards over USB).
  *
- * Stack on USB\VID_05AC&PID_0320&MI_01, top to bottom:
+ * Stack on USB\VID_05AC&PID_0320&MI_01 (also PID 0321 and 0322, the Touch ID models), top to bottom:
  *   kbdhid / HID clients -> HIDClass + mshidumdf (Microsoft) -> WUDFRd + OrchardKeyboard.dll (this driver)
  *   -> usbccgp (Microsoft). The driver replaces hidusb: it reads the keyboard's interrupt endpoint,
  *   rewrites the Fn/globe bit with FnRemap.c and hands every report to HIDClass. The report

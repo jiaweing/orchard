@@ -171,6 +171,26 @@ static const uint8_t kSeparateFnReport[] = {
     0xC0,
 };
 
+/* The A3203's real Bluetooth report descriptor (189 bytes), byte for byte as Windows' Bluetooth stack
+   cached it from the keyboard's SDP record (HIDDescriptorList, attribute 0x0206) on the build PC. The
+   same bytes are published by mtoof/OpenMagicKeyboard (tools/DriverTests/main.cpp, MIT). Report 1 has
+   the USB layout (Fn = wire byte 9, mask 0x02), but Fn is on page 0xFF01, byte 2 is a constant field
+   that also names usage FF00:0003, the key array stops at 0x65, and report 0x90 is the battery. */
+static const uint8_t kMagicKeyboard0320Bluetooth[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x15, 0x00, 0x25, 0x01, 0x19, 0xE0,
+    0x29, 0xE7, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01,
+    0x29, 0x05, 0x91, 0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x03, 0x95, 0x08, 0x75, 0x01, 0x15, 0x00,
+    0x25, 0x01, 0x06, 0x00, 0xFF, 0x09, 0x03, 0x81, 0x03, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25,
+    0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0x95, 0x01, 0x75, 0x01, 0x15, 0x00, 0x25,
+    0x01, 0x05, 0x0C, 0x09, 0x00, 0x81, 0x01, 0x95, 0x01, 0x75, 0x01, 0x06, 0x01, 0xFF, 0x09, 0x03,
+    0x81, 0x02, 0x05, 0x0C, 0x09, 0x00, 0x95, 0x01, 0x75, 0x01, 0x81, 0x01, 0x0A, 0x9E, 0x01, 0x95,
+    0x01, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x04, 0x81, 0x03, 0x06, 0x02, 0xFF, 0x09, 0x55,
+    0x85, 0x55, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0xB1, 0xA2, 0xC0, 0x06, 0x00,
+    0xFF, 0x09, 0x14, 0xA1, 0x01, 0x85, 0x90, 0x05, 0x84, 0x75, 0x01, 0x95, 0x03, 0x15, 0x00, 0x25,
+    0x01, 0x09, 0x61, 0x05, 0x85, 0x09, 0x44, 0x09, 0x46, 0x81, 0x02, 0x95, 0x05, 0x81, 0x01, 0x75,
+    0x08, 0x95, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x09, 0x65, 0x81, 0x02, 0xC0,
+};
+
 /* --------------------------------------------------------------------------------------------- */
 /* Helpers                                                                                       */
 /* --------------------------------------------------------------------------------------------- */
@@ -628,6 +648,90 @@ TEST(Ring_FifoOrder_DropOldest_Clear)
     }
 }
 
+/* --- Bluetooth report layout (real descriptor) ----------------------------------------------- */
+
+static FNREMAP_LAYOUT ParseBluetooth0320(void)
+{
+    FNREMAP_LAYOUT layout;
+    int ok = FnRemapParseDescriptor(kMagicKeyboard0320Bluetooth, sizeof(kMagicKeyboard0320Bluetooth), &layout);
+    CHECK(ok == 1);
+    return layout;
+}
+
+TEST(Bluetooth_Parse_RealDescriptor_Layout)
+{
+    FNREMAP_LAYOUT l = ParseBluetooth0320();
+    CHECK_EQ(sizeof(kMagicKeyboard0320Bluetooth), 189);
+    CHECK_EQ(l.Valid, 1);
+    CHECK_EQ(l.UsesReportIds, 1);
+    CHECK_EQ(l.ReportId, 1);
+    CHECK_EQ(l.ReportBits, 72);            /* 10-byte report with its ID, as over USB */
+    CHECK_EQ(l.FnUsage, 0xFF010003u);      /* page 0xFF01 on Bluetooth (0x00FF on USB) */
+    CHECK_EQ(l.FnBit, 65);                 /* wire byte 9, mask 0x02 */
+    CHECK_EQ(l.FnSize, 1);
+    CHECK_EQ(l.LeftCtrlBit, 0);
+    CHECK_EQ(l.F24Kind, FnRemapF24Unavailable); /* key array stops at 0x65, so F24 (0x73) cannot be sent */
+    CHECK_EQ(l.MaxInputReportBytes, 10);   /* report 1; the battery report 0x90 is 3 bytes */
+}
+
+TEST(Bluetooth_ConstantFF00Byte_IsNotFn)
+{
+    /* Byte 2 is a constant field that names usage FF00:0003. Garbage there must never count as Fn. */
+    FNREMAP_LAYOUT l = ParseBluetooth0320();
+    uint8_t r[10], copy[10];
+    MakeReport(r, 0, NULL, 0, 0);
+    r[2] = 0xFF;
+    memcpy(copy, r, sizeof(r));
+    CHECK_EQ(FnRemapIsFnDown(&l, r, sizeof(r)), 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
+    CHECK(memcmp(r, copy, sizeof(r)) == 0);
+}
+
+TEST(Bluetooth_LeftCtrl_FnPlusK_AndRelease)
+{
+    FNREMAP_LAYOUT l = ParseBluetooth0320();
+    uint8_t k = 0x0E;
+    uint8_t r[10];
+    MakeReport(r, 0, &k, 1, 1);
+    r[9] |= 0x08; /* the Lock key (Consumer 0x19E) held as well stays as it is */
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
+    CHECK_EQ(r[1], 0x01);
+    CHECK_EQ(r[3], 0x0E);
+    CHECK_EQ(r[9], 0x0A);
+    MakeReport(r, 0, &k, 1, 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
+    CHECK_EQ(r[1], 0x00);
+}
+
+TEST(Bluetooth_F24Mode_And_BatteryReport_Untouched)
+{
+    FNREMAP_LAYOUT l = ParseBluetooth0320();
+    uint8_t r[10], copy[10];
+    uint8_t battery[3] = { 0x90, 0x03, 0x5D };
+    MakeReport(r, 0, NULL, 0, 1);
+    memcpy(copy, r, sizeof(r));
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, sizeof(r)), 0); /* no F24 slot on Bluetooth: report unchanged */
+    CHECK(memcmp(r, copy, sizeof(r)) == 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, battery, sizeof(battery)), 0);
+    CHECK_EQ(battery[1], 0x03);
+    CHECK_EQ(battery[2], 0x5D);
+}
+
+TEST(Ring_HoldsLongReports)
+{
+    /* Touch ID models declare input reports of several hundred bytes; a slot must hold one whole. */
+    static FNREMAP_RING ring;
+    static uint8_t in[704], out[704];
+    int i;
+    for (i = 0; i < (int)sizeof(in); i++) {
+        in[i] = (uint8_t)(i * 7);
+    }
+    FnRemapRingInit(&ring);
+    FnRemapRingPush(&ring, in, sizeof(in));
+    CHECK_EQ(FnRemapRingPop(&ring, out, sizeof(out)), sizeof(in));
+    CHECK(memcmp(in, out, sizeof(in)) == 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
@@ -652,6 +756,11 @@ int main(void)
     RUN(Fuzz_ParserAndApplyAreMemorySafe);
     RUN(ParseMode_Names);
     RUN(Ring_FifoOrder_DropOldest_Clear);
+    RUN(Bluetooth_Parse_RealDescriptor_Layout);
+    RUN(Bluetooth_ConstantFF00Byte_IsNotFn);
+    RUN(Bluetooth_LeftCtrl_FnPlusK_AndRelease);
+    RUN(Bluetooth_F24Mode_And_BatteryReport_Untouched);
+    RUN(Ring_HoldsLongReports);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

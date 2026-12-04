@@ -99,7 +99,9 @@ const char* FnRemapModeName(FNREMAP_MODE Mode);
  * so keeping the newest one can never leave a key stuck.
  */
 #define FNREMAP_RING_SLOTS 64
-#define FNREMAP_RING_SLOT_BYTES 256
+/* Room for the longest input report seen on Apple keyboards (the Touch ID models declare reports of
+   several hundred bytes), so a read never has to be shorter than a report. */
+#define FNREMAP_RING_SLOT_BYTES 1024
 
 typedef struct FNREMAP_RING {
     uint32_t Head;  /* next slot to read */

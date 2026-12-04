@@ -1,5 +1,5 @@
 ;
-; OrchardKeyboard.inf - Orchard keyboard driver for Apple Magic Keyboards over USB.
+; OrchardKeyboard.inf - Orchard keyboard driver for Apple Magic Keyboards over USB (x64 and ARM64).
 ;
 ; A UMDF 2 HID minidriver that replaces Windows' hidusb on the keyboard's USB interface MI_01, so the
 ; Fn/globe key reaches Windows (as Left Ctrl by default). Stack: HIDClass + mshidumdf (function driver),
@@ -16,7 +16,7 @@ Signature   = "$WINDOWS NT$"
 Class       = HIDClass
 ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider    = %Provider%
-DriverVer   = 12/04/2026,1.0.0.0
+DriverVer   = 12/04/2026,1.1.0.0
 CatalogFile = OrchardKeyboard.cat
 PnpLockdown = 1
 
@@ -30,15 +30,20 @@ DefaultDestDir = 13
 OrchardKeyboard.dll = 1
 
 [Manufacturer]
-%Mfg% = Orchard, NTamd64.10.0...22000
+%Mfg% = Orchard, NTamd64.10.0...22000, NTarm64.10.0...22000
 
-; One line per keyboard model and interface. The driver reads each keyboard's own report descriptor and
-; finds the Fn bit there, so other models need only a line here once they have been tested:
-;   USB\VID_05AC&PID_0321&MI_01  Magic Keyboard with Touch ID (USB-C, 2024)
-;   USB\VID_05AC&PID_0322&MI_01  Magic Keyboard with Touch ID and Numeric Keypad (USB-C, 2024)
-; Bluetooth needs a different stack (HID over Bluetooth) and is not covered by this INF.
+; One line per keyboard model, always the keyboard interface MI_01. The driver reads each keyboard's own
+; report descriptor and finds the Fn bit there; if it finds none, reports pass through unchanged.
+; Bluetooth cannot be covered by a user-mode driver (see docs/keyboard-driver.md, "Bluetooth").
 [Orchard.NTamd64.10.0...22000]
 %Kbd0320.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0320&MI_01
+%Kbd0321.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0321&MI_01
+%Kbd0322.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0322&MI_01
+
+[Orchard.NTarm64.10.0...22000]
+%Kbd0320.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0320&MI_01
+%Kbd0321.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0321&MI_01
+%Kbd0322.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0322&MI_01
 
 [OrchardKeyboard_Install.NT]
 CopyFiles = OrchardKeyboard_CopyFiles
@@ -85,3 +90,5 @@ Provider           = "Orchard"
 Mfg                = "Apple (Orchard driver)"
 DiskName           = "Orchard keyboard driver"
 Kbd0320.DeviceDesc = "Apple Magic Keyboard (Orchard Fn driver)"
+Kbd0321.DeviceDesc = "Apple Magic Keyboard with Touch ID (Orchard Fn driver)"
+Kbd0322.DeviceDesc = "Apple Magic Keyboard with Touch ID and Numeric Keypad (Orchard Fn driver)"
