@@ -5,6 +5,8 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+- Keyboard driver (experimental, USB only): a small user-mode (UMDF 2) driver for the Magic Keyboard USB-C (A3203, PID 0x0320) that makes the globe/Fn key reach Windows as Left Ctrl (or F24 for Orchard's Fn layer, or nothing), switchable without a restart. Every other key passes through unchanged and no key is logged. The install script signs the driver on your PC with a per-PC certificate and deletes its private key; no test signing, Secure Boot untouched. It undoes itself unless you hold globe and press K on the Apple keyboard within 90 seconds, and a safety task removes it after 10 minutes or at the next start-up if the install was never confirmed. See docs/keyboard-driver.md. The win-x64 zip carries it in `drivers/keyboard`.
+
 ## [0.3.0] - 2026-12-04
 
 Preview build. A new look, and a battery panel in the tray.

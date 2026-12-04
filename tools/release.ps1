@@ -89,6 +89,17 @@ if (-not $NoBuild) {
     Copy-Item (Join-Path $pub '*') $stage -Recurse
     Get-ChildItem $stage -Filter '*.pdb' -Recurse | Remove-Item -Force
     Copy-Item install.ps1, uninstall.ps1, LICENSE, README.md $stage
+
+    # Keyboard driver (x64 only so far): INF, unsigned prebuilt DLL with its pinned hash, and the scripts
+    # that sign it on the user's PC at install time. See docs/keyboard-driver.md.
+    if ($rid -eq 'win-x64') {
+      $kbd = Join-Path $stage 'drivers/keyboard'
+      New-Item -ItemType Directory -Force (Join-Path $kbd 'prebuilt/x64') | Out-Null
+      Copy-Item drivers/keyboard/OrchardKeyboard.inf, drivers/keyboard/Install-OrchardKeyboardDriver.ps1,
+        drivers/keyboard/Uninstall-OrchardKeyboardDriver.ps1 $kbd
+      Copy-Item drivers/keyboard/prebuilt/package.json (Join-Path $kbd 'prebuilt')
+      Copy-Item drivers/keyboard/prebuilt/x64/OrchardKeyboard.dll (Join-Path $kbd 'prebuilt/x64')
+    }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $out "Orchard-$version-$rid.zip") -CompressionLevel Optimal
 
     # Standalone exe per architecture, so "download Orchard.exe and install.ps1" keeps working.

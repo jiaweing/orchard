@@ -1,0 +1,658 @@
+/*
+ * Unit tests for drivers/keyboard/src/FnRemap.c, the code the Orchard keyboard driver uses to find the
+ * Fn/globe bit and rewrite keyboard reports. Plain C, no hardware: build and run with
+ *     pwsh drivers/keyboard/build.ps1 -Test
+ *
+ * The Magic Keyboard A3203 (USB-C 2024, PID 0x0320) descriptor below is rebuilt from the published
+ * capability dump of its MI_01 interface (mtoof/OpenMagicKeyboard docs/hid-findings.md, MIT): report ID 1
+ * is 10 bytes, modifiers E0-E7, a six-byte key array 0x00-0xFF at data bit 16, Fn = page 0x00FF usage 3
+ * at data bit 65 (wire byte 9, mask 0x02), plus Consumer 0xB8 / 0x40 / 0x19E buttons; consumer report
+ * 0x52 and vendor report 0x3F (64 bytes) live in their own collections. The real descriptor is read
+ * from the keyboard at run time; these tests check the parser against that published layout.
+ *
+ * Copyright (c) Orchard contributors. MIT licence.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../src/FnRemap.h"
+
+static int g_failures = 0;
+static int g_checks = 0;
+static const char* g_test = "";
+
+#define CHECK(cond)                                                                                     \
+    do {                                                                                                \
+        g_checks++;                                                                                     \
+        if (!(cond)) {                                                                                  \
+            g_failures++;                                                                               \
+            printf("  FAIL %s (line %d): %s\n", g_test, __LINE__, #cond);                               \
+        }                                                                                               \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                                                  \
+    do {                                                                                                \
+        unsigned long long _a = (unsigned long long)(a), _b = (unsigned long long)(b);                  \
+        g_checks++;                                                                                     \
+        if (_a != _b) {                                                                                 \
+            g_failures++;                                                                               \
+            printf("  FAIL %s (line %d): %s == %s (0x%llX != 0x%llX)\n", g_test, __LINE__, #a, #b, _a, _b); \
+        }                                                                                               \
+    } while (0)
+
+#define TEST(name) static void name(void)
+#define RUN(name)                                                                                       \
+    do {                                                                                                \
+        int before = g_failures;                                                                        \
+        g_test = #name;                                                                                 \
+        name();                                                                                         \
+        printf("%s %s\n", g_failures == before ? "pass" : "FAIL", #name);                               \
+    } while (0)
+
+/* --------------------------------------------------------------------------------------------- */
+/* Descriptors                                                                                   */
+/* --------------------------------------------------------------------------------------------- */
+
+static const uint8_t kMagicKeyboard0320[] = {
+    0x05, 0x01,       /* Usage Page (Generic Desktop) */
+    0x09, 0x06,       /* Usage (Keyboard) */
+    0xA1, 0x01,       /* Collection (Application) */
+    0x85, 0x01,       /*   Report ID (1) */
+    0x05, 0x07,       /*   Usage Page (Keyboard) */
+    0x19, 0xE0,       /*   Usage Minimum (Left Control) */
+    0x29, 0xE7,       /*   Usage Maximum (Right GUI) */
+    0x15, 0x00,       /*   Logical Minimum (0) */
+    0x25, 0x01,       /*   Logical Maximum (1) */
+    0x75, 0x01,       /*   Report Size (1) */
+    0x95, 0x08,       /*   Report Count (8) */
+    0x81, 0x02,       /*   Input (Data,Var,Abs)          data bits 0-7 */
+    0x95, 0x01,       /*   Report Count (1) */
+    0x75, 0x08,       /*   Report Size (8) */
+    0x81, 0x01,       /*   Input (Const)                 bits 8-15 */
+    0x95, 0x05,       /*   Report Count (5) */
+    0x75, 0x01,       /*   Report Size (1) */
+    0x05, 0x08,       /*   Usage Page (LEDs) */
+    0x19, 0x01,       /*   Usage Minimum (Num Lock) */
+    0x29, 0x05,       /*   Usage Maximum (Kana) */
+    0x91, 0x02,       /*   Output (Data,Var,Abs) */
+    0x95, 0x01,       /*   Report Count (1) */
+    0x75, 0x03,       /*   Report Size (3) */
+    0x91, 0x01,       /*   Output (Const) */
+    0x95, 0x06,       /*   Report Count (6) */
+    0x75, 0x08,       /*   Report Size (8) */
+    0x15, 0x00,       /*   Logical Minimum (0) */
+    0x26, 0xFF, 0x00, /*   Logical Maximum (255) */
+    0x05, 0x07,       /*   Usage Page (Keyboard) */
+    0x19, 0x00,       /*   Usage Minimum (0) */
+    0x2A, 0xFF, 0x00, /*   Usage Maximum (255) */
+    0x81, 0x00,       /*   Input (Data,Array,Abs)        bits 16-63 */
+    0x75, 0x01,       /*   Report Size (1) */
+    0x95, 0x01,       /*   Report Count (1) */
+    0x15, 0x00,       /*   Logical Minimum (0) */
+    0x25, 0x01,       /*   Logical Maximum (1) */
+    0x05, 0x0C,       /*   Usage Page (Consumer) */
+    0x09, 0xB8,       /*   Usage (Eject) */
+    0x81, 0x02,       /*   Input (Data,Var,Abs)          bit 64 */
+    0x06, 0xFF, 0x00, /*   Usage Page (0x00FF, Apple) */
+    0x09, 0x03,       /*   Usage (3, Fn) */
+    0x81, 0x02,       /*   Input (Data,Var,Abs)          bit 65 */
+    0x05, 0x0C,       /*   Usage Page (Consumer) */
+    0x0A, 0x9E, 0x01, /*   Usage (AL Terminal Lock) */
+    0x81, 0x02,       /*   Input                         bit 66 */
+    0x09, 0x40,       /*   Usage (Menu) */
+    0x81, 0x02,       /*   Input                         bit 67 */
+    0x95, 0x04,       /*   Report Count (4) */
+    0x81, 0x01,       /*   Input (Const)                 bits 68-71 */
+    0xC0,             /* End Collection */
+
+    0x05, 0x0C,       /* Usage Page (Consumer) */
+    0x09, 0x01,       /* Usage (Consumer Control) */
+    0xA1, 0x01,       /* Collection (Application) */
+    0x85, 0x52,       /*   Report ID (0x52) */
+    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01,
+    0x09, 0xCD, 0x81, 0x02, /* Play/Pause */
+    0x09, 0xB3, 0x81, 0x02, /* Fast Forward */
+    0x09, 0xB4, 0x81, 0x02, /* Rewind */
+    0x09, 0xB5, 0x81, 0x02, /* Next */
+    0x09, 0xB6, 0x81, 0x02, /* Previous */
+    0x95, 0x03, 0x81, 0x01,
+    0x85, 0x09,       /*   Report ID (9) */
+    0x06, 0x01, 0xFF, /*   Usage Page (0xFF01) */
+    0x09, 0x0B,       /*   Usage (0x0B) */
+    0x75, 0x08, 0x95, 0x03, 0x26, 0xFF, 0x00,
+    0xB1, 0x02,       /*   Feature (Data,Var,Abs) */
+    0xC0,
+
+    0x06, 0x00, 0xFF, /* Usage Page (0xFF00) */
+    0x09, 0x06,       /* Usage (6) */
+    0xA1, 0x01,       /* Collection (Application) */
+    0x85, 0x3F,       /*   Report ID (0x3F) */
+    0x09, 0x06, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40,
+    0x81, 0x22,       /*   Input (Data,Var,Abs,NoPref) 64 bytes */
+    0xC0,
+};
+
+/* Same keyboard report, but Fn declared with a 4-byte usage on page 0xFF01 (2021 BLE firmware style),
+   inside Push/Pop, and the key array ending at 0x65 like many boot keyboards (F24 not reachable). */
+static const uint8_t kFnFF01NoF24[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
+    0x85, 0x01,
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+    0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
+    0xA4,                         /* Push */
+    0x75, 0x01, 0x95, 0x01, 0x15, 0x00, 0x25, 0x01,
+    0x0B, 0x03, 0x00, 0x01, 0xFF, /* Usage (0xFF010003) */
+    0x81, 0x02,                   /* bit 64 */
+    0xB4,                         /* Pop: Report Size 8 again */
+    0x95, 0x01, 0x81, 0x01,       /* 8 constant bits 65-72 (only 1 bit wide if Pop failed) */
+    0xC0,
+};
+
+/* No report IDs at all, one-bit-per-key (NKRO) bitmap 0x00-0x7F, Fn at the end. */
+static const uint8_t kNkroNoIds[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    0x19, 0x00, 0x29, 0x7F, 0x95, 0x80, 0x81, 0x02, /* bits 8-135 */
+    0x06, 0x00, 0xFF, 0x09, 0x03, 0x95, 0x01, 0x81, 0x02, /* bit 136 = Fn (page 0xFF00) */
+    0x95, 0x07, 0x81, 0x01,
+    0xC0,
+};
+
+/* Aluminium Apple Wireless Keyboard style: Fn in its own vendor report 0x11, no modifiers there. */
+static const uint8_t kSeparateFnReport[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    0x95, 0x06, 0x75, 0x08, 0x26, 0xFF, 0x00, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x81, 0x00,
+    0xC0,
+    0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x11,
+    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x09, 0x03, 0x81, 0x02, 0x95, 0x07, 0x81, 0x01,
+    0xC0,
+};
+
+/* --------------------------------------------------------------------------------------------- */
+/* Helpers                                                                                       */
+/* --------------------------------------------------------------------------------------------- */
+
+static FNREMAP_LAYOUT Parse0320(void)
+{
+    FNREMAP_LAYOUT layout;
+    int ok = FnRemapParseDescriptor(kMagicKeyboard0320, sizeof(kMagicKeyboard0320), &layout);
+    CHECK(ok == 1);
+    return layout;
+}
+
+/* Report ID 1: [1][mods][0][k1..k6][buttons]; buttons bit 1 = Fn. */
+static void MakeReport(uint8_t* r, uint8_t mods, const uint8_t* keys, int nkeys, int fn)
+{
+    int i;
+    memset(r, 0, 10);
+    r[0] = 0x01;
+    r[1] = mods;
+    for (i = 0; i < nkeys && i < 6; i++) {
+        r[3 + i] = keys[i];
+    }
+    r[9] = (uint8_t)(fn ? 0x02 : 0x00);
+}
+
+static uint32_t g_rand = 0x12345678u;
+static uint32_t NextRand(void)
+{
+    g_rand = g_rand * 1664525u + 1013904223u;
+    return g_rand >> 8;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* Tests                                                                                         */
+/* --------------------------------------------------------------------------------------------- */
+
+TEST(Parse_MagicKeyboard0320_Layout)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    CHECK_EQ(l.Valid, 1);
+    CHECK_EQ(l.UsesReportIds, 1);
+    CHECK_EQ(l.ReportId, 1);
+    CHECK_EQ(l.ReportBits, 72);
+    CHECK_EQ(l.FnUsage, 0x00FF0003u);
+    CHECK_EQ(l.FnBit, 65);
+    CHECK_EQ(l.FnSize, 1);
+    CHECK_EQ(l.LeftCtrlBit, 0);
+    CHECK_EQ(l.F24Kind, FnRemapF24Array);
+    CHECK_EQ(l.ArrayBit, 16);
+    CHECK_EQ(l.ArrayElementBits, 8);
+    CHECK_EQ(l.ArrayCount, 6);
+    CHECK_EQ(l.ArrayF24Value, 0x73);
+    CHECK_EQ(l.ArrayEmptyValue, 0);
+    CHECK_EQ(l.ArrayHasRollover, 1);
+    CHECK_EQ(l.ArrayRolloverValue, 1);
+    CHECK_EQ(l.MaxInputReportBytes, 65); /* vendor report 0x3F: ID + 64 bytes */
+}
+
+TEST(LeftCtrl_FnAlone_SetsLeftCtrl)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10];
+    MakeReport(r, 0, NULL, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
+    CHECK_EQ(r[1], 0x01);
+    CHECK_EQ(r[9], 0x02); /* the vendor Fn bit stays; Windows ignores it */
+}
+
+TEST(LeftCtrl_FnPlusK_IsCtrlK)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t k = 0x0E; /* K */
+    uint8_t r[10];
+    MakeReport(r, 0, &k, 1, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
+    CHECK_EQ(r[1], 0x01);
+    CHECK_EQ(r[3], 0x0E);
+}
+
+TEST(LeftCtrl_FnUp_ReportUnchanged)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t k = 0x0E;
+    uint8_t r[10], copy[10];
+    MakeReport(r, 0x02 /* Left Shift */, &k, 1, 0);
+    memcpy(copy, r, sizeof(r));
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
+    CHECK(memcmp(r, copy, sizeof(r)) == 0);
+}
+
+TEST(LeftCtrl_RealLeftCtrlHeld_NoChange)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10];
+    MakeReport(r, 0x01, NULL, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
+    CHECK_EQ(r[1], 0x01);
+}
+
+TEST(LeftCtrl_OtherModifiersKept)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10];
+    MakeReport(r, 0xF6 /* every modifier but Left Ctrl and Left Alt... */, NULL, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
+    CHECK_EQ(r[1], 0xF7);
+}
+
+/* Windows tracks key state from successive reports. Simulate what it would see. */
+TEST(LeftCtrl_ReleaseSequences_NoStuckCtrl)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t k = 0x0E, a = 0x04;
+    uint8_t both[2] = { 0x0E, 0x04 };
+    uint8_t r[10];
+
+    /* Fn down, K down, Fn+K released in the SAME report. */
+    MakeReport(r, 0, NULL, 0, 1); FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1] & 1, 1);
+    MakeReport(r, 0, &k, 1, 1);   FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1] & 1, 1);
+    MakeReport(r, 0, NULL, 0, 0); FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1] & 1, 0); CHECK_EQ(r[3], 0);
+
+    /* Fn released first while K is still held. */
+    MakeReport(r, 0, &k, 1, 1);   FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1] & 1, 1);
+    MakeReport(r, 0, &k, 1, 0);   FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1] & 1, 0); CHECK_EQ(r[3], 0x0E);
+    MakeReport(r, 0, NULL, 0, 0); FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1], 0);
+
+    /* Fn + two keys, everything released at once, with Shift held across. */
+    MakeReport(r, 0x02, both, 2, 1); FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1], 0x03);
+    MakeReport(r, 0x02, &a, 1, 1);   FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1], 0x03);
+    MakeReport(r, 0x02, NULL, 0, 0); FnRemapApply(&l, FnRemapLeftCtrl, r, 10); CHECK_EQ(r[1], 0x02);
+}
+
+TEST(OtherReports_PassThroughByteForByte)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t consumer[2] = { 0x52, 0xFF };
+    uint8_t vendor[65];
+    uint8_t copy[65];
+    int i;
+    for (i = 0; i < 65; i++) {
+        vendor[i] = (uint8_t)(0xFF - i);
+    }
+    vendor[0] = 0x3F;
+    memcpy(copy, vendor, sizeof(vendor));
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, consumer, sizeof(consumer)), 0);
+    CHECK_EQ(consumer[1], 0xFF);
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, vendor, sizeof(vendor)), 0);
+    CHECK(memcmp(vendor, copy, sizeof(vendor)) == 0);
+}
+
+TEST(ShortOrEmptyReports_Untouched)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10];
+    MakeReport(r, 0, NULL, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 9), 0); /* one byte short */
+    CHECK_EQ(r[1], 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 0), 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, NULL, 10), 0);
+    CHECK_EQ(FnRemapApply(NULL, FnRemapLeftCtrl, r, 10), 0);
+}
+
+TEST(ModeNone_NeverChanges)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10], copy[10];
+    MakeReport(r, 0, NULL, 0, 1);
+    memcpy(copy, r, 10);
+    CHECK_EQ(FnRemapApply(&l, FnRemapNone, r, 10), 0);
+    CHECK(memcmp(r, copy, 10) == 0);
+}
+
+TEST(F24_FnAlone_AddsF24ToArray)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t r[10];
+    MakeReport(r, 0, NULL, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 1);
+    CHECK_EQ(r[1], 0);    /* no Ctrl in F24 mode */
+    CHECK_EQ(r[3], 0x73);
+}
+
+TEST(F24_UsesFirstFreeSlot_AndKeepsKeys)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t keys[3] = { 0x04, 0x05, 0x06 };
+    uint8_t r[10];
+    MakeReport(r, 0x08, keys, 3, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 1);
+    CHECK_EQ(r[1], 0x08);
+    CHECK_EQ(r[3], 0x04);
+    CHECK_EQ(r[4], 0x05);
+    CHECK_EQ(r[5], 0x06);
+    CHECK_EQ(r[6], 0x73);
+    CHECK_EQ(r[7], 0x00);
+}
+
+TEST(F24_FullArrayOrRollover_Unchanged)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t six[6] = { 4, 5, 6, 7, 8, 9 };
+    uint8_t roll[6] = { 1, 1, 1, 1, 1, 1 };
+    uint8_t r[10], copy[10];
+    MakeReport(r, 0, six, 6, 1);
+    memcpy(copy, r, 10);
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 0);
+    CHECK(memcmp(r, copy, 10) == 0);
+    MakeReport(r, 0, roll, 6, 1);
+    memcpy(copy, r, 10);
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 0);
+    CHECK(memcmp(r, copy, 10) == 0);
+}
+
+TEST(F24_Release_RemovesF24)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint8_t k = 0x0E;
+    uint8_t r[10];
+    MakeReport(r, 0, &k, 1, 1); FnRemapApply(&l, FnRemapF24, r, 10); CHECK_EQ(r[4], 0x73);
+    MakeReport(r, 0, NULL, 0, 0); FnRemapApply(&l, FnRemapF24, r, 10);
+    CHECK_EQ(r[3], 0); CHECK_EQ(r[4], 0);
+}
+
+/* Every modifier/button byte pair and random key arrays: only the mapped key may change. */
+TEST(Property_OnlyMappedBitChanges)
+{
+    FNREMAP_LAYOUT l = Parse0320();
+    uint32_t mods, buttons;
+    for (mods = 0; mods < 256; mods++) {
+        for (buttons = 0; buttons < 256; buttons++) {
+            uint8_t r[10], before[10];
+            int fn = (buttons & 0x02) != 0;
+            int j;
+            r[0] = 1;
+            r[1] = (uint8_t)mods;
+            r[2] = (uint8_t)NextRand();
+            for (j = 3; j < 9; j++) {
+                uint32_t x = NextRand() % 4;
+                r[j] = (uint8_t)(x == 0 ? 0 : NextRand());
+            }
+            r[9] = (uint8_t)buttons;
+            memcpy(before, r, 10);
+
+            FnRemapApply(&l, FnRemapLeftCtrl, r, 10);
+            CHECK(r[1] == (uint8_t)(before[1] | (fn ? 1 : 0)));
+            CHECK(memcmp(r + 2, before + 2, 8) == 0);
+            CHECK(r[0] == 1);
+
+            memcpy(r, before, 10);
+            FnRemapApply(&l, FnRemapF24, r, 10);
+            CHECK(r[1] == before[1] && r[2] == before[2] && r[9] == before[9]);
+            if (!fn) {
+                CHECK(memcmp(r, before, 10) == 0);
+            } else {
+                int changed = 0, hadF24 = 0, hadFree = 0, hadRoll = 0;
+                for (j = 3; j < 9; j++) {
+                    if (before[j] == 0x73) hadF24 = 1;
+                    if (before[j] == 0x00) hadFree = 1;
+                    if (before[j] == 0x01) hadRoll = 1;
+                    if (r[j] != before[j]) {
+                        changed++;
+                        CHECK(before[j] == 0x00 && r[j] == 0x73);
+                    }
+                }
+                CHECK(changed == ((!hadF24 && hadFree && !hadRoll) ? 1 : 0));
+            }
+        }
+    }
+}
+
+TEST(Parse_FF01FourByteUsage_PushPop_NoF24)
+{
+    FNREMAP_LAYOUT l;
+    uint8_t r[11] = { 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0 };
+    CHECK_EQ(FnRemapParseDescriptor(kFnFF01NoF24, sizeof(kFnFF01NoF24), &l), 1);
+    CHECK_EQ(l.FnUsage, 0xFF010003u);
+    CHECK_EQ(l.FnBit, 64);
+    CHECK_EQ(l.ReportBits, 73); /* Pop restored Report Size 8 for the padding item */
+    CHECK_EQ(l.MaxInputReportBytes, 11);
+    CHECK_EQ(l.F24Kind, FnRemapF24Unavailable);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 11), 1);
+    CHECK_EQ(r[1], 1);
+    r[1] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 11), 0); /* no place for F24: pass through */
+    CHECK_EQ(r[1], 0);
+}
+
+TEST(Parse_NkroBitmapWithoutReportIds)
+{
+    FNREMAP_LAYOUT l;
+    uint8_t r[18];
+    CHECK_EQ(FnRemapParseDescriptor(kNkroNoIds, sizeof(kNkroNoIds), &l), 1);
+    CHECK_EQ(l.UsesReportIds, 0);
+    CHECK_EQ(l.FnUsage, 0xFF000003u);
+    CHECK_EQ(l.FnBit, 136);
+    CHECK_EQ(l.F24Kind, FnRemapF24Bitmap);
+    CHECK_EQ(l.F24Bit, 8 + 0x73);
+    CHECK_EQ(l.MaxInputReportBytes, 18);
+    memset(r, 0, sizeof(r));
+    r[17] = 0x01; /* Fn */
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, sizeof(r)), 1);
+    CHECK_EQ(r[(8 + 0x73) / 8], 1u << ((8 + 0x73) % 8));
+    memset(r, 0, sizeof(r));
+    r[17] = 0x01;
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
+    CHECK_EQ(r[0], 0x01);
+}
+
+TEST(Parse_FnInSeparateReport_NotRemapped)
+{
+    FNREMAP_LAYOUT l;
+    uint8_t fnReport[2] = { 0x11, 0x01 };
+    CHECK_EQ(FnRemapParseDescriptor(kSeparateFnReport, sizeof(kSeparateFnReport), &l), 0);
+    CHECK_EQ(l.Valid, 0);
+    CHECK(l.MaxInputReportBytes >= 8);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, fnReport, 2), 0);
+    CHECK_EQ(fnReport[1], 0x01);
+}
+
+TEST(Parse_Malformed_Rejected)
+{
+    FNREMAP_LAYOUT l;
+    static const uint8_t truncated[] = { 0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x26, 0xFF };
+    static const uint8_t popWithoutPush[] = { 0x05, 0x01, 0xB4, 0x09, 0x06 };
+    static const uint8_t reportIdZero[] = { 0x05, 0x01, 0x85, 0x00 };
+    static const uint8_t hugeReportSize[] = { 0x75, 0xFF, 0x95, 0x01, 0x09, 0x01, 0x81, 0x02 };
+    static const uint8_t longItemTruncated[] = { 0xFE, 0x10, 0x00, 0x01 };
+    /* Report Count 0xFFFFFFFF on a variable keyboard field: must be rejected quickly, not looped. */
+    static const uint8_t hugeReportCount[] = { 0x05, 0x07, 0x19, 0x00, 0x29, 0xFF, 0x75, 0x01,
+                                               0x97, 0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0x02 };
+    /* Many 32 x 0xFFFF fields in one report: total size must not wrap around. */
+    static const uint8_t reportTooBig[] = { 0x75, 0x20, 0x96, 0xFF, 0xFF, 0x09, 0x01, 0x81, 0x02,
+                                            0x81, 0x02, 0x81, 0x02 };
+    CHECK_EQ(FnRemapParseDescriptor(hugeReportCount, sizeof(hugeReportCount), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(reportTooBig, sizeof(reportTooBig), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(truncated, sizeof(truncated), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(popWithoutPush, sizeof(popWithoutPush), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(reportIdZero, sizeof(reportIdZero), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(hugeReportSize, sizeof(hugeReportSize), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(longItemTruncated, sizeof(longItemTruncated), &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(NULL, 10, &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(kMagicKeyboard0320, 0, &l), 0);
+    CHECK_EQ(FnRemapParseDescriptor(kMagicKeyboard0320, sizeof(kMagicKeyboard0320), NULL), 0);
+    CHECK_EQ(l.Valid, 0);
+}
+
+/* Random and mutated descriptors must never crash (run the tests with AddressSanitizer). */
+TEST(Fuzz_ParserAndApplyAreMemorySafe)
+{
+    uint8_t desc[300];
+    uint8_t report[300];
+    int iter;
+    for (iter = 0; iter < 20000; iter++) {
+        FNREMAP_LAYOUT l;
+        size_t n;
+        size_t i;
+        if (iter % 2 == 0) {
+            n = sizeof(kMagicKeyboard0320);
+            memcpy(desc, kMagicKeyboard0320, n);
+            for (i = 0; i < 4; i++) {
+                desc[NextRand() % n] = (uint8_t)NextRand();
+            }
+            n = n - (NextRand() % 8);
+        } else {
+            n = NextRand() % sizeof(desc);
+            for (i = 0; i < n; i++) {
+                desc[i] = (uint8_t)NextRand();
+            }
+        }
+        /* Exact-size heap copy so AddressSanitizer catches any read past the end. */
+        {
+            uint8_t* exact = (uint8_t*)malloc(n ? n : 1);
+            size_t len;
+            uint8_t* rep;
+            memcpy(exact, desc, n);
+            FnRemapParseDescriptor(exact, n, &l);
+            free(exact);
+            len = NextRand() % 80;
+            for (i = 0; i < len; i++) {
+                report[i] = (uint8_t)NextRand();
+            }
+            rep = (uint8_t*)malloc(len ? len : 1);
+            memcpy(rep, report, len);
+            FnRemapApply(&l, (FNREMAP_MODE)(NextRand() % 3), rep, len);
+            FnRemapIsFnDown(&l, rep, len);
+            free(rep);
+        }
+    }
+    CHECK(1);
+}
+
+TEST(ParseMode_Names)
+{
+    CHECK_EQ(FnRemapParseMode(NULL), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode(""), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode("LeftCtrl"), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode("leftctrl"), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode("F24"), FnRemapF24);
+    CHECK_EQ(FnRemapParseMode(" f24 "), FnRemapF24);
+    CHECK_EQ(FnRemapParseMode("None"), FnRemapNone);
+    CHECK_EQ(FnRemapParseMode("OFF"), FnRemapNone);
+    CHECK_EQ(FnRemapParseMode("1"), FnRemapF24);
+    CHECK_EQ(FnRemapParseMode("2"), FnRemapNone);
+    CHECK_EQ(FnRemapParseMode("0"), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode("F25"), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapParseMode("a-very-long-value-that-is-not-a-mapping-name"), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapModeFromNumber(0), FnRemapLeftCtrl);
+    CHECK_EQ(FnRemapModeFromNumber(1), FnRemapF24);
+    CHECK_EQ(FnRemapModeFromNumber(2), FnRemapNone);
+    CHECK_EQ(FnRemapModeFromNumber(99), FnRemapLeftCtrl);
+    CHECK(strcmp(FnRemapModeName(FnRemapLeftCtrl), "LeftCtrl") == 0);
+    CHECK(strcmp(FnRemapModeName(FnRemapF24), "F24") == 0);
+    CHECK(strcmp(FnRemapModeName(FnRemapNone), "None") == 0);
+}
+
+TEST(Ring_FifoOrder_DropOldest_Clear)
+{
+    static FNREMAP_RING ring;
+    uint8_t buf[FNREMAP_RING_SLOT_BYTES + 8];
+    uint8_t big[FNREMAP_RING_SLOT_BYTES + 8];
+    uint8_t one;
+    int i;
+    FnRemapRingInit(&ring);
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 0);
+
+    for (i = 0; i < FNREMAP_RING_SLOTS; i++) {
+        one = (uint8_t)i;
+        CHECK_EQ(FnRemapRingPush(&ring, &one, 1), 1);
+    }
+    one = 0xEE;
+    CHECK_EQ(FnRemapRingPush(&ring, &one, 1), 0); /* full: report 0 dropped */
+    CHECK_EQ(ring.Dropped, 1);
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 1);
+    CHECK_EQ(buf[0], 1);
+    for (i = 2; i < FNREMAP_RING_SLOTS; i++) {
+        CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 1);
+        CHECK_EQ(buf[0], i);
+    }
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 1);
+    CHECK_EQ(buf[0], 0xEE); /* the newest report survives */
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 0);
+
+    memset(big, 0xAB, sizeof(big));
+    FnRemapRingPush(&ring, big, sizeof(big));
+    CHECK_EQ(FnRemapRingPop(&ring, buf, 4), 4); /* truncated to the caller's buffer */
+    FnRemapRingPush(&ring, big, sizeof(big));
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), FNREMAP_RING_SLOT_BYTES);
+
+    FnRemapRingPush(&ring, big, 10);
+    FnRemapRingClear(&ring);
+    CHECK_EQ(ring.Count, 0);
+    CHECK_EQ(FnRemapRingPop(&ring, buf, sizeof(buf)), 0);
+    for (i = 0; i < FNREMAP_RING_SLOTS; i++) {
+        CHECK_EQ(ring.Data[i][0], 0); /* nothing left behind in memory */
+    }
+}
+
+int main(void)
+{
+    RUN(Parse_MagicKeyboard0320_Layout);
+    RUN(LeftCtrl_FnAlone_SetsLeftCtrl);
+    RUN(LeftCtrl_FnPlusK_IsCtrlK);
+    RUN(LeftCtrl_FnUp_ReportUnchanged);
+    RUN(LeftCtrl_RealLeftCtrlHeld_NoChange);
+    RUN(LeftCtrl_OtherModifiersKept);
+    RUN(LeftCtrl_ReleaseSequences_NoStuckCtrl);
+    RUN(OtherReports_PassThroughByteForByte);
+    RUN(ShortOrEmptyReports_Untouched);
+    RUN(ModeNone_NeverChanges);
+    RUN(F24_FnAlone_AddsF24ToArray);
+    RUN(F24_UsesFirstFreeSlot_AndKeepsKeys);
+    RUN(F24_FullArrayOrRollover_Unchanged);
+    RUN(F24_Release_RemovesF24);
+    RUN(Property_OnlyMappedBitChanges);
+    RUN(Parse_FF01FourByteUsage_PushPop_NoF24);
+    RUN(Parse_NkroBitmapWithoutReportIds);
+    RUN(Parse_FnInSeparateReport_NotRemapped);
+    RUN(Parse_Malformed_Rejected);
+    RUN(Fuzz_ParserAndApplyAreMemorySafe);
+    RUN(ParseMode_Names);
+    RUN(Ring_FifoOrder_DropOldest_Clear);
+
+    printf("\n%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

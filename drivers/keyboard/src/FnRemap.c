@@ -1,0 +1,627 @@
+/*
+ * FnRemap: report descriptor parser and report rewriter. See FnRemap.h.
+ *
+ * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
+ * Written from the USB Device Class Definition for HID 1.11 (sections 6.2.2 and 8) and the
+ * HID Usage Tables (keyboard page 0x07). No code from other projects.
+ */
+#include "FnRemap.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------------------------------------------------------------------------------------------
+ * Bit helpers (HID reports are little-endian, bit 0 of byte 0 first)
+ * ------------------------------------------------------------------------------------------- */
+
+static uint32_t GetBits(const uint8_t* Data, uint32_t Bit, uint32_t Size)
+{
+    uint32_t value = 0;
+    uint32_t i;
+    for (i = 0; i < Size && i < 32; i++) {
+        uint32_t b = Bit + i;
+        if (Data[b >> 3] & (1u << (b & 7))) {
+            value |= 1u << i;
+        }
+    }
+    return value;
+}
+
+static void SetBits(uint8_t* Data, uint32_t Bit, uint32_t Size, uint32_t Value)
+{
+    uint32_t i;
+    for (i = 0; i < Size && i < 32; i++) {
+        uint32_t b = Bit + i;
+        if (Value & (1u << i)) {
+            Data[b >> 3] = (uint8_t)(Data[b >> 3] | (1u << (b & 7)));
+        } else {
+            Data[b >> 3] = (uint8_t)(Data[b >> 3] & ~(1u << (b & 7)));
+        }
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Descriptor parser
+ * ------------------------------------------------------------------------------------------- */
+
+#define MAX_USAGES 64
+#define MAX_PUSH 8
+#define MAX_REPORT_IDS 256
+/* Sanity limits: a real report count fits in 16 bits and no report is anywhere near 64 KB.
+   Anything larger is a malformed descriptor (and would make the field loop run for ages). */
+#define MAX_REPORT_COUNT 0xFFFFu
+#define MAX_REPORT_BITS (65536u * 8u)
+
+typedef struct GLOBALS {
+    uint32_t UsagePage;
+    int32_t  LogicalMin;
+    int32_t  LogicalMax;
+    uint32_t LogicalMaxRaw;
+    uint32_t LogicalMaxSize;
+    uint32_t ReportSize;
+    uint32_t ReportCount;
+    uint32_t ReportId;
+} GLOBALS;
+
+typedef struct USAGE_RANGE {
+    uint32_t Min;
+    uint32_t Max;
+} USAGE_RANGE;
+
+typedef struct LOCALS {
+    USAGE_RANGE Usages[MAX_USAGES];
+    uint32_t Count;
+    uint32_t PendingMin;   /* Usage Minimum waiting for its Usage Maximum */
+    uint8_t  HasPendingMin;
+} LOCALS;
+
+/* Per report ID: input bit offsets and the fields we care about. */
+typedef struct REPORT_INFO {
+    uint32_t InputBits;
+    uint8_t  HasFn;
+    uint8_t  HasLeftCtrl;
+    uint8_t  FnSize;
+    uint8_t  F24Kind;
+    uint8_t  ArrayElementBits;
+    uint8_t  ArrayCount;
+    uint8_t  ArrayHasRollover;
+    uint32_t FnUsage;
+    uint32_t FnBit;
+    uint32_t LeftCtrlBit;
+    uint32_t F24Bit;
+    uint32_t ArrayBit;
+    uint32_t ArrayF24Value;
+    uint32_t ArrayEmptyValue;
+    uint32_t ArrayRolloverValue;
+} REPORT_INFO;
+
+typedef struct PARSER {
+    GLOBALS Global;
+    GLOBALS Stack[MAX_PUSH];
+    uint32_t StackDepth;
+    LOCALS Local;
+    uint8_t UsesReportIds;
+    REPORT_INFO Reports[MAX_REPORT_IDS];
+} PARSER;
+
+static int IsFnUsage(uint32_t Usage)
+{
+    return Usage == FNREMAP_FN_USAGE_CUSTOM || Usage == FNREMAP_FN_USAGE_MSVENDOR ||
+           Usage == FNREMAP_FN_USAGE_HPVENDOR2;
+}
+
+static uint32_t FullUsage(const PARSER* P, uint32_t Data, uint32_t Size)
+{
+    /* A 4-byte usage carries its own page; shorter ones use the current Usage Page. */
+    if (Size == 4) {
+        return Data;
+    }
+    return (P->Global.UsagePage << 16) | (Data & 0xFFFFu);
+}
+
+static void AddUsageRange(PARSER* P, uint32_t Min, uint32_t Max)
+{
+    if (P->Local.Count < MAX_USAGES) {
+        P->Local.Usages[P->Local.Count].Min = Min;
+        P->Local.Usages[P->Local.Count].Max = Max < Min ? Min : Max;
+        P->Local.Count++;
+    }
+}
+
+/* Usage for field number Index of a variable main item (ranges expand; the last usage repeats). */
+static uint32_t UsageAt(const LOCALS* L, uint32_t Index)
+{
+    uint32_t i;
+    uint32_t last = 0;
+    for (i = 0; i < L->Count; i++) {
+        uint32_t span = L->Usages[i].Max - L->Usages[i].Min + 1;
+        if (Index < span) {
+            return L->Usages[i].Min + Index;
+        }
+        Index -= span;
+        last = L->Usages[i].Max;
+    }
+    return last;
+}
+
+static int32_t SignExtend(uint32_t Data, uint32_t Size)
+{
+    if (Size == 1) {
+        return (int32_t)(int8_t)Data;
+    }
+    if (Size == 2) {
+        return (int32_t)(int16_t)Data;
+    }
+    return (int32_t)Data;
+}
+
+/* Total number of usages the local items name (saturating). */
+static uint32_t UsageSpan(const LOCALS* L)
+{
+    uint64_t total = 0;
+    uint32_t i;
+    for (i = 0; i < L->Count; i++) {
+        total += (uint64_t)(L->Usages[i].Max - L->Usages[i].Min) + 1;
+    }
+    return total > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)total;
+}
+
+/* Returns 0 if the main item makes the report impossibly large (malformed descriptor). */
+static int HandleInput(PARSER* P, uint32_t Flags)
+{
+    REPORT_INFO* r = &P->Reports[P->Global.ReportId & 0xFF];
+    uint32_t size = P->Global.ReportSize;
+    uint32_t count = P->Global.ReportCount;
+    uint32_t start = r->InputBits;
+    int isConstant = (Flags & 0x01) != 0;
+    int isVariable = (Flags & 0x02) != 0;
+    uint32_t i;
+
+    /* size <= 32 is enforced by the caller, so size * count fits easily in 64 bits. */
+    if (count > MAX_REPORT_COUNT || (uint64_t)start + (uint64_t)size * count > MAX_REPORT_BITS) {
+        return 0;
+    }
+
+    if (!isConstant && size > 0 && count > 0 && P->Local.Count > 0) {
+        if (isVariable) {
+            /* Fields past the last named usage repeat that usage, and only the first match of
+               each usage counts, so there is no need to walk them. */
+            uint32_t span = UsageSpan(&P->Local);
+            uint32_t fields = count < span ? count : span;
+            for (i = 0; i < fields; i++) {
+                uint32_t usage = UsageAt(&P->Local, i);
+                uint32_t bit = start + i * size;
+                if (IsFnUsage(usage) && !r->HasFn && size <= 8) {
+                    r->HasFn = 1;
+                    r->FnUsage = usage;
+                    r->FnBit = bit;
+                    r->FnSize = (uint8_t)size;
+                } else if (usage == FNREMAP_USAGE_LEFT_CTRL && size == 1 && !r->HasLeftCtrl) {
+                    r->HasLeftCtrl = 1;
+                    r->LeftCtrlBit = bit;
+                } else if (usage == FNREMAP_USAGE_F24 && size == 1 && r->F24Kind == FnRemapF24Unavailable) {
+                    r->F24Kind = FnRemapF24Bitmap;
+                    r->F24Bit = bit;
+                }
+            }
+        } else if (r->F24Kind == FnRemapF24Unavailable && P->Local.Count == 1 && size <= 16 && count <= 255) {
+            /* Key array: value v means usage UsageMin + (v - LogicalMin). */
+            uint32_t umin = P->Local.Usages[0].Min;
+            uint32_t umax = P->Local.Usages[0].Max;
+            int64_t lmin = P->Global.LogicalMin;
+            int64_t lmax = P->Global.LogicalMax;
+            if (lmin >= 0 && lmax < lmin) {
+                lmax = (int64_t)P->Global.LogicalMaxRaw; /* e.g. 25 FF meant 255, not -1 */
+            }
+            if ((umin >> 16) == 0x0007 && umin <= FNREMAP_USAGE_F24 && umax >= FNREMAP_USAGE_F24) {
+                int64_t f24 = lmin + (int64_t)(FNREMAP_USAGE_F24 - umin);
+                int64_t empty = lmin + (int64_t)(0x00070000u - umin);         /* usage 0x00 */
+                int64_t rollover = lmin + (int64_t)(0x00070001u - umin);      /* usage 0x01 */
+                int64_t maxValue = (size >= 32) ? 0x7FFFFFFF : (((int64_t)1 << size) - 1);
+                if (lmin >= 0 && f24 <= lmax && f24 <= maxValue) {
+                    r->F24Kind = FnRemapF24Array;
+                    r->ArrayBit = start;
+                    r->ArrayElementBits = (uint8_t)size;
+                    r->ArrayCount = (uint8_t)count;
+                    r->ArrayF24Value = (uint32_t)f24;
+                    /* No key: usage 0 if it is in range, otherwise any value outside the logical range. */
+                    if (umin == 0x00070000u) {
+                        r->ArrayEmptyValue = (uint32_t)empty;
+                    } else if (lmin > 0) {
+                        r->ArrayEmptyValue = 0;
+                    } else {
+                        r->ArrayEmptyValue = (uint32_t)(lmax + 1 <= maxValue ? lmax + 1 : 0);
+                    }
+                    r->ArrayHasRollover = (umin <= 0x00070001u && rollover >= lmin && rollover <= lmax) ? 1 : 0;
+                    r->ArrayRolloverValue = r->ArrayHasRollover ? (uint32_t)rollover : 0;
+                }
+            }
+        }
+    }
+
+    r->InputBits = start + size * count;
+    return 1;
+}
+
+int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAYOUT* Layout)
+{
+    /* The parser state is large (one entry per report ID), so it lives on the heap, not the stack. */
+    PARSER* P;
+    size_t pos = 0;
+    uint32_t id;
+    int ok = 1;
+
+    if (Layout == NULL) {
+        return 0;
+    }
+    memset(Layout, 0, sizeof(*Layout));
+    if (Descriptor == NULL || Length == 0) {
+        return 0;
+    }
+    P = (PARSER*)calloc(1, sizeof(PARSER));
+    if (P == NULL) {
+        return 0;
+    }
+
+    while (pos < Length) {
+        uint8_t prefix = Descriptor[pos++];
+        uint32_t size;
+        uint32_t type;
+        uint32_t tag;
+        uint32_t data = 0;
+        uint32_t i;
+
+        if (prefix == 0xFE) {
+            /* Long item: size byte, tag byte, data. None are defined; skip it. */
+            if (pos + 2 > Length) {
+                ok = 0;
+                break;
+            }
+            size = Descriptor[pos];
+            pos += 2;
+            if (pos + size > Length) {
+                ok = 0;
+                break;
+            }
+            pos += size;
+            continue;
+        }
+
+        size = prefix & 0x03;
+        if (size == 3) {
+            size = 4;
+        }
+        type = (prefix >> 2) & 0x03;
+        tag = (prefix >> 4) & 0x0F;
+        if (pos + size > Length) {
+            ok = 0;
+            break;
+        }
+        for (i = 0; i < size; i++) {
+            data |= (uint32_t)Descriptor[pos + i] << (8 * i);
+        }
+        pos += size;
+
+        if (type == 0) { /* Main */
+            if (tag == 0x8 && !HandleInput(P, data)) {
+                ok = 0;
+            }
+            /* Output (0x9), Feature (0xB), Collection (0xA), End Collection (0xC): nothing to record.
+               Local items end with every main item. */
+            memset(&P->Local, 0, sizeof(P->Local));
+        } else if (type == 1) { /* Global */
+            switch (tag) {
+            case 0x0: P->Global.UsagePage = data & 0xFFFFu; break;
+            case 0x1: P->Global.LogicalMin = SignExtend(data, size); break;
+            case 0x2:
+                P->Global.LogicalMax = SignExtend(data, size);
+                P->Global.LogicalMaxRaw = data;
+                P->Global.LogicalMaxSize = size;
+                break;
+            case 0x7: P->Global.ReportSize = data; break;
+            case 0x8:
+                if (data == 0 || data > 0xFF) {
+                    ok = 0;
+                } else {
+                    P->Global.ReportId = data;
+                    P->UsesReportIds = 1;
+                }
+                break;
+            case 0x9: P->Global.ReportCount = data; break;
+            case 0xA:
+                if (P->StackDepth < MAX_PUSH) {
+                    P->Stack[P->StackDepth++] = P->Global;
+                } else {
+                    ok = 0;
+                }
+                break;
+            case 0xB:
+                if (P->StackDepth > 0) {
+                    P->Global = P->Stack[--P->StackDepth];
+                } else {
+                    ok = 0;
+                }
+                break;
+            default: break; /* physical range, unit, unit exponent */
+            }
+        } else if (type == 2) { /* Local */
+            switch (tag) {
+            case 0x0: AddUsageRange(P, FullUsage(P, data, size), FullUsage(P, data, size)); break;
+            case 0x1:
+                P->Local.PendingMin = FullUsage(P, data, size);
+                P->Local.HasPendingMin = 1;
+                break;
+            case 0x2:
+                if (P->Local.HasPendingMin) {
+                    AddUsageRange(P, P->Local.PendingMin, FullUsage(P, data, size));
+                    P->Local.HasPendingMin = 0;
+                }
+                break;
+            default: break; /* designators, strings, delimiters */
+            }
+        }
+        if (!ok) {
+            break;
+        }
+        if (P->Global.ReportSize > 32 && P->Global.ReportSize != 0) {
+            /* No HID field is wider than 32 bits; treat as malformed. */
+            ok = 0;
+            break;
+        }
+    }
+
+    if (!ok) {
+        free(P);
+        memset(Layout, 0, sizeof(*Layout));
+        return 0;
+    }
+
+    Layout->UsesReportIds = P->UsesReportIds;
+    for (id = 0; id < MAX_REPORT_IDS; id++) {
+        const REPORT_INFO* r = &P->Reports[id];
+        uint32_t bytes = (r->InputBits + 7) / 8 + (P->UsesReportIds ? 1u : 0u);
+        if (r->InputBits > 0 && bytes > Layout->MaxInputReportBytes) {
+            Layout->MaxInputReportBytes = bytes;
+        }
+    }
+    for (id = 0; id < MAX_REPORT_IDS; id++) {
+        const REPORT_INFO* r = &P->Reports[id];
+        if (r->HasFn && r->HasLeftCtrl) {
+            Layout->Valid = 1;
+            Layout->ReportId = (uint8_t)id;
+            Layout->ReportBits = r->InputBits;
+            Layout->FnUsage = r->FnUsage;
+            Layout->FnBit = r->FnBit;
+            Layout->FnSize = r->FnSize;
+            Layout->LeftCtrlBit = r->LeftCtrlBit;
+            Layout->F24Kind = r->F24Kind;
+            Layout->F24Bit = r->F24Bit;
+            Layout->ArrayBit = r->ArrayBit;
+            Layout->ArrayElementBits = r->ArrayElementBits;
+            Layout->ArrayCount = r->ArrayCount;
+            Layout->ArrayF24Value = r->ArrayF24Value;
+            Layout->ArrayEmptyValue = r->ArrayEmptyValue;
+            Layout->ArrayRolloverValue = r->ArrayRolloverValue;
+            Layout->ArrayHasRollover = r->ArrayHasRollover;
+            break;
+        }
+    }
+    free(P);
+    return Layout->Valid;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Report rewriting
+ * ------------------------------------------------------------------------------------------- */
+
+static uint8_t* ReportData(const FNREMAP_LAYOUT* Layout, uint8_t* Report, size_t Length)
+{
+    size_t header = Layout->UsesReportIds ? 1 : 0;
+    if (!Layout->Valid || Report == NULL || Length < header) {
+        return NULL;
+    }
+    if (header && Report[0] != Layout->ReportId) {
+        return NULL;
+    }
+    if (Length < header + (Layout->ReportBits + 7) / 8) {
+        return NULL; /* short report: never guess */
+    }
+    return Report + header;
+}
+
+int FnRemapIsFnDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length)
+{
+    uint8_t* data;
+    if (Layout == NULL) {
+        return 0;
+    }
+    data = ReportData(Layout, (uint8_t*)Report, Length);
+    if (data == NULL) {
+        return 0;
+    }
+    return GetBits(data, Layout->FnBit, Layout->FnSize) != 0;
+}
+
+int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length)
+{
+    uint8_t* data;
+    uint32_t i;
+
+    if (Layout == NULL || Mode == FnRemapNone) {
+        return 0;
+    }
+    data = ReportData(Layout, Report, Length);
+    if (data == NULL) {
+        return 0;
+    }
+    if (GetBits(data, Layout->FnBit, Layout->FnSize) == 0) {
+        return 0; /* Fn up: the report goes up exactly as the keyboard sent it */
+    }
+
+    if (Mode == FnRemapLeftCtrl) {
+        if (GetBits(data, Layout->LeftCtrlBit, 1)) {
+            return 0; /* the real Left Ctrl is down as well */
+        }
+        SetBits(data, Layout->LeftCtrlBit, 1, 1);
+        return 1;
+    }
+
+    if (Mode == FnRemapF24) {
+        if (Layout->F24Kind == FnRemapF24Bitmap) {
+            if (GetBits(data, Layout->F24Bit, 1)) {
+                return 0;
+            }
+            SetBits(data, Layout->F24Bit, 1, 1);
+            return 1;
+        }
+        if (Layout->F24Kind == FnRemapF24Array) {
+            uint32_t bits = Layout->ArrayElementBits;
+            uint32_t freeSlot = 0xFFFFFFFFu;
+            for (i = 0; i < Layout->ArrayCount; i++) {
+                uint32_t v = GetBits(data, Layout->ArrayBit + i * bits, bits);
+                if (v == Layout->ArrayF24Value) {
+                    return 0; /* already there */
+                }
+                if (Layout->ArrayHasRollover && v == Layout->ArrayRolloverValue) {
+                    return 0; /* too many keys: the keyboard reports rollover, keep it */
+                }
+                if (v == Layout->ArrayEmptyValue && freeSlot == 0xFFFFFFFFu) {
+                    freeSlot = i;
+                }
+            }
+            if (freeSlot == 0xFFFFFFFFu) {
+                return 0; /* every slot taken: F24 waits until a key is released */
+            }
+            SetBits(data, Layout->ArrayBit + freeSlot * bits, bits, Layout->ArrayF24Value);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Mapping names
+ * ------------------------------------------------------------------------------------------- */
+
+static int EqualsNoCase(const char* A, const char* B)
+{
+    while (*A && *B) {
+        char a = *A++;
+        char b = *B++;
+        if (a >= 'A' && a <= 'Z') {
+            a = (char)(a - 'A' + 'a');
+        }
+        if (b >= 'A' && b <= 'Z') {
+            b = (char)(b - 'A' + 'a');
+        }
+        if (a != b) {
+            return 0;
+        }
+    }
+    return *A == 0 && *B == 0;
+}
+
+FNREMAP_MODE FnRemapModeFromNumber(uint32_t Value)
+{
+    switch (Value) {
+    case 1: return FnRemapF24;
+    case 2: return FnRemapNone;
+    default: return FnRemapLeftCtrl;
+    }
+}
+
+FNREMAP_MODE FnRemapParseMode(const char* Text)
+{
+    char trimmed[32];
+    size_t n = 0;
+    if (Text == NULL) {
+        return FnRemapLeftCtrl;
+    }
+    while (*Text == ' ' || *Text == '\t') {
+        Text++;
+    }
+    while (Text[n] && n < sizeof(trimmed) - 1) {
+        trimmed[n] = Text[n];
+        n++;
+    }
+    if (Text[n] != 0) {
+        return FnRemapLeftCtrl; /* longer than any valid name */
+    }
+    while (n > 0 && (trimmed[n - 1] == ' ' || trimmed[n - 1] == '\t')) {
+        n--;
+    }
+    trimmed[n] = 0;
+
+    if (EqualsNoCase(trimmed, "F24") || EqualsNoCase(trimmed, "1")) {
+        return FnRemapF24;
+    }
+    if (EqualsNoCase(trimmed, "None") || EqualsNoCase(trimmed, "Off") || EqualsNoCase(trimmed, "2")) {
+        return FnRemapNone;
+    }
+    return FnRemapLeftCtrl; /* "LeftCtrl", "Ctrl", "LeftControl", "0", empty, or unknown */
+}
+
+const char* FnRemapModeName(FNREMAP_MODE Mode)
+{
+    switch (Mode) {
+    case FnRemapF24: return "F24";
+    case FnRemapNone: return "None";
+    default: return "LeftCtrl";
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Report FIFO
+ * ------------------------------------------------------------------------------------------- */
+
+void FnRemapRingInit(FNREMAP_RING* Ring)
+{
+    memset(Ring, 0, sizeof(*Ring));
+}
+
+void FnRemapRingClear(FNREMAP_RING* Ring)
+{
+    uint32_t dropped = Ring->Dropped;
+    memset(Ring, 0, sizeof(*Ring)); /* also wipes the stored report bytes */
+    Ring->Dropped = dropped;
+}
+
+int FnRemapRingPush(FNREMAP_RING* Ring, const uint8_t* Report, size_t Length)
+{
+    int kept = 1;
+    uint32_t slot;
+    if (Length > FNREMAP_RING_SLOT_BYTES) {
+        Length = FNREMAP_RING_SLOT_BYTES;
+    }
+    if (Ring->Count == FNREMAP_RING_SLOTS) {
+        Ring->Head = (Ring->Head + 1) % FNREMAP_RING_SLOTS;
+        Ring->Count--;
+        Ring->Dropped++;
+        kept = 0;
+    }
+    slot = (Ring->Head + Ring->Count) % FNREMAP_RING_SLOTS;
+    memcpy(Ring->Data[slot], Report, Length);
+    Ring->Length[slot] = (uint16_t)Length;
+    Ring->Count++;
+    return kept;
+}
+
+size_t FnRemapRingPop(FNREMAP_RING* Ring, uint8_t* Buffer, size_t BufferLength)
+{
+    size_t length;
+    uint32_t slot;
+    if (Ring->Count == 0) {
+        return 0;
+    }
+    slot = Ring->Head;
+    length = Ring->Length[slot];
+    if (length > BufferLength) {
+        length = BufferLength;
+    }
+    memcpy(Buffer, Ring->Data[slot], length);
+    memset(Ring->Data[slot], 0, sizeof(Ring->Data[slot]));
+    Ring->Length[slot] = 0;
+    Ring->Head = (Ring->Head + 1) % FNREMAP_RING_SLOTS;
+    Ring->Count--;
+    return length;
+}

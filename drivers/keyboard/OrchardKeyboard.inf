@@ -1,0 +1,87 @@
+;
+; OrchardKeyboard.inf - Orchard keyboard driver for Apple Magic Keyboards over USB.
+;
+; A UMDF 2 HID minidriver that replaces Windows' hidusb on the keyboard's USB interface MI_01, so the
+; Fn/globe key reaches Windows (as Left Ctrl by default). Stack: HIDClass + mshidumdf (function driver),
+; WUDFRd + OrchardKeyboard.dll (lower filter, talks to USB itself through UmdfDispatcher=NativeUSB).
+; Both kernel parts are Microsoft's in-box drivers; this package adds only a user-mode DLL.
+;
+; Signed on the user's PC by Install-OrchardKeyboardDriver.ps1 (per-PC certificate, private key deleted).
+; Needs Windows 11 (MsHidUmdf.inf exists from build 22000).
+; Copyright (c) Orchard contributors. MIT licence.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+DriverVer   = 12/04/2026,1.0.0.0
+CatalogFile = OrchardKeyboard.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+OrchardKeyboard.dll = 1
+
+[Manufacturer]
+%Mfg% = Orchard, NTamd64.10.0...22000
+
+; One line per keyboard model and interface. The driver reads each keyboard's own report descriptor and
+; finds the Fn bit there, so other models need only a line here once they have been tested:
+;   USB\VID_05AC&PID_0321&MI_01  Magic Keyboard with Touch ID (USB-C, 2024)
+;   USB\VID_05AC&PID_0322&MI_01  Magic Keyboard with Touch ID and Numeric Keypad (USB-C, 2024)
+; Bluetooth needs a different stack (HID over Bluetooth) and is not covered by this INF.
+[Orchard.NTamd64.10.0...22000]
+%Kbd0320.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0320&MI_01
+
+[OrchardKeyboard_Install.NT]
+CopyFiles = OrchardKeyboard_CopyFiles
+Include   = MsHidUmdf.inf
+Needs     = MsHidUmdf.NT
+Include   = WUDFRD.inf
+Needs     = WUDFRD_LowerFilter.NT
+
+[OrchardKeyboard_Install.NT.HW]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.HW
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.HW
+
+[OrchardKeyboard_Install.NT.Services]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.Services
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Services
+
+[OrchardKeyboard_Install.NT.Filters]
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Filters
+
+[OrchardKeyboard_Install.NT.Wdf]
+UmdfService                = OrchardKeyboard, OrchardKeyboard_UmdfInstall
+UmdfServiceOrder           = OrchardKeyboard
+UmdfDispatcher             = NativeUSB
+UmdfHostProcessSharing     = ProcessSharingDisabled
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+UmdfFileObjectPolicy       = AllowNullAndUnknownFileObjects
+UmdfMethodNeitherAction    = Copy
+UmdfFsContextUsePolicy     = CanUseFsContext2
+
+[OrchardKeyboard_UmdfInstall]
+UmdfLibraryVersion = 2.15.0
+ServiceBinary      = %13%\OrchardKeyboard.dll
+
+[OrchardKeyboard_CopyFiles]
+OrchardKeyboard.dll
+
+[Strings]
+Provider           = "Orchard"
+Mfg                = "Apple (Orchard driver)"
+DiskName           = "Orchard keyboard driver"
+Kbd0320.DeviceDesc = "Apple Magic Keyboard (Orchard Fn driver)"

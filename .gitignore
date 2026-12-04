@@ -9,3 +9,6 @@ TestResults/
 .vscode/
 .idea/
 *.swp
+
+# Keyboard driver build output (drivers/keyboard/build.ps1); the shipped DLL is in drivers/keyboard/prebuilt
+drivers/keyboard/out/
