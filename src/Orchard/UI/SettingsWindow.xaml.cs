@@ -920,7 +920,7 @@ internal sealed partial class SettingsWindow : Window
         string question =
             "Orchard will run the globe key driver's install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on its USB cable." +
             Environment.NewLine + Environment.NewLine +
-            "When the window says so, hold globe and press K on the Apple keyboard within 90 seconds. Without that, the install undoes itself.";
+            "When the window says so, press and release globe on its own on the Apple keyboard within 90 seconds. Without that, or if Ctrl stays held, the install undoes itself.";
         if (!Dialog.Confirm(this, "Install globe key driver", question, "Continue", "Cancel"))
         {
             return;

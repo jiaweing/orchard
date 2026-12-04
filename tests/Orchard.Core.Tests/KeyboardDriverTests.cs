@@ -68,7 +68,13 @@ public class KeyboardDriverTests
             string text = File.ReadAllText(Path.Combine(root, "drivers", "keyboard", script));
             foreach (string id in KeyboardDriverSettings.HardwareIds)
             {
-                Assert.Contains($"'{id}'", text);
+                // Either listed as is, or built from the $Pids list: "USB\VID_05AC&PID_$_&MI_01" with '0320' in $Pids.
+                var parts = System.Text.RegularExpressions.Regex.Match(id, @"^(USB\\VID_05AC&PID_)([0-9A-F]{4})(&MI_\d\d)$");
+                Assert.True(parts.Success, id);
+                bool literal = text.Contains($"'{id}'");
+                bool built = text.Contains($"\"{parts.Groups[1].Value}$_{parts.Groups[3].Value}\"")
+                    && System.Text.RegularExpressions.Regex.IsMatch(text, $@"\$Pids = @\([^)]*'{parts.Groups[2].Value}'");
+                Assert.True(literal || built, $"{script} does not list {id}");
             }
         }
     }
@@ -82,6 +88,7 @@ public class KeyboardDriverTests
             KeyboardDriverScriptResult.SigningFailed, KeyboardDriverScriptResult.Conflict, KeyboardDriverScriptResult.Unsupported,
             KeyboardDriverScriptResult.NeedsAdmin, KeyboardDriverScriptResult.KeyboardNotOnUsb,
             KeyboardDriverScriptResult.DriverDidNotStart, KeyboardDriverScriptResult.NotConfirmed,
+            KeyboardDriverScriptResult.KeyStuck,
         ];
         var texts = codes.Select(c => KeyboardDriverScriptResult.Describe(c)).ToList();
         Assert.Equal(texts.Count, texts.Distinct().Count());

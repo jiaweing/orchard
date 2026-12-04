@@ -150,7 +150,7 @@ internal sealed partial class SettingsWindow
 
         Section("Globe key"),
         Card(globe, Row("Globe key acts as", "Fn layer sends F24, which Orchard turns into Fn.", globeMapping)),
-        Note("Installing asks for administrator permission. Then hold globe and press K on the Apple keyboard within 90 seconds to keep the driver; otherwise it removes itself."),
+        Note("Installing asks for administrator permission. Then press and release globe on its own on the Apple keyboard within 90 seconds to keep the driver; otherwise it removes itself, and it also removes itself at once if Ctrl stays held."),
 
         Section("Top row and Fn"),
         Card(

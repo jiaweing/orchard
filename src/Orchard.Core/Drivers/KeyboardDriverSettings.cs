@@ -97,6 +97,7 @@ public static class KeyboardDriverScriptResult
     public const int KeyboardNotOnUsb = 8;
     public const int DriverDidNotStart = 9;
     public const int NotConfirmed = 10;
+    public const int KeyStuck = 11;
 
     public static string Describe(int code, bool uninstall = false) => code switch
     {
@@ -114,6 +115,7 @@ public static class KeyboardDriverScriptResult
         KeyboardNotOnUsb => "Connect the Magic Keyboard with a USB-C data cable first; the driver works over USB only for now.",
         DriverDidNotStart => "Windows did not start the keyboard on the new driver, so it was undone. The log has Windows' reason.",
         NotConfirmed => "The install was not confirmed from the keyboard in time, so it was undone.",
+        KeyStuck => "Left Ctrl stayed held after globe was released, so the driver was removed at once and the stuck keys were released. See the log in %ProgramData%\\Orchard\\keyboard-driver\\logs.",
         DriverScriptResult.Cancelled => "Cancelled.",
         _ => $"The script failed (exit code {code}).",
     };
