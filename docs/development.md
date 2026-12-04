@@ -1,0 +1,77 @@
+# Development
+
+## Build
+
+Requires the .NET 10 SDK.
+
+```powershell
+dotnet build Orchard.slnx
+dotnet test Orchard.slnx
+# single-file, self-contained release exe
+dotnet publish src/Orchard -c Release -r win-x64 -o publish
+# the release zips, checksums and notes, as CI makes them (does not publish anything)
+pwsh tools/release.ps1 -Runtimes win-x64
+```
+
+`tools/release.ps1` takes the release notes from the matching section of `CHANGELOG.md`.
+
+## UI work
+
+`Orchard.exe --ui-preview` opens the settings window with sample devices, no input engine, no tray icon and a
+throwaway settings file. Options: `--theme light|dark`, `--scale 1.5`, `--scan-devices` (read the real devices),
+`--flyout` (the battery panel only), `--tray-menu`, and `--save-png <folder or file>` to save PNGs and quit.
+
+The look lives in `src/Orchard/UI/Theme.xaml`: zinc black and white, fills instead of borders, Segoe UI Variable,
+light and dark.
+
+## Project layout
+
+- `src/Orchard.Core`: platform-independent logic (device IDs, HID report and descriptor parsing, the key remap
+  engine, device attribution, gesture presets, settings, battery alerts, driver and task helpers). Unit-tested.
+- `src/Orchard`: the tray app. Keyboard hook, Raw Input, SendInput, device scan, battery (HID, Bluetooth, the
+  trackpad driver and the keyboard's WinUSB interface), brightness, touchpad settings, autostart and the
+  admin logon task, the WPF settings window and the battery panel.
+- `src/Orchard.MagicMouse.Protocol`: Magic Mouse touch report parser and the experimental filter's protocol.
+- `tests/`: xUnit tests.
+- `drivers/trackpad`: scripts that download, verify and install or remove the trackpad driver.
+- `drivers/keyboard`: the globe key driver for the Magic Keyboard with USB-C. See [keyboard-driver.md](keyboard-driver.md).
+- `drivers/magicmouse`: experimental KMDF filter skeleton (not built, not signed).
+- `assets/brand`, `tools/logo`: the logo and the script that makes the icons from it.
+
+## How the app uses admin rights
+
+Everyday use needs none. These ask Windows for permission once each time:
+
+- installing or removing the trackpad driver, and saving its settings;
+- installing or removing the globe key driver, and changing what globe does (the `FnMapping` value under
+  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters`);
+- turning "Also work in admin windows" on or off. On: a Task Scheduler logon task, "Orchard start as
+  administrator", runs `Orchard.exe --background` with highest privileges, and the normal Run key entry is
+  removed. A normal start (Start menu) hands over to that task, so only one copy runs.
+
+## Keyboard battery over USB
+
+Over USB the Magic Keyboard (USB-C, 2024) sends battery reports on its first USB interface (MI_00, "Device
+Management"), not on the keyboard interface. When that interface is bound to Microsoft's WinUSB driver, Orchard
+opens it for a moment on each battery poll, asks for input report 0x90 with a HID GET_REPORT control request,
+reads the charge and charging bits at the positions the interface's own report descriptor gives, and closes it.
+It sends nothing else. If the interface is not bound, or another app has it open, Orchard skips it quietly.
+
+## The trackpad driver
+
+Orchard does not include a trackpad driver. **Install trackpad driver** downloads
+[MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) (GPL-2.0, by Vito
+Plantamura and Bingxing Wang, based on [imbushuo/mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad))
+from its official release, checks a pinned SHA-256 and the Microsoft signature, and installs it. That is the only
+network access in Orchard. Details: [driver-integration.md](driver-integration.md).
+
+## Uninstall
+
+`powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\Orchard\uninstall.ps1"` (add `-KeepSettings`
+to keep `%APPDATA%\Orchard`). Remove the trackpad and globe key drivers from their tabs first. Without installing,
+run `Orchard.exe --unregister`, exit from the tray menu and delete the file.
+
+## Sources
+
+HID formats and where they come from: [apple-hid-reference.md](apple-hid-reference.md). Report formats are taken
+from the Linux kernel's `hid-apple.c` and `hid-magicmouse.c` as facts only; no code is copied.
