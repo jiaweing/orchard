@@ -1,0 +1,60 @@
+# Magic Mouse report vectors, shared by the C tests (drivers/magicmouse/tests/MagicMouseCoreTests.c)
+# and the C# tests (tests/Orchard.MagicMouse.Protocol.Tests), so both parsers stay in step.
+#
+# Every report was built by hand from the byte layout documented in Linux drivers/hid/hid-magicmouse.c;
+# the derivations are below, so the expected values do not come from either parser. None was captured
+# from a real mouse (none was available).
+#
+# Format, one vector per line:   name | hex bytes ("-" = empty) | expected
+#   expected = reject
+#            | ok gen=<1|2> buttons=<n> dx=<n> dy=<n> ts=<n> mt=<0|1> n=<touches> [t=id,x,y,major,minor,size,orientation,state]...
+#
+# Touch A: id 3, x 100, y 500, major 32, minor 24, size 10, orientation 0, state drag (0x40)
+#   x 100 = 0x064 -> t0 0x64, t1 low nibble 0;  y 500 -> raw -500 = 0xE0C -> t1 high nibble C, t2 E0
+#   id 3: bits 0-1 -> t5 bits 6-7, bits 2-3 -> t6 bits 0-1; size 10 -> t5 = 0xC0|0x0A = 0xCA
+#   orientation 0 -> t6>>2 = 32 -> t6 = 0x80;  bytes: 64 C0 E0 20 18 CA 80 40
+# Touch B: id 15, x -1100, y 2047, major 48, minor 40, size 63, orientation 5, state start (0x30)
+#   x -1100 = 0xBB4 -> t0 B4, t1 low B;  y 2047 -> raw -2047 = 0x801 -> t1 high 1, t2 80 -> t1 1B
+#   t5 = 0xC0|0x3F = FF;  t6 = (37<<2)|3 = 97;  bytes: B4 1B 80 30 28 FF 97 30
+# Touch C: id 0, x -1, y -2047, major 0, minor 255, size 0, orientation -32, state 0x70 (noise in low nibble)
+#   x -1 = 0xFFF -> t0 FF, t1 low F;  y -2047 -> raw 2047 = 0x7FF -> t1 high F, t2 7F -> t1 FF
+#   t5 00, t6 00 (orientation -32 -> t6>>2 = 0), t7 7F;  bytes: FF FF 7F 00 FF 00 00 7F
+# Touch D: id 12, x 2047, y 2048, major 1, minor 2, size 33, orientation 31, state drag
+#   x 2047 = 0x7FF -> t0 FF, t1 low 7;  y 2048 -> raw -2048 = 0x800 -> t1 high 0, t2 80 -> t1 07
+#   id 12 = 0b1100 -> t5 bits 6-7 = 0, t6 bits 0-1 = 3; size 33 -> t5 21; t6 = (63<<2)|3 = FF
+#   bytes: FF 07 80 01 02 21 FF 40
+# Magic Mouse 2 header (14 bytes): 12, buttons 01, dx +5 (05 00), dy -3 (FD FF), bytes 6-10 zero,
+#   timestamp 21 = d11>>6 | d12<<2 | d13<<10 -> d11 40 (1), d12 05 (20), d13 00
+# 2009 mouse header (6 bytes): 29, dx/dy low bytes, d3 = buttons | dx bits 8-9 << 2 | dy bits 8-9 << 4 | ts bits 0-1 << 6
+
+mm2-plain-right-button | 12 02 00 FF 02 01 00 00 | ok gen=2 buttons=2 dx=-256 dy=258 ts=0 mt=0 n=0
+mm2-header-only | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 | ok gen=2 buttons=1 dx=5 dy=-3 ts=21 mt=1 n=0
+mm2-one-touch | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 40 | ok gen=2 buttons=1 dx=5 dy=-3 ts=21 mt=1 n=1 t=3,100,500,32,24,10,0,0x40
+mm2-two-touches | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 40 B4 1B 80 30 28 FF 97 30 | ok gen=2 buttons=1 dx=5 dy=-3 ts=21 mt=1 n=2 t=3,100,500,32,24,10,0,0x40 t=15,-1100,2047,48,40,63,5,0x30
+mm2-extremes | 12 00 00 80 FF 7F 00 00 00 00 00 C0 FF FF FF FF 7F 00 FF 00 00 7F FF 07 80 01 02 21 FF 40 | ok gen=2 buttons=0 dx=-32768 dy=32767 ts=262143 mt=1 n=2 t=0,-1,-2047,0,255,0,-32,0x70 t=12,2047,2048,1,2,33,31,0x40
+mm2-touch-lifted | 12 00 00 00 00 00 00 00 00 00 00 00 00 00 64 C0 E0 20 18 CA 80 00 | ok gen=2 buttons=0 dx=0 dy=0 ts=0 mt=1 n=1 t=3,100,500,32,24,10,0,0x00
+mm2-buttons-high-bits-ignored | 12 FF 00 00 00 00 00 00 | ok gen=2 buttons=3 dx=0 dy=0 ts=0 mt=0 n=0
+bt-header-mm2 | A1 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 40 | ok gen=2 buttons=1 dx=5 dy=-3 ts=21 mt=1 n=1 t=3,100,500,32,24,10,0,0x40
+mm2-fifteen-touches | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 | ok gen=2 buttons=1 dx=5 dy=-3 ts=21 mt=1 n=15
+# dx -2 = 10-bit 0x3FE -> d1 FE, bits 8-9 (11) -> d3 0x0C; dy 3 -> d2 03; right button -> d3 |= 02 -> 0E
+mm1-one-touch | 29 FE 03 0E 00 00 64 C0 E0 20 18 CA 80 40 | ok gen=1 buttons=2 dx=-2 dy=3 ts=0 mt=1 n=1 t=3,100,500,32,24,10,0,0x40
+# dx -512 = 0x200 -> d1 00, bits 8-9 (10) -> 0x08; dy 511 = 0x1FF -> d2 FF, bits 8-9 (01) -> 0x10; left -> d3 19
+mm1-delta-limits | 29 00 FF 19 00 00 | ok gen=1 buttons=1 dx=-512 dy=511 ts=0 mt=1 n=0
+# timestamp 262143 = all 18 bits: d3 bits 6-7 = 11 (C0), d4 FF, d5 FF
+mm1-max-timestamp | 29 00 00 C0 FF FF | ok gen=1 buttons=0 dx=0 dy=0 ts=262143 mt=1 n=0
+bt-header-mm1 | A1 29 FE 03 0E 00 00 | ok gen=1 buttons=2 dx=-2 dy=3 ts=0 mt=1 n=0
+
+empty | - | reject
+unknown-id | 47 00 | reject
+bt-header-alone | A1 | reject
+bt-header-unknown-id | A1 47 00 00 00 00 00 00 00 | reject
+mm2-id-only | 12 | reject
+mm2-7-bytes | 12 00 00 00 00 00 00 | reject
+mm2-9-bytes | 12 00 00 00 00 00 00 00 00 | reject
+mm2-13-bytes | 12 01 05 00 FD FF 00 00 00 00 00 40 05 | reject
+mm2-15-bytes | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 00 | reject
+mm2-21-bytes | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 | reject
+mm2-sixteen-touches | 12 01 05 00 FD FF 00 00 00 00 00 40 05 00 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 64 C0 E0 20 18 CA 80 40 | reject
+mm1-5-bytes | 29 00 00 00 00 | reject
+mm1-7-bytes | 29 00 00 00 00 00 00 | reject
+mm1-13-bytes | 29 FE 03 0E 00 00 64 C0 E0 20 18 CA 80 | reject

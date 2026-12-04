@@ -1,0 +1,2 @@
+# Build output of build.ps1; the shipped DLL is in prebuilt/
+out/
