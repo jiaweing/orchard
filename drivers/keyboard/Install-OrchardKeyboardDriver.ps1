@@ -1,25 +1,32 @@
 <#
 .SYNOPSIS
-    Installs the Orchard keyboard driver for the Apple Magic Keyboard (USB-C 2024, A3203, PID 0x0320)
-    so the Fn/globe key works on Windows (as Left Ctrl by default). Reverts by itself unless you confirm
-    from the Apple keyboard within 90 seconds.
+    Installs the Orchard keyboard driver for the Apple Magic Keyboard (USB-C 2024: A3203 PID 0x0320, and
+    the Touch ID models PID 0x0321 and 0x0322) so the Fn/globe key works on Windows (as Left Ctrl by
+    default). Reverts by itself unless you confirm from the Apple keyboard within 90 seconds.
 
 .DESCRIPTION
     Run elevated, with the keyboard connected by a USB-C data cable. The script:
 
-      1. checks Windows 11 x64, the keyboard, and conflicting keyboard drivers;
-      2. checks the prebuilt OrchardKeyboard.dll against prebuilt\package.json (SHA-256);
+      1. checks Windows 11 (x64 or ARM64), the keyboard, and conflicting keyboard drivers;
+      2. checks the prebuilt OrchardKeyboard.dll for this CPU against prebuilt\package.json (SHA-256);
       3. signs the driver package on this PC: creates a self-signed code-signing certificate, adds it to
-         LocalMachine\Root and TrustedPublisher, signs the DLL and a catalog made with New-FileCatalog,
-         then DELETES the private key (and checks the key file is gone), so nothing else can ever be
-         signed with it. No WDK, no test signing, no Secure Boot or BCD change;
+         LocalMachine\Root and TrustedPublisher, signs the DLL and a catalog, then DELETES the private
+         key (and checks the key file is gone), so nothing else can ever be signed with it. No WDK, no
+         test signing, no Secure Boot or BCD change;
       4. arms a safety net: a SYSTEM scheduled task that removes everything again in 10 minutes and at
          the next start-up, unless you confirm;
-      5. installs with pnputil /add-driver /install (and binds this keyboard's MI_01 interface if Windows
+      5. installs with pnputil /add-driver /install (and binds the keyboard's MI_01 interface if Windows
          keeps its own driver), then checks the device runs on the new driver;
       6. waits up to 90 seconds for you to hold globe and press K on the Apple keyboard. It watches only
          for that one combination from that one keyboard (Raw Input), and records no keys.
-         Seen: the safety net is removed and the driver stays. Not seen: everything is removed again.
+         Seen: the safety net is removed and the driver stays. Not seen: everything is removed again;
+      7. after a confirmed install, binds the keyboard's MI_00 interface ("Device Management", battery
+         reports) to Microsoft's in-box WinUSB so Orchard can read the battery level.
+
+    Built not to hang: QuickEdit is turned off for this window, console output is written from a
+    background thread, device queries use cfgmgr32 directly (no WMI) with time limits, child processes
+    have time limits, and every step is written to the log file before and after it runs. It works when
+    the window is minimised or hidden; the window is shown again for the confirmation.
 
     Uninstall any time with Uninstall-OrchardKeyboardDriver.ps1.
 
@@ -35,6 +42,9 @@
 
 .PARAMETER Force
     Install even if another keyboard driver or filter is bound to the keyboard. Not recommended.
+
+.PARAMETER SkipWinUsb
+    Do not bind the MI_00 battery interface to WinUSB.
 
 .EXAMPLE
     Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1"'
@@ -52,6 +62,7 @@ param(
     [ValidateRange(30, 600)]
     [int] $ConfirmSeconds = 90,
     [switch] $Force,
+    [switch] $SkipWinUsb,
     [string] $StateDir = (Join-Path $env:ProgramData 'Orchard\keyboard-driver')
 )
 
@@ -60,25 +71,45 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$HardwareIds = @('USB\VID_05AC&PID_0320&MI_01')   # keep in step with OrchardKeyboard.inf
+# Keep in step with OrchardKeyboard.inf (MI_01) and Uninstall-OrchardKeyboardDriver.ps1.
+$Pids = @('0320', '0321', '0322')
+$KeyboardIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_01" })
+$ManagementIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" })
+$BluetoothIds = @($Pids | ForEach-Object { "BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$_" })
+$WinUsbInterfaceGuid = '{6E8F2A41-1D7B-4C1E-9B0A-0C4A5F0D3B21}'   # Orchard's battery reader opens this
+$KeyboardClass = '{4d36e96b-e325-11ce-bfc1-08002be10318}'
 $CertSubject = 'CN=Orchard Keyboard Driver (this PC only)'
 $TaskName = 'Orchard keyboard driver safety revert'
 $ParametersKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters'
+$WindowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
+# ---------------------------------------------------------------------------------------------
+# Logging. Until the native helper is loaded, lines go to the log file only (a console write could
+# block if someone clicked into the window); afterwards the helper writes the file synchronously and
+# the console from a background thread.
+# ---------------------------------------------------------------------------------------------
 $script:LogFile = $null
+$script:Helper = $false
 function Write-Log([string] $Message, [string] $Level = 'info') {
-    $line = '{0:HH:mm:ss} {1}' -f (Get-Date), $Message
-    if ($script:LogFile) { Add-Content -Path $script:LogFile -Value $line -Encoding UTF8 }
-    switch ($Level) {
-        'warn' { Write-Host "[Orchard keyboard] $Message" -ForegroundColor Yellow }
-        'ok' { Write-Host "[Orchard keyboard] $Message" -ForegroundColor Green }
-        'big' { Write-Host ''; Write-Host $Message -ForegroundColor Cyan; Write-Host '' }
-        default { Write-Host "[Orchard keyboard] $Message" }
-    }
+    if ($script:Helper) { [OrchardKeyboardSetup.Log]::Write($Message, $Level); return }
+    if ($script:LogFile) { try { Add-Content -Path $script:LogFile -Value ('{0:HH:mm:ss} {1}' -f (Get-Date), $Message) -Encoding UTF8 } catch { } }
 }
+function Start-Step([string] $Name) { if ($script:Helper) { [OrchardKeyboardSetup.Log]::BeginStep($Name) } else { Write-Log "Step: $Name" } }
+function Stop-Step { if ($script:Helper) { [OrchardKeyboardSetup.Log]::EndStep() } }
 function Exit-With([int] $Code, [string] $Message) {
+    Stop-Step
     if ($Message) { Write-Log $Message $(if ($Code -eq 0) { 'ok' } else { 'warn' }) }
-    if ($script:LogFile) { Write-Host "Log: $script:LogFile" }
+    if ($script:Helper) {
+        if ($script:LogFile) { [OrchardKeyboardSetup.Log]::ToConsole("Log: $script:LogFile", $null) }
+        Write-Log "Exit code $Code."
+        try { [void][OrchardKeyboardSetup.ConsoleWindow]::Show() } catch { }
+        [void][OrchardKeyboardSetup.Log]::Flush(3000)
+        try { [OrchardKeyboardSetup.ConsoleWindow]::RestoreMode() } catch { }
+    }
+    else {
+        if ($Message) { Write-Host "[Orchard keyboard] $Message" }
+        if ($script:LogFile) { Write-Host "Log: $script:LogFile" }
+    }
     exit $Code
 }
 
@@ -86,20 +117,30 @@ function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
-function Get-PnpUtil {
-    $sysnative = Join-Path $env:SystemRoot 'Sysnative\pnputil.exe'
-    if (-not [Environment]::Is64BitProcess -and (Test-Path $sysnative)) { return $sysnative }
-    Join-Path $env:SystemRoot 'System32\pnputil.exe'
+
+# Runs a program with a time limit and logs its output. Returns the exit code (-1 = stopped, too slow).
+function Invoke-Program([string] $Exe, [string] $Arguments, [int] $Seconds) {
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $code = [OrchardKeyboardSetup.Proc]::Run($Exe, $Arguments, $Seconds * 1000, $lines)
+    foreach ($l in $lines) { if ($l.Trim()) { Write-Log "  $l" } }
+    $code
 }
-function Get-DevProp([string] $InstanceId, [string] $Key) {
-    try { (Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $Key -ErrorAction Stop).Data } catch { $null }
+
+# Runs a script block in its own runspace with a time limit (for cmdlets that can hang).
+function Invoke-Timed([scriptblock] $Block, [int] $Seconds, [object[]] $Arguments = @()) {
+    $ps = [PowerShell]::Create()
+    try {
+        [void]$ps.AddScript($Block.ToString())
+        foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
+        $async = $ps.BeginInvoke()
+        if (-not $async.AsyncWaitHandle.WaitOne($Seconds * 1000)) { [void]$ps.BeginStop($null, $null); throw "timed out after $Seconds s" }
+        $ps.EndInvoke($async)
+    }
+    finally { if ($async -and $async.IsCompleted) { $ps.Dispose() } }
 }
-function Get-AppleKeyboardInterfaces {
-    @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
-            $id = $_.InstanceId
-            @($HardwareIds | Where-Object { $id.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
-        })
-}
+
+function Get-Devices([string[]] $Prefixes) { @([OrchardKeyboardSetup.Pnp]::Find([string[]]$Prefixes)) }
+
 # Driver Store packages built from OrchardKeyboard.inf (published as oemNN.inf), language-independent.
 function Get-OrchardPackages {
     @(Get-ChildItem (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue | Where-Object {
@@ -107,287 +148,12 @@ function Get-OrchardPackages {
         } | ForEach-Object Name)
 }
 
-# ---------------------------------------------------------------------------------------------
-# Raw Input confirmation probe and the forced-bind helper (C#, compiled in memory)
-# ---------------------------------------------------------------------------------------------
-$nativeSource = @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Collections.Generic;
-using System.IO;
-
-namespace OrchardKeyboardSetup
-{
-    // Builds a driver catalog with Windows' own MakeCat engine (wintrust.dll CryptCATCDF*, the API that
-    // makecat.exe and New-FileCatalog use), laid out like the WDK's Inf2Cat output: SHA-256 member
-    // hashes (Authenticode hash for PE files) with OSAttr and File attributes on every member.
-    public static class CatalogBuilder
-    {
-        delegate void ParseError(uint area, uint localError, [MarshalAs(UnmanagedType.LPWStr)] string line);
-
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CryptCATCDFOpen(string path, ParseError onError);
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CryptCATCDFEnumMembersByCDFTagEx(IntPtr cdf, IntPtr prevTag, ParseError onError, ref IntPtr member, bool continueOnError, IntPtr reserved);
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CryptCATCDFEnumAttributesWithCDFTag(IntPtr cdf, IntPtr memberTag, IntPtr member, IntPtr prevAttr, ParseError onError);
-        [DllImport("wintrust.dll", SetLastError = true)]
-        static extern IntPtr CryptCATCDFEnumCatAttributes(IntPtr cdf, IntPtr prevAttr, ParseError onError);
-        [DllImport("wintrust.dll", SetLastError = true)]
-        static extern bool CryptCATCDFClose(IntPtr cdf);
-
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CryptCATOpen(string path, uint openFlags, IntPtr prov, uint version, uint encoding);
-        [DllImport("wintrust.dll", SetLastError = true)]
-        static extern bool CryptCATClose(IntPtr cat);
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CryptCATGetMemberInfo(IntPtr cat, string tag);
-        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool CryptCATAdminAcquireContext2(out IntPtr admin, IntPtr subsystem, string hashAlgorithm, IntPtr policy, uint flags);
-        [DllImport("wintrust.dll", SetLastError = true)]
-        static extern bool CryptCATAdminCalcHashFromFileHandle2(IntPtr admin, IntPtr file, ref uint size, byte[] hash, uint flags);
-        [DllImport("wintrust.dll", SetLastError = true)]
-        static extern bool CryptCATAdminReleaseContext(IntPtr admin, uint flags);
-
-        const uint CRYPTCAT_OPEN_EXISTING = 0x2, CRYPTCAT_VERSION_2 = 2, ENCODING = 0x00010001;
-
-        // Returns "" on success, otherwise what the MakeCat engine complained about.
-        public static string Create(string catalogPath, string[] files, string osAttr)
-        {
-            string dir = Path.GetDirectoryName(Path.GetFullPath(catalogPath));
-            string cdf = Path.Combine(dir, Path.GetFileNameWithoutExtension(catalogPath) + ".cdf");
-            var sb = new StringBuilder();
-            sb.AppendLine("[CatalogHeader]");
-            sb.AppendLine("Name=" + Path.GetFullPath(catalogPath));
-            sb.AppendLine("PublicVersion=0x0000001");
-            sb.AppendLine("EncodingType=0x00010001");
-            sb.AppendLine("CatalogVersion=2");
-            sb.AppendLine("HashAlgorithms=SHA256");
-            sb.AppendLine("CATATTR1=0x10010001:OSAttr:" + osAttr);
-            sb.AppendLine("[CatalogFiles]");
-            foreach (string f in files)
-            {
-                string name = Path.GetFileName(f);
-                sb.AppendLine("<HASH>" + name + "=" + Path.GetFullPath(f));
-                sb.AppendLine("<HASH>" + name + "ATTR1=0x10010001:OSAttr:" + osAttr);
-                sb.AppendLine("<HASH>" + name + "ATTR2=0x10010001:File:" + name.ToLowerInvariant());
-            }
-            File.WriteAllText(cdf, sb.ToString(), Encoding.ASCII);
-
-            var errors = new List<string>();
-            ParseError onError = (area, code, line) => errors.Add(string.Format("area {0} error 0x{1:X8}: {2}", area, code, line));
-            IntPtr handle = CryptCATCDFOpen(cdf, onError);
-            if (handle == IntPtr.Zero)
-            {
-                errors.Add("CryptCATCDFOpen failed, Win32 error " + Marshal.GetLastWin32Error());
-            }
-            else
-            {
-                // Catalog attributes, then each member and its attributes (what makecat.exe does).
-                IntPtr attr = IntPtr.Zero;
-                while ((attr = CryptCATCDFEnumCatAttributes(handle, attr, onError)) != IntPtr.Zero) { }
-                IntPtr member = IntPtr.Zero;
-                IntPtr tag = IntPtr.Zero;
-                while ((tag = CryptCATCDFEnumMembersByCDFTagEx(handle, tag, onError, ref member, true, IntPtr.Zero)) != IntPtr.Zero)
-                {
-                    IntPtr memberAttr = IntPtr.Zero;
-                    while ((memberAttr = CryptCATCDFEnumAttributesWithCDFTag(handle, tag, member, memberAttr, onError)) != IntPtr.Zero) { }
-                }
-                if (!CryptCATCDFClose(handle)) errors.Add("CryptCATCDFClose failed, Win32 error " + Marshal.GetLastWin32Error());
-            }
-            GC.KeepAlive(onError);
-            try { File.Delete(cdf); } catch { }
-            if (!File.Exists(catalogPath)) errors.Add("No catalog was written.");
-            return string.Join("; ", errors.ToArray());
-        }
-
-        // True if the catalog holds this file's SHA-256 hash (the lookup Windows does when it verifies).
-        public static bool Contains(string catalogPath, string file)
-        {
-            IntPtr admin;
-            if (!CryptCATAdminAcquireContext2(out admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0)) return false;
-            string tag;
-            try
-            {
-                using (var fs = File.OpenRead(file))
-                {
-                    IntPtr h = fs.SafeFileHandle.DangerousGetHandle();
-                    uint size = 0;
-                    CryptCATAdminCalcHashFromFileHandle2(admin, h, ref size, null, 0);
-                    var hash = new byte[size];
-                    if (!CryptCATAdminCalcHashFromFileHandle2(admin, h, ref size, hash, 0)) return false;
-                    tag = BitConverter.ToString(hash).Replace("-", "");
-                }
-            }
-            finally { CryptCATAdminReleaseContext(admin, 0); }
-
-            IntPtr cat = CryptCATOpen(catalogPath, CRYPTCAT_OPEN_EXISTING, IntPtr.Zero, CRYPTCAT_VERSION_2, ENCODING);
-            if (cat == IntPtr.Zero || cat == new IntPtr(-1)) return false;
-            try { return CryptCATGetMemberInfo(cat, tag) != IntPtr.Zero; }
-            finally { CryptCATClose(cat); }
-        }
-    }
-
-    public static class Binder
-    {
-        [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwnd, string hardwareId, string infPath, uint flags, out bool reboot);
-        const uint INSTALLFLAG_FORCE = 1;
-
-        // Installs infPath on every present device whose hardware ID is hardwareId, even if Windows
-        // ranks its own driver higher. Returns 0 or the Win32 error.
-        public static int ForceInstall(string hardwareId, string infPath, out bool reboot)
-        {
-            if (UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, infPath, INSTALLFLAG_FORCE, out reboot)) return 0;
-            return Marshal.GetLastWin32Error();
-        }
-    }
-
-    // Waits for Left Ctrl + K from one keyboard (matched by its Raw Input device name). It keeps no
-    // record of keys: it only tracks whether that keyboard's Left Ctrl is down.
-    public sealed class ConfirmProbe
-    {
-        public bool LeftCtrlDown;
-        public bool Confirmed;
-        public bool SawAnyKey;
-        public bool SawCtrl;
-
-        // flags: RI_KEY_BREAK = 1, RI_KEY_E0 = 2. Left Ctrl = make code 0x1D without E0; K = 0x25.
-        public bool Accept(bool fromTarget, ushort makeCode, ushort flags)
-        {
-            if (!fromTarget || Confirmed) return Confirmed;
-            bool up = (flags & 1) != 0;
-            bool e0 = (flags & 2) != 0;
-            SawAnyKey = true;
-            if (makeCode == 0x1D && !e0) { LeftCtrlDown = !up; if (!up) SawCtrl = true; }
-            else if (makeCode == 0x25 && !e0 && !up && LeftCtrlDown) Confirmed = true;
-            return Confirmed;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct RAWINPUTDEVICE { public ushort UsagePage; public ushort Usage; public uint Flags; public IntPtr Target; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }
-        delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct WNDCLASSEX
-        {
-            public uint cbSize; public uint style; public WndProc lpfnWndProc; public int cbClsExtra; public int cbWndExtra;
-            public IntPtr hInstance; public IntPtr hIcon; public IntPtr hCursor; public IntPtr hbrBackground;
-            public string lpszMenuName; public string lpszClassName; public IntPtr hIconSm;
-        }
-
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern ushort RegisterClassExW(ref WNDCLASSEX wc);
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool UnregisterClassW(string cls, IntPtr inst);
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
-        [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
-        [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-        [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
-        [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr raw, uint command, IntPtr data, ref uint size, uint headerSize);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint GetRawInputDeviceInfoW(IntPtr device, uint command, StringBuilder data, ref uint size);
-        [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
-        [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG msg);
-        [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG msg);
-        [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjects(uint count, IntPtr handles, bool waitAll, uint ms, uint mask);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
-
-        const uint WM_INPUT = 0x00FF, RID_INPUT = 0x10000003, RIDI_DEVICENAME = 0x20000007, RIM_TYPEKEYBOARD = 1;
-        const uint RIDEV_INPUTSINK = 0x100, RIDEV_REMOVE = 0x1, PM_REMOVE = 1, QS_ALLINPUT = 0x04FF;
-
-        Regex target;
-        WndProc proc;
-        System.Collections.Generic.Dictionary<IntPtr, bool> deviceCache = new System.Collections.Generic.Dictionary<IntPtr, bool>();
-
-        bool IsTarget(IntPtr device)
-        {
-            bool known;
-            if (device == IntPtr.Zero) return false; // injected input (SendInput) never counts
-            if (deviceCache.TryGetValue(device, out known)) return known;
-            uint size = 0;
-            GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, null, ref size);
-            var sb = new StringBuilder((int)size + 1);
-            GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, sb, ref size);
-            known = target.IsMatch(sb.ToString());
-            deviceCache[device] = known;
-            return known;
-        }
-
-        IntPtr OnMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
-        {
-            if (msg == WM_INPUT)
-            {
-                uint headerSize = (uint)(8 + 2 * IntPtr.Size);
-                uint size = 0;
-                GetRawInputData(lParam, RID_INPUT, IntPtr.Zero, ref size, headerSize);
-                if (size >= headerSize + 16)
-                {
-                    IntPtr buf = Marshal.AllocHGlobal((int)size);
-                    try
-                    {
-                        if (GetRawInputData(lParam, RID_INPUT, buf, ref size, headerSize) == size &&
-                            (uint)Marshal.ReadInt32(buf, 0) == RIM_TYPEKEYBOARD)
-                        {
-                            IntPtr device = Marshal.ReadIntPtr(buf, 8);
-                            ushort makeCode = (ushort)Marshal.ReadInt16(buf, (int)headerSize);
-                            ushort flags = (ushort)Marshal.ReadInt16(buf, (int)headerSize + 2);
-                            bool sawKey = SawAnyKey, sawCtrl = SawCtrl;
-                            Accept(IsTarget(device), makeCode, flags);
-                            if (!sawKey && SawAnyKey) Console.WriteLine("    ... typing from the Apple keyboard detected");
-                            if (!sawCtrl && SawCtrl) Console.WriteLine("    ... globe (as Left Ctrl) detected - now press K while holding it");
-                        }
-                    }
-                    finally { Marshal.FreeHGlobal(buf); }
-                }
-            }
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-
-        // 0 = confirmed, 1 = timed out, 2 = Raw Input could not be set up.
-        public int Run(int seconds, string devicePattern)
-        {
-            target = new Regex(devicePattern, RegexOptions.IgnoreCase);
-            proc = OnMessage;
-            IntPtr inst = GetModuleHandleW(null);
-            string cls = "OrchardKeyboardConfirm" + Guid.NewGuid().ToString("N");
-            var wc = new WNDCLASSEX { cbSize = (uint)Marshal.SizeOf(typeof(WNDCLASSEX)), lpfnWndProc = proc, hInstance = inst, lpszClassName = cls };
-            if (RegisterClassExW(ref wc) == 0) return 2;
-            IntPtr hwnd = CreateWindowExW(0, cls, "Orchard keyboard confirmation", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
-            if (hwnd == IntPtr.Zero) { UnregisterClassW(cls, inst); return 2; }
-            var rid = new[] { new RAWINPUTDEVICE { UsagePage = 1, Usage = 6, Flags = RIDEV_INPUTSINK, Target = hwnd } };
-            try
-            {
-                if (!RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE)))) return 2;
-                DateTime end = DateTime.UtcNow.AddSeconds(seconds);
-                int lastShown = -1;
-                while (!Confirmed)
-                {
-                    double left = (end - DateTime.UtcNow).TotalSeconds;
-                    if (left <= 0) break;
-                    int whole = (int)Math.Ceiling(left);
-                    if (whole % 10 == 0 && whole != lastShown) { Console.WriteLine("    " + whole + " s left"); lastShown = whole; }
-                    MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)Math.Min(250, Math.Max(1, left * 1000)), QS_ALLINPUT);
-                    MSG m;
-                    while (PeekMessageW(out m, IntPtr.Zero, 0, 0, PM_REMOVE)) { TranslateMessage(ref m); DispatchMessageW(ref m); }
-                }
-                return Confirmed ? 0 : 1;
-            }
-            finally
-            {
-                rid[0].Flags = RIDEV_REMOVE; rid[0].Target = IntPtr.Zero;
-                RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE)));
-                DestroyWindow(hwnd);
-                UnregisterClassW(cls, inst);
-                deviceCache.Clear();
-            }
-        }
-    }
+function Write-State($State) {
+    $State | ConvertTo-Json | Set-Content -Path (Join-Path $StateDir 'state.json') -Encoding UTF8
 }
-'@
 
 # ---------------------------------------------------------------------------------------------
-# 1. Preconditions
+# 1. Admin, state folder, log, native helper
 # ---------------------------------------------------------------------------------------------
 if (-not (Test-IsAdmin)) { Exit-With 6 'Run this script as administrator (it installs a driver).' }
 if (-not [Environment]::Is64BitProcess) { Exit-With 5 'Run the 64-bit PowerShell.' }
@@ -398,78 +164,116 @@ if (-not (Test-Path $StateDir)) { New-Item -ItemType Directory -Path $StateDir -
 $acl = New-Object System.Security.AccessControl.DirectorySecurity
 $acl.SetAccessRuleProtection($true, $false)
 $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-foreach ($rule in @(
-        @('*S-1-5-18', 'FullControl'), @('*S-1-5-32-544', 'FullControl'), @('*S-1-5-32-545', 'ReadAndExecute'))) {
-    $sid = New-Object System.Security.Principal.SecurityIdentifier ($rule[0].TrimStart('*'))
+foreach ($rule in @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {
+    $sid = New-Object System.Security.Principal.SecurityIdentifier ($rule[0])
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rule[1], $inherit, 'None', 'Allow')))
 }
 $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
 Set-Acl -Path $StateDir -AclObject $acl
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
 $script:LogFile = Join-Path $logDir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
-Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping"
+Write-Log ("Orchard keyboard driver install, FnMapping=$FnMapping; PowerShell {0} ({1}), process {2}" -f $PSVersionTable.PSVersion, $Host.Name, $PID)
 
-$os = Get-CimInstance Win32_OperatingSystem
-if ([int]$os.BuildNumber -lt 22000) { Exit-With 5 "Windows 11 is needed (this is build $($os.BuildNumber))." }
-$cpu = @(Get-CimInstance Win32_Processor)[0].Architecture
-if ($cpu -ne 9) { Exit-With 5 "Only x64 is built so far (CPU architecture code $cpu)." }
+$helperSource = Join-Path $here 'OrchardKeyboardSetup.cs'
+Start-Step 'Load the native helper (Add-Type compiles OrchardKeyboardSetup.cs)'
+try {
+    if (-not (Test-Path -LiteralPath $helperSource)) { throw "Missing file: $helperSource" }
+    Add-Type -Path $helperSource
+}
+catch { Write-Log "Could not load the native helper: $($_.Exception.Message)"; Exit-With 1 "Could not load the native helper: $($_.Exception.Message)" }
+[OrchardKeyboardSetup.Log]::Start($script:LogFile)
+$script:Helper = $true
+Stop-Step
+Write-Log ('Console: ' + [OrchardKeyboardSetup.ConsoleWindow]::DisableQuickEdit())
+Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping (log: $script:LogFile)"
 
+# ---------------------------------------------------------------------------------------------
+# 2. Windows, CPU, package files
+# ---------------------------------------------------------------------------------------------
+Start-Step 'Check Windows and the CPU'
+$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$build = [int]$cv.CurrentBuildNumber
+$arch = [OrchardKeyboardSetup.Machine]::NativeArchitecture()
+if ($build -lt 22000) { Exit-With 5 "Windows 11 is needed (this is build $build)." }
+if ($arch -ne 'x64' -and $arch -ne 'arm64') { Exit-With 5 "This driver is built for x64 and ARM64 PCs (this CPU: $arch)." }
 # Read-only facts for the log: this script never changes Secure Boot, BCD or test signing.
-$secureBoot = try { if (Confirm-SecureBootUEFI) { 'on' } else { 'off' } } catch { "unknown ($($_.Exception.Message))" }
+$sb = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name UEFISecureBootEnabled -ErrorAction SilentlyContinue)
+$secureBoot = if ($null -eq $sb) { 'unknown (legacy BIOS or no value)' } elseif ($sb.UEFISecureBootEnabled -eq 1) { 'on' } else { 'off' }
 $startOptions = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name SystemStartOptions -ErrorAction SilentlyContinue).SystemStartOptions
 $testSigning = if ("$startOptions" -match 'TESTSIGNING') { 'ON' } else { 'off' }
-Write-Log "Windows build $($os.BuildNumber); Secure Boot: $secureBoot; test signing: $testSigning"
+Write-Log "Windows build $build.$($cv.UBR) ($arch); Secure Boot: $secureBoot; test signing: $testSigning"
 if ($testSigning -eq 'ON') { Write-Log 'Test signing is on, so this run cannot show that the driver loads without it.' 'warn' }
+Stop-Step
 
-# Package files.
+Start-Step 'Check the package files'
 $inf = Join-Path $here 'OrchardKeyboard.inf'
-$dll = Join-Path $here 'prebuilt\x64\OrchardKeyboard.dll'
+$dll = Join-Path $here "prebuilt\$arch\OrchardKeyboard.dll"
 $manifestPath = Join-Path $here 'prebuilt\package.json'
 $uninstallScript = Join-Path $here 'Uninstall-OrchardKeyboardDriver.ps1'
-foreach ($f in @($inf, $dll, $manifestPath, $uninstallScript)) {
+foreach ($f in @($inf, $dll, $manifestPath, $uninstallScript, $helperSource)) {
     if (-not (Test-Path -LiteralPath $f)) { Exit-With 1 "Missing file: $f" }
 }
-$manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
-$expected = "$($manifest.files.'x64/OrchardKeyboard.dll')".ToUpperInvariant()
+$manifestText = [IO.File]::ReadAllText($manifestPath)
+$hashMatch = [regex]::Match($manifestText, '"' + [regex]::Escape("$arch/OrchardKeyboard.dll") + '"\s*:\s*"([0-9A-Fa-f]{64})"')
+if (-not $hashMatch.Success) { Exit-With 1 "prebuilt\package.json has no SHA-256 for $arch/OrchardKeyboard.dll." }
+$expected = $hashMatch.Groups[1].Value.ToUpperInvariant()
+Write-Log "Package for $arch, expected DLL SHA-256 $expected"
+Stop-Step
 
-# Keyboard on USB.
-$devices = Get-AppleKeyboardInterfaces
-if ($devices.Count -eq 0) {
-    Exit-With 8 'Connect the Magic Keyboard with a USB-C data cable first (it was not found on USB). Over Bluetooth this driver does nothing yet.'
+# ---------------------------------------------------------------------------------------------
+# 3. The keyboard
+# ---------------------------------------------------------------------------------------------
+Start-Step 'Find the keyboard (cfgmgr32, no WMI)'
+try {
+    $devices = @(Get-Devices $KeyboardIds)
+    $bluetooth = @(Get-Devices $BluetoothIds | Where-Object { $_.Ok })
 }
+catch { Exit-With 1 "Could not list devices: $($_.Exception.Message)" }
 foreach ($d in $devices) {
-    Write-Log ("Keyboard interface {0}: status {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status,
-        (Get-DevProp $d.InstanceId 'DEVPKEY_Device_DriverInfPath'), (Get-DevProp $d.InstanceId 'DEVPKEY_Device_DriverProvider'),
-        (Get-DevProp $d.InstanceId 'DEVPKEY_Device_Service'))
+    Write-Log ("Keyboard interface {0}: {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Provider, $d.Service)
 }
+foreach ($b in $bluetooth) { Write-Log "Bluetooth HID device present: $($b.InstanceId)" }
+if ($devices.Count -eq 0) {
+    if ($bluetooth.Count -gt 0) {
+        Exit-With 8 ('The Magic Keyboard is connected over Bluetooth. This driver works over the USB-C cable only: Windows lets only ' +
+            'kernel-mode drivers change a Bluetooth keyboard''s reports, and Orchard adds no kernel code. Connect the keyboard with a ' +
+            'USB-C data cable and run this again; globe then works whenever the cable is plugged in.')
+    }
+    Exit-With 8 'Connect the Magic Keyboard with a USB-C data cable first (it was not found on USB).'
+}
+if ($bluetooth.Count -gt 0) { Write-Log 'Note: over Bluetooth globe keeps doing nothing (Windows allows only kernel drivers there); over the cable it works.' }
+Stop-Step
 
 # An earlier Orchard install: remove it cleanly first (new certificate each time).
-if ((Get-OrchardPackages).Count -gt 0) {
-    Write-Log 'An earlier Orchard keyboard driver is installed; removing it first.'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uninstallScript -StateDir $StateDir -KeepLogs | ForEach-Object { Write-Log "  $_" }
-    $devices = Get-AppleKeyboardInterfaces
+Start-Step 'Look for an earlier Orchard keyboard driver in the Driver Store'
+$earlier = @(Get-OrchardPackages)
+Write-Log $(if ($earlier.Count -gt 0) { "Found: $($earlier -join ', ')" } else { 'None.' })
+Stop-Step
+if ($earlier.Count -gt 0) {
+    Start-Step 'Remove the earlier Orchard keyboard driver'
+    $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $uninstallScript, $StateDir) 600
+    Write-Log "Uninstall script exit code $code"
+    $devices = @(Get-Devices $KeyboardIds)
+    Stop-Step
 }
 
-# Conflicts: anything but Windows' own input.inf, or extra filters on the keyboard interface.
+Start-Step 'Look for other keyboard drivers'
+# Anything but Windows' own input.inf, or extra filters on the keyboard interface.
 $conflicts = New-Object System.Collections.Generic.List[string]
 foreach ($d in $devices) {
-    $infPath = Get-DevProp $d.InstanceId 'DEVPKEY_Device_DriverInfPath'
-    if ($infPath -and $infPath -ne 'input.inf') { $conflicts.Add("$($d.InstanceId) uses $infPath ($(Get-DevProp $d.InstanceId 'DEVPKEY_Device_DriverProvider'))") }
-    foreach ($k in 'DEVPKEY_Device_LowerFilters', 'DEVPKEY_Device_UpperFilters') {
-        $filters = @(Get-DevProp $d.InstanceId $k) | Where-Object { $_ }
-        if ($filters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has filter driver(s): $($filters -join ', ')") }
-    }
+    if ($d.InfPath -and $d.InfPath -ne 'input.inf') { $conflicts.Add("$($d.InstanceId) uses $($d.InfPath) ($($d.Provider))") }
+    if ($d.LowerFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has lower filter driver(s): $($d.LowerFilters -join ', ')") }
+    if ($d.UpperFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has upper filter driver(s): $($d.UpperFilters -join ', ')") }
 }
 if ($conflicts.Count -gt 0) {
     $conflicts | ForEach-Object { Write-Log $_ 'warn' }
     if (-not $Force) { Exit-With 4 'Another keyboard driver is bound to the Magic Keyboard. Remove it first (or re-run with -Force).' }
     Write-Log '-Force: continuing despite the above.' 'warn'
 }
-
-Add-Type -TypeDefinition $nativeSource -Language CSharp
+Stop-Step
 
 # ---------------------------------------------------------------------------------------------
-# 2. Copy the package to an admin-only folder and check the DLL hash there
+# 4. Copy the package to an admin-only folder and check the DLL hash there
 # ---------------------------------------------------------------------------------------------
 $stage = Join-Path $env:SystemRoot ('Temp\orchard-keyboard-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -478,35 +282,43 @@ $confirmed = $false
 $exitCode = 1
 $exitMessage = 'Install failed.'
 $certThumbprint = $null
+$state = $null
 
 function Invoke-Revert([string] $Why) {
+    Start-Step 'Revert to Windows'' own keyboard driver'
     Write-Log "Reverting: $Why" 'warn'
     $revertScript = Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'
-    if (-not (Test-Path -LiteralPath $revertScript)) { $revertScript = $uninstallScript }
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $revertScript -StateDir $StateDir -KeepLogs 2>&1 |
-        ForEach-Object { Write-Log "  $_" }
-    if ($LASTEXITCODE -eq 0) { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
-    else { Write-Log "Revert script exit code $LASTEXITCODE. The safety task will try again at the next start-up." 'warn' }
+    if (-not (Test-Path -LiteralPath $revertScript) -or -not (Test-Path -LiteralPath (Join-Path $StateDir 'OrchardKeyboardSetup.cs'))) { $revertScript = $uninstallScript }
+    $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir) 600
+    if ($code -eq 0) { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
+    else { Write-Log "Revert script exit code $code. The safety task will try again at the next start-up." 'warn' }
+    Stop-Step
 }
 
 function Write-WindowsReason([string] $InstanceId) {
     # Everything Windows recorded about why the device or package failed; no key data involved.
     if ($InstanceId) {
-        $problemStatus = Get-DevProp $InstanceId 'DEVPKEY_Device_ProblemStatus'   # NTSTATUS, may be negative
-        Write-Log ("Device status: {0}; problem code {1}; problem status {2}" -f
-            (Get-PnpDevice -InstanceId $InstanceId -ErrorAction SilentlyContinue).Status,
-            (Get-DevProp $InstanceId 'DEVPKEY_Device_ProblemCode'),
-            $(if ($null -ne $problemStatus) { '0x{0:X8}' -f $problemStatus } else { 'none' })) 'warn'
-    }
-    $since = (Get-Date).AddMinutes(-10)
-    foreach ($logName in 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-DriverFrameworks-UserMode/Operational', 'System') {
         try {
-            Get-WinEvent -FilterHashtable @{ LogName = $logName; StartTime = $since } -ErrorAction Stop |
-                Where-Object { $_.LevelDisplayName -match 'Error|Warning' -or $_.ProviderName -match 'DriverFrameworks|CodeIntegrity|UserPnp|Kernel-PnP' } |
-                Where-Object { $logName -ne 'System' -or $_.ProviderName -match 'DriverFrameworks|UserPnp|Kernel-PnP|WUDF' } |
-                Select-Object -First 15 | ForEach-Object { Write-Log ("  [{0}] {1} {2}: {3}" -f $logName, $_.TimeCreated.ToString('HH:mm:ss'), $_.Id, ($_.Message -replace '\s+', ' ')) 'warn' }
-        } catch { }
+            $dev = [OrchardKeyboardSetup.Pnp]::Get($InstanceId)
+            if ($dev) { Write-Log ("Device {0}: {1}; problem code {2}; problem status 0x{3:X8}; driver {4}" -f $InstanceId, $dev.Status, $dev.Problem, $dev.ProblemStatus, $dev.InfPath) 'warn' }
+        }
+        catch { Write-Log "Device query failed: $($_.Exception.Message)" 'warn' }
     }
+    try {
+        $events = Invoke-Timed {
+            $since = (Get-Date).AddMinutes(-10)
+            foreach ($logName in 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-DriverFrameworks-UserMode/Operational', 'System') {
+                try {
+                    Get-WinEvent -FilterHashtable @{ LogName = $logName; StartTime = $since } -MaxEvents 200 -ErrorAction Stop |
+                        Where-Object { $_.LevelDisplayName -match 'Error|Warning' -or $_.ProviderName -match 'DriverFrameworks|CodeIntegrity|UserPnp|Kernel-PnP' } |
+                        Where-Object { $logName -ne 'System' -or $_.ProviderName -match 'DriverFrameworks|UserPnp|Kernel-PnP|WUDF' } |
+                        Select-Object -First 15 | ForEach-Object { '[{0}] {1} {2}: {3}' -f $logName, $_.TimeCreated.ToString('HH:mm:ss'), $_.Id, ($_.Message -replace '\s+', ' ') }
+                } catch { }
+            }
+        } 30
+        foreach ($e in @($events)) { Write-Log "  $e" 'warn' }
+    }
+    catch { Write-Log "Reading the event logs: $($_.Exception.Message)" 'warn' }
     $setupLog = Join-Path $env:SystemRoot 'INF\setupapi.dev.log'
     if (Test-Path $setupLog) {
         $tail = Get-Content $setupLog -Tail 600 -ErrorAction SilentlyContinue
@@ -515,7 +327,44 @@ function Write-WindowsReason([string] $InstanceId) {
     }
 }
 
+# The safety task, through schtasks.exe (the ScheduledTasks cmdlets go through WMI).
+function Register-SafetyTask {
+    $command = $WindowsPowerShell
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -IfNotConfirmed -StateDir "{1}" -KeepLogs -KeepWinUsb' -f (Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'), $StateDir
+    $at = (Get-Date).AddMinutes(10).ToString('yyyy-MM-ddTHH:mm:ss')
+    $esc = { param($s) [Security.SecurityElement]::Escape($s) }
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Removes the Orchard keyboard driver unless its install was confirmed from the keyboard.</Description></RegistrationInfo>
+  <Triggers>
+    <BootTrigger><Enabled>true</Enabled></BootTrigger>
+    <TimeTrigger><StartBoundary>$at</StartBoundary><Enabled>true</Enabled></TimeTrigger>
+  </Triggers>
+  <Principals><Principal id="System"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT15M</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="System"><Exec><Command>$(& $esc $command)</Command><Arguments>$(& $esc $arguments)</Arguments></Exec></Actions>
+</Task>
+"@
+    $xmlPath = Join-Path $stage 'safety-task.xml'
+    [IO.File]::WriteAllText($xmlPath, $xml, [Text.Encoding]::Unicode)
+    $code = Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Create /TN "{0}" /XML "{1}" /F' -f $TaskName, $xmlPath) 60
+    if ($code -ne 0) { throw "schtasks /Create failed (exit code $code)." }
+}
+
+function Unregister-SafetyTask {
+    [void](Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Delete /TN "{0}" /F' -f $TaskName) 60)
+}
+
 try {
+    Start-Step 'Stage and check the package'
     Copy-Item -LiteralPath $inf -Destination $stage
     Copy-Item -LiteralPath $dll -Destination $stage
     $stagedDll = Join-Path $stage 'OrchardKeyboard.dll'
@@ -526,10 +375,12 @@ try {
         throw $exitMessage
     }
     Write-Log "Package checked (DLL SHA-256 $actual)."
+    Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 3. Sign on this PC: per-PC certificate, trust it, sign, delete the private key
+    # 5. Sign on this PC: per-PC certificate, trust it, sign, delete the private key
     # -----------------------------------------------------------------------------------------
+    Start-Step 'Sign the package on this PC'
     $exitCode = 3; $exitMessage = 'Signing failed.'
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $CertSubject `
         -FriendlyName 'Orchard keyboard driver - signs only the driver on this PC; private key deleted after signing' `
@@ -545,16 +396,17 @@ try {
 
         # Record it before trusting it, so a revert can always find and remove it.
         $state = [ordered]@{
-            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping
+            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping; arch = $arch
             startedUtc = (Get-Date).ToUniversalTime().ToString('o'); publishedName = $null
         }
         # Delete before writing, so the files get the folder's admin-only permissions (a file planted
         # earlier would keep its own).
-        foreach ($name in 'Uninstall-OrchardKeyboardDriver.ps1', 'state.json') {
+        foreach ($name in 'Uninstall-OrchardKeyboardDriver.ps1', 'OrchardKeyboardSetup.cs', 'state.json') {
             Remove-Item -LiteralPath (Join-Path $StateDir $name) -Force -ErrorAction SilentlyContinue
         }
         Copy-Item -LiteralPath $uninstallScript -Destination (Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1')
-        $state | ConvertTo-Json | Set-Content -Path (Join-Path $StateDir 'state.json') -Encoding UTF8
+        Copy-Item -LiteralPath $helperSource -Destination (Join-Path $StateDir 'OrchardKeyboardSetup.cs')
+        Write-State $state
 
         $public = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, $cert.RawData)
         foreach ($storeName in 'Root', 'TrustedPublisher') {
@@ -600,32 +452,25 @@ try {
             Where-Object { $_.Thumbprint -eq $certThumbprint -and $_.HasPrivateKey })
     if ($leftover.Count -gt 0) { throw 'A copy of the certificate still has a private key.' }
     Write-Log 'Private key deleted (key file gone, no store copy has a key). Nothing else can be signed with this certificate.' 'ok'
+    Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 4. Mapping value and the safety net
+    # 6. Mapping value and the safety net
     # -----------------------------------------------------------------------------------------
+    Start-Step 'Write FnMapping and arm the safety task'
     $exitCode = 1; $exitMessage = 'Install failed.'
     if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
     New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
-
-    $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-        -Argument ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -IfNotConfirmed -StateDir "{1}" -KeepLogs' -f (Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'), $StateDir)
-    $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10)))
-    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings `
-        -Description 'Removes the Orchard keyboard driver unless its install was confirmed from the keyboard.' -Force | Out-Null
+    Register-SafetyTask
     Write-Log "Safety net armed: task '$TaskName' removes the driver in 10 minutes or at the next start-up unless confirmed."
+    Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 5. Install and check the device runs on it
+    # 7. Install and check the device runs on it
     # -----------------------------------------------------------------------------------------
+    Start-Step 'Add the driver package (pnputil /add-driver /install)'
     $installed = $true
-    $pnputil = Get-PnpUtil
-    Write-Log "pnputil /add-driver `"$stagedInf`" /install"
-    $out = & $pnputil /add-driver "$stagedInf" /install 2>&1
-    $pnpExit = $LASTEXITCODE
-    $out | ForEach-Object { Write-Log "  $_" }
+    $pnpExit = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') ('/add-driver "{0}" /install' -f $stagedInf) 300
     Write-Log "pnputil exit code $pnpExit"
     $published = @(Get-OrchardPackages)
     if ($published.Count -eq 0) {
@@ -635,65 +480,76 @@ try {
     }
     $publishedName = $published[0]
     Write-Log "Driver package added to the Driver Store as $publishedName."
+    $state.publishedName = $publishedName
+    Write-State $state
+    Stop-Step
 
-    $devices = Get-AppleKeyboardInterfaces
-    $notOurs = @($devices | Where-Object { (Get-DevProp $_.InstanceId 'DEVPKEY_Device_DriverInfPath') -ne $publishedName })
+    Start-Step 'Bind the keyboard interface if Windows kept its own driver'
+    $devices = @(Get-Devices $KeyboardIds)
+    $notOurs = @($devices | Where-Object { $_.InfPath -ne $publishedName })
     if ($notOurs.Count -gt 0) {
         # Windows may rank its own signed driver above a package signed by a local certificate. Bind
         # this keyboard's interface to the package explicitly (same as Device Manager's "Have Disk").
-        foreach ($hwid in $HardwareIds) {
+        $hwids = @($notOurs | ForEach-Object { ($_.InstanceId -split '\\')[0..1] -join '\' } | Select-Object -Unique)
+        foreach ($hwid in $hwids) {
             $reboot = $false
-            $err = [OrchardKeyboardSetup.Binder]::ForceInstall($hwid, $stagedInf, [ref] $reboot)
-            Write-Log ("Bind {0} to {1}: {2}{3}" -f $hwid, $publishedName, $(if ($err -eq 0) { 'done' } else { 'Win32 error 0x{0:X8}' -f $err }), $(if ($reboot) { ' (restart needed)' } else { '' }))
+            $err = [OrchardKeyboardSetup.Binder]::ForceInstall($hwid, $stagedInf, 300000, [ref] $reboot)
+            $what = if ($err -eq 0) { 'done' } elseif ($err -eq -1) { 'did not finish within 300 s' } else { 'Win32 error 0x{0:X8}' -f $err }
+            Write-Log ("Bind {0} to {1}: {2}{3}" -f $hwid, $publishedName, $what, $(if ($reboot) { ' (restart needed)' } else { '' }))
         }
     }
+    else { Write-Log 'Windows already put the keyboard interface on the new driver.' }
+    Stop-Step
 
-    $deadline = (Get-Date).AddSeconds(45)
+    Start-Step 'Wait for the keyboard to run on the new driver'
+    $deadline = (Get-Date).AddSeconds(90)
     $ready = $false
     $iface = $null
     do {
         Start-Sleep -Milliseconds 750
-        $devices = Get-AppleKeyboardInterfaces
-        $iface = @($devices | Where-Object { (Get-DevProp $_.InstanceId 'DEVPKEY_Device_DriverInfPath') -eq $publishedName })[0]
-        if ($iface -and $iface.Status -eq 'OK') {
-            # The keyboard collection HIDClass creates on top of the new driver must be running too.
-            $children = @(Get-PnpDevice -PresentOnly -Class Keyboard -ErrorAction SilentlyContinue | Where-Object {
-                    $_.Status -eq 'OK' -and (Get-DevProp $_.InstanceId 'DEVPKEY_Device_Parent') -eq $iface.InstanceId })
-            $ready = $children.Count -gt 0
+        try {
+            $iface = @(Get-Devices $KeyboardIds | Where-Object { $_.InfPath -eq $publishedName })[0]
+            if ($iface -and $iface.Ok) {
+                # The keyboard collection HIDClass creates on top of the new driver must be running too.
+                $children = @([OrchardKeyboardSetup.Pnp]::Children($iface.InstanceId) | Where-Object { $_.Ok -and $_.ClassGuid -eq $KeyboardClass })
+                $ready = $children.Count -gt 0
+            }
         }
+        catch { Write-Log "Device query: $($_.Exception.Message)" 'warn' }
     } while (-not $ready -and (Get-Date) -lt $deadline)
 
     if (-not $ready) {
         $exitCode = 9
-        $exitMessage = 'Windows did not start the keyboard on the new driver within 45 seconds.'
-        Write-WindowsReason $(if ($iface) { $iface.InstanceId } else { @($devices)[0].InstanceId })
+        $exitMessage = 'Windows did not start the keyboard on the new driver within 90 seconds.'
+        Write-WindowsReason $(if ($iface) { $iface.InstanceId } elseif ($devices.Count -gt 0) { $devices[0].InstanceId } else { $null })
         throw $exitMessage
     }
-    Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $publishedName, (Get-DevProp $iface.InstanceId 'DEVPKEY_Device_Service')) 'ok'
-    $state.publishedName = $publishedName
-    $state | ConvertTo-Json | Set-Content -Path (Join-Path $StateDir 'state.json') -Encoding UTF8
+    Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $publishedName, $iface.Service) 'ok'
 
     # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
     $diag = Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\$($iface.InstanceId)" -Recurse -ErrorAction SilentlyContinue |
         ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
         Where-Object { $_.PSObject.Properties['OrchardFnLayout'] } | Select-Object -First 1
     if ($diag) { Write-Log "Driver found: $($diag.OrchardFnLayout)" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
+    Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 6. Confirmation from the Apple keyboard itself
+    # 8. Confirmation from the Apple keyboard itself
     # -----------------------------------------------------------------------------------------
+    Start-Step 'Wait for the confirmation key press'
     $exitCode = 10; $exitMessage = "Not confirmed within $ConfirmSeconds seconds."
+    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
     $combo = switch ($FnMapping) { 'LeftCtrl' { 'hold the globe key and press K' } default { 'hold Left Ctrl (control) and press K' } }
     Write-Log ("CONFIRM ON THE APPLE KEYBOARD: $combo, within $ConfirmSeconds seconds." + [Environment]::NewLine +
         "If you do nothing, or the keyboard does not type, Windows' own driver comes back by itself.") 'big'
-    $oldCtrlC = [Console]::TreatControlCAsInput
-    [Console]::TreatControlCAsInput = $true   # a stray globe+C must not abort the script mid-check
+    $oldCtrlC = $null
+    try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray globe+C must not abort the check
     try {
         $probe = New-Object OrchardKeyboardSetup.ConfirmProbe
         $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]')
     }
     finally {
-        [Console]::TreatControlCAsInput = $oldCtrlC
+        if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch { } }
         try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
     }
     if ($result -eq 2) { $exitCode = 1; $exitMessage = 'Could not watch the keyboard (Raw Input setup failed).'; throw $exitMessage }
@@ -706,12 +562,14 @@ try {
     $confirmed = $true
     $state.confirmed = $true
     $state['confirmedUtc'] = (Get-Date).ToUniversalTime().ToString('o')
-    $state | ConvertTo-Json | Set-Content -Path (Join-Path $StateDir 'state.json') -Encoding UTF8
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Write-State $state
+    Unregister-SafetyTask
     $exitCode = 0
     $exitMessage = "Confirmed: Ctrl+K arrived from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping."
+    Stop-Step
 }
 catch {
+    Stop-Step
     if ($exitMessage -ne $_.Exception.Message) { Write-Log "Error: $($_.Exception.Message)" 'warn' }
 }
 finally {
@@ -722,4 +580,36 @@ finally {
         try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 }
     }
 }
+
+# ---------------------------------------------------------------------------------------------
+# 9. Battery interface (MI_00) on WinUSB, after a confirmed install only
+# ---------------------------------------------------------------------------------------------
+if ($confirmed -and -not $SkipWinUsb) {
+    Start-Step 'Bind the battery interface (MI_00) to WinUSB'
+    try {
+        $management = @(Get-Devices $ManagementIds)
+        if ($management.Count -eq 0) { Write-Log 'No MI_00 interface present; battery binding skipped.' 'warn' }
+        foreach ($m in $management) {
+            $params = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($m.InstanceId)\Device Parameters"
+            $guids = @((Get-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -ErrorAction SilentlyContinue).DeviceInterfaceGUIDs)
+            $hasGuid = @($guids | Where-Object { $_ -eq $WinUsbInterfaceGuid }).Count -gt 0
+            if ($m.InfPath -eq 'winusb.inf' -and $hasGuid -and $m.Ok) {
+                Write-Log "$($m.InstanceId) is already on WinUSB with Orchard's interface GUID."
+                continue
+            }
+            Write-Log ("{0}: {1}, driver {2}; binding to WinUSB" -f $m.InstanceId, $m.Status, $m.InfPath)
+            if (-not (Test-Path $params)) { New-Item -Path $params -Force | Out-Null }
+            New-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -PropertyType MultiString -Value @($WinUsbInterfaceGuid) -Force | Out-Null
+            Write-Log ("{0}: {1}" -f $m.InstanceId, [OrchardKeyboardSetup.Binder]::BindWinUsb($m.InstanceId, 180000))
+            Start-Sleep -Seconds 2
+            $after = [OrchardKeyboardSetup.Pnp]::Get($m.InstanceId)
+            if ($after) { Write-Log ("{0}: {1}, driver {2}, class {3}" -f $m.InstanceId, $after.Status, $after.InfPath, $after.ClassGuid) $(if ($after.Ok) { 'ok' } else { 'warn' }) }
+            $state['winUsbBound'] = $true
+            Write-State $state
+        }
+    }
+    catch { Write-Log "Battery interface not bound (the keyboard driver itself is fine): $($_.Exception.Message)" 'warn' }
+    Stop-Step
+}
+
 Exit-With $exitCode $exitMessage
