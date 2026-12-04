@@ -99,6 +99,15 @@ if (-not $NoBuild) {
       drivers/keyboard/Uninstall-OrchardKeyboardDriver.ps1, drivers/keyboard/OrchardKeyboardSetup.cs $kbd
     Copy-Item drivers/keyboard/prebuilt/package.json (Join-Path $kbd 'prebuilt')
     Copy-Item "drivers/keyboard/prebuilt/$kbdArch/OrchardKeyboard.dll" (Join-Path $kbd "prebuilt/$kbdArch")
+    # Magic Mouse driver (USB, x64 only so far): same layout and per-PC signing. See docs/magic-mouse-driver.md.
+    if ($rid -eq 'win-x64') {
+      $mm = Join-Path $stage 'drivers/magicmouse'
+      New-Item -ItemType Directory -Force (Join-Path $mm 'prebuilt/x64') | Out-Null
+      Copy-Item drivers/magicmouse/OrchardMagicMouse.inf, drivers/magicmouse/Install-OrchardMagicMouseDriver.ps1,
+        drivers/magicmouse/Uninstall-OrchardMagicMouseDriver.ps1, drivers/magicmouse/OrchardMagicMouseSetup.cs $mm
+      Copy-Item drivers/magicmouse/prebuilt/package.json (Join-Path $mm 'prebuilt')
+      Copy-Item drivers/magicmouse/prebuilt/x64/OrchardMagicMouse.dll (Join-Path $mm 'prebuilt/x64')
+    }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $out "Orchard-$version-$rid.zip") -CompressionLevel Optimal
 
     # Standalone exe per architecture, so "download Orchard.exe and install.ps1" keeps working.
