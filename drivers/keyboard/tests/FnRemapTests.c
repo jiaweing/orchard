@@ -191,6 +191,26 @@ static const uint8_t kMagicKeyboard0320Bluetooth[] = {
     0x08, 0x95, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x09, 0x65, 0x81, 0x02, 0xC0,
 };
 
+/* The descriptor the A3203 itself returned on the user's PC on 4 December 2026 (207 bytes), as the
+   driver saved it in OrchardReportDescriptor. Report 1: modifiers (bits 0-7), constant byte, key array
+   (bits 16-63), Consumer Eject (bit 64), Fn FF:0003 (bit 65), Consumer Menu 0x40 (bit 66), AL 0x19E
+   (bit 67), 4 constant bits. Same as the published layout except Menu and 0x19E swap places. */
+static const uint8_t kMagicKeyboard0320Real[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00,
+    0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x05,
+    0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
+    0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x29, 0xFF, 0x81,
+    0x00, 0x05, 0x0C, 0x75, 0x01, 0x95, 0x01, 0x09, 0xB8, 0x15, 0x00, 0x25, 0x01, 0x81, 0x02, 0x05,
+    0xFF, 0x09, 0x03, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, 0x05, 0x0C, 0x09, 0x40, 0x75, 0x01, 0x95,
+    0x01, 0x81, 0x02, 0x0A, 0x9E, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, 0x75, 0x04, 0x95, 0x01,
+    0x81, 0x03, 0xC0, 0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x52, 0x15, 0x00, 0x25, 0x01, 0x75,
+    0x01, 0x95, 0x01, 0x09, 0xCD, 0x81, 0x02, 0x09, 0xB3, 0x81, 0x02, 0x09, 0xB4, 0x81, 0x02, 0x09,
+    0xB5, 0x81, 0x02, 0x09, 0xB6, 0x81, 0x02, 0x81, 0x01, 0x81, 0x01, 0x81, 0x01, 0x85, 0x09, 0x15,
+    0x00, 0x25, 0x01, 0x75, 0x08, 0x95, 0x01, 0x06, 0x01, 0xFF, 0x09, 0x0B, 0xB1, 0x02, 0x75, 0x08,
+    0x95, 0x02, 0xB1, 0x01, 0xC0, 0x06, 0x00, 0xFF, 0x09, 0x06, 0xA1, 0x01, 0x06, 0x00, 0xFF, 0x09,
+    0x06, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x85, 0x3F, 0x81, 0x22, 0xC0,
+};
+
 /* --------------------------------------------------------------------------------------------- */
 /* Helpers                                                                                       */
 /* --------------------------------------------------------------------------------------------- */
@@ -732,6 +752,552 @@ TEST(Ring_HoldsLongReports)
     CHECK(memcmp(in, out, sizeof(in)) == 0);
 }
 
+/* --- The keyboard's own descriptor and the key-state guard ------------------------------------ */
+
+static FNREMAP_LAYOUT ParseReal0320(void)
+{
+    FNREMAP_LAYOUT layout;
+    int ok = FnRemapParseDescriptor(kMagicKeyboard0320Real, sizeof(kMagicKeyboard0320Real), &layout);
+    CHECK(ok == 1);
+    return layout;
+}
+
+/* What Windows (kbdhid) holds: the last keyboard report it was given. */
+typedef struct WINDOWS_VIEW {
+    uint8_t Report[10];
+} WINDOWS_VIEW;
+
+static void WindowsGets(WINDOWS_VIEW* w, const uint8_t* r, size_t n)
+{
+    if (n >= 10 && r[0] == 0x01) {
+        memcpy(w->Report, r, 10);
+    }
+}
+
+static int WindowsCtrlDown(const WINDOWS_VIEW* w) { return w->Report[1] & 0x01; }
+
+static int WindowsAnyDown(const WINDOWS_VIEW* w)
+{
+    int i;
+    for (i = 1; i < 10; i++) {
+        if (w->Report[i] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Keyboard sends r; the driver rewrites it and Windows gets it. Returns the poll delay. */
+static uint32_t Send(FNREMAP_GUARD* g, const FNREMAP_LAYOUT* l, FNREMAP_MODE m, WINDOWS_VIEW* w, const uint8_t* r)
+{
+    uint8_t copy[10];
+    uint32_t delay;
+    memcpy(copy, r, 10);
+    delay = FnRemapGuardOnReport(g, l, m, copy, 10);
+    WindowsGets(w, copy, 10);
+    return delay;
+}
+
+/* A poll answered with the keyboard's current state; whatever the guard sends goes to Windows. */
+static size_t Poll(FNREMAP_GUARD* g, const FNREMAP_LAYOUT* l, FNREMAP_MODE m, WINDOWS_VIEW* w, const uint8_t* state,
+                   uint32_t* next)
+{
+    uint8_t out[FNREMAP_GUARD_REPORT_BYTES];
+    size_t n;
+    FnRemapGuardBeginPoll(g);
+    n = FnRemapGuardOnPoll(g, l, m, 1, state, 10, out, sizeof(out), next);
+    WindowsGets(w, out, n);
+    return n;
+}
+
+TEST(Real_Descriptor_FnIsBit65_NotMenuOrEject)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    uint8_t r[10];
+    CHECK_EQ(sizeof(kMagicKeyboard0320Real), 207);
+    CHECK_EQ(l.Valid, 1);
+    CHECK_EQ(l.ReportId, 1);
+    CHECK_EQ(l.ReportBits, 72);
+    CHECK_EQ(l.FnUsage, 0x00FF0003u);
+    CHECK_EQ(l.FnBit, 65);
+    CHECK_EQ(l.FnSize, 1);
+    CHECK_EQ(l.LeftCtrlBit, 0);
+    CHECK_EQ(l.F24Kind, FnRemapF24Array);
+    CHECK_EQ(l.MaxInputReportBytes, 65);
+    CHECK_EQ(FnRemapKeyboardReportBytes(&l), 10);
+    MakeReport(r, 0, NULL, 0, 0);
+    r[9] = 0x01; /* Eject */
+    CHECK_EQ(FnRemapIsFnDown(&l, r, 10), 0);
+    r[9] = 0x04; /* Menu */
+    CHECK_EQ(FnRemapIsFnDown(&l, r, 10), 0);
+    r[9] = 0xF8; /* AL 0x19E and the constant bits */
+    CHECK_EQ(FnRemapIsFnDown(&l, r, 10), 0);
+    r[9] = 0x02; /* Fn */
+    CHECK_EQ(FnRemapIsFnDown(&l, r, 10), 1);
+}
+
+/* Globe down, globe up: Ctrl must be up, and nothing is left to poll. */
+TEST(Guard_GlobeDownUp_CtrlUp)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10];
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, down), FNREMAP_GUARD_FIRST_POLL_MS);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, up), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+
+    /* Many taps in a row, and globe + K with every release order. */
+    {
+        uint8_t k = 0x0E, r[10];
+        int i;
+        for (i = 0; i < 100; i++) {
+            Send(&g, &l, FnRemapLeftCtrl, &w, down);
+            if (i & 1) {
+                MakeReport(r, 0, &k, 1, 1); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+                CHECK_EQ(w.Report[1], 0x01); CHECK_EQ(w.Report[3], 0x0E);
+                MakeReport(r, 0, &k, 1, 0); Send(&g, &l, FnRemapLeftCtrl, &w, r); /* globe first */
+                CHECK_EQ(WindowsCtrlDown(&w), 0);
+            }
+            Send(&g, &l, FnRemapLeftCtrl, &w, up);
+            CHECK_EQ(WindowsAnyDown(&w), 0);
+        }
+    }
+}
+
+/* The "globe released" report never reaches the driver: the next poll releases Ctrl. */
+TEST(Guard_LostRelease_PollReleasesCtrl)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10];
+    uint32_t next = 99;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    /* first poll while globe is really held: consistent, nothing sent, keyboard now trusted */
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next), 0);
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    /* globe released, report lost; the keyboard sends nothing more */
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next), 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(next, 0); /* nothing held any more: polling stops */
+    CHECK_EQ(g.Stats.Corrections, 1);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+}
+
+/* Globe + K + A held, then everything but Shift released and those reports lost. */
+TEST(Guard_LostReleases_PollSendsTrueState)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t keys[2] = { 0x0E, 0x04 };
+    uint8_t held[10], now[10];
+    uint32_t next;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(held, 0x02, keys, 2, 1);
+    MakeReport(now, 0x02, NULL, 0, 0);
+    Send(&g, &l, FnRemapLeftCtrl, &w, held);
+    CHECK_EQ(w.Report[1], 0x03);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 10);
+    CHECK_EQ(w.Report[1], 0x02); /* Shift only */
+    CHECK_EQ(w.Report[3], 0);
+    CHECK_EQ(w.Report[4], 0);
+    CHECK_EQ(next, 0);
+}
+
+/* A poll answered before a newer interrupt report must never undo it. */
+TEST(Guard_StalePoll_NeverUndoesNewerReport)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10], downK[10], out[FNREMAP_GUARD_REPORT_BYTES], copy[10];
+    uint8_t k = 0x0E;
+    uint32_t next;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+    MakeReport(downK, 0, &k, 1, 1);
+
+    /* poll starts while globe is held; the release arrives before the answer, which still says "held" */
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    FnRemapGuardBeginPoll(&g);
+    Send(&g, &l, FnRemapLeftCtrl, &w, up);
+    CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, down, 10, out, sizeof(out), &next), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(g.Stats.PollStale, 1);
+    CHECK_EQ(next, 0);
+
+    /* poll starts while globe is held; K arrives before the answer, which says "nothing held" */
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    FnRemapGuardBeginPoll(&g);
+    Send(&g, &l, FnRemapLeftCtrl, &w, downK);
+    CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, up, 10, out, sizeof(out), &next), 0);
+    CHECK_EQ(w.Report[1], 0x01);
+    CHECK_EQ(w.Report[3], 0x0E);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS); /* globe still held: keep polling */
+
+    /* a keys-up report also counts as newer */
+    FnRemapGuardBeginPoll(&g);
+    memset(copy, 0, sizeof(copy));
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 1, copy, sizeof(copy)), 10);
+    WindowsGets(&w, copy, 10);
+    CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, downK, 10, out, sizeof(out), &next), 0);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+}
+
+/* The keyboard path replays an old "globe down" report after the release: the poll puts it right. */
+TEST(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10];
+    uint32_t next = 0, delay;
+    int polls = 0;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    Send(&g, &l, FnRemapLeftCtrl, &w, up);
+    delay = Send(&g, &l, FnRemapLeftCtrl, &w, down); /* stale replay */
+    CHECK(delay != 0);                                /* the driver schedules a poll */
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    do {
+        Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next); /* the keyboard: nothing held */
+        polls++;
+    } while (next != 0 && polls < 5);
+    CHECK_EQ(polls, 1);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+}
+
+TEST(Guard_PollDelays)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10], downK[10];
+    uint8_t k = 0x0E;
+    uint32_t next;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+    MakeReport(downK, 0, &k, 1, 1);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, up), 0);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, down), FNREMAP_GUARD_FIRST_POLL_MS);  /* first press: soon */
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downK), FNREMAP_GUARD_FIRST_POLL_MS); /* trust still unknown */
+    Poll(&g, &l, FnRemapLeftCtrl, &w, downK, &next);
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, up), 0);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, down), FNREMAP_GUARD_POLL_MS); /* trusted: normal period */
+    /* F24 mode polls too; None adds nothing, so there is nothing to guard */
+    CHECK_EQ(Send(&g, &l, FnRemapF24, &w, down), FNREMAP_GUARD_POLL_MS);
+    CHECK_EQ(Send(&g, &l, FnRemapNone, &w, down), 0);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapNone), 0);
+}
+
+/* A keyboard whose GET_REPORT never shows Fn: each early "globe up" answer releases Ctrl (the safe
+   side) and is a strike; after two, polling is off and globe works from the interrupt reports alone. */
+TEST(Guard_UntrustedGetReport_PollingTurnsOff)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], zero[10], downK[10], downJ[10];
+    uint8_t k = 0x0E, j = 0x0D;
+    uint32_t next;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(zero, 0, NULL, 0, 0);
+    MakeReport(downK, 0, &k, 1, 1);
+    MakeReport(downJ, 0, &j, 1, 1);
+
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10); /* wrong, but released: the safe side */
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(g.Strikes, 1);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downK), FNREMAP_GUARD_FIRST_POLL_MS); /* globe was held after all */
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10);
+    CHECK_EQ(g.Trust, FnRemapTrustNo);
+    CHECK_EQ(next, 0);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downJ), 0); /* no more polls */
+    CHECK_EQ(w.Report[1], 0x01);
+    CHECK_EQ(w.Report[3], 0x0D);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+    Send(&g, &l, FnRemapLeftCtrl, &w, zero);
+    CHECK_EQ(WindowsAnyDown(&w), 0); /* a plain release still works */
+
+    /* A trusted keyboard never collects strikes: a "released" answer is believed. */
+    FnRemapGuardInit(&g);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next);
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(g.Strikes, 0);
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+}
+
+TEST(Guard_PollFailures)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], out[FNREMAP_GUARD_REPORT_BYTES], wrongId[10];
+    uint32_t next;
+    int i;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    memcpy(wrongId, down, 10);
+    wrongId[0] = 0x3F;
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    for (i = 0; i < FNREMAP_GUARD_MAX_POLL_FAILURES; i++) {
+        CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 1);
+        FnRemapGuardBeginPoll(&g);
+        if (i == 0) {
+            CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 0, NULL, 0, out, sizeof(out), &next), 0);
+        } else if (i == 1) {
+            CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, down, 9, out, sizeof(out), &next), 0); /* short */
+        } else {
+            CHECK_EQ(FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, wrongId, 10, out, sizeof(out), &next), 0);
+        }
+    }
+    CHECK_EQ(g.Trust, FnRemapTrustNo);
+    CHECK_EQ(next, 0);
+    CHECK_EQ(g.Stats.PollFailures, 3);
+    CHECK_EQ(WindowsCtrlDown(&w), 1); /* failures never invent a state */
+
+    /* trusted keyboard: a few failures do not stop the guard */
+    FnRemapGuardInit(&g);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next);
+    for (i = 0; i < 5; i++) {
+        FnRemapGuardBeginPoll(&g);
+        FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 0, NULL, 0, out, sizeof(out), &next);
+    }
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
+}
+
+/* On stop or removal an all-keys-up report goes out, whatever Windows was last told. */
+TEST(Guard_KeysUp_OnStopOrRemoval)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t keys[2] = { 0x04, 0x1B }; /* A and X, as stuck on 4 December */
+    uint8_t held[10], out[FNREMAP_GUARD_REPORT_BYTES], zero[10];
+    memset(&w, 0, sizeof(w));
+    memset(zero, 0, sizeof(zero));
+    zero[0] = 0x01;
+    FnRemapGuardInit(&g);
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out)), 0); /* nothing ever sent: nothing to release */
+
+    MakeReport(held, 0x02, keys, 2, 1);
+    Send(&g, &l, FnRemapLeftCtrl, &w, held);
+    CHECK_EQ(w.Report[1], 0x03);
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out)), 10);
+    CHECK(memcmp(out, zero, 10) == 0);
+    WindowsGets(&w, out, 10);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 0, out, sizeof(out)), 0);  /* reader failure: nothing held now */
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out)), 10); /* stop: always, Windows may differ */
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 1, out, 9), 0);            /* buffer too small */
+    CHECK_EQ(g.Stats.KeysUpSent, 2);
+
+    /* reader failure while globe is held: released; the keyboard's next report presses it again */
+    Send(&g, &l, FnRemapLeftCtrl, &w, held);
+    CHECK_EQ(FnRemapGuardKeysUp(&g, &l, 0, out, sizeof(out)), 10);
+    WindowsGets(&w, out, 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+}
+
+/* FnMapping set to None (the installer's emergency stop) releases an added Ctrl at once. */
+TEST(Guard_ModeChange_ResendsLastReport)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], out[FNREMAP_GUARD_REPORT_BYTES];
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)), 0); /* nothing sent yet */
+    MakeReport(down, 0, NULL, 0, 1);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)), 10);
+    WindowsGets(&w, out, 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(out[9], 0x02); /* the report as the keyboard sent it */
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapNone), 0);
+    CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)), 0); /* no change, nothing sent */
+    CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapF24, out, sizeof(out)), 10);  /* globe still held: F24 */
+    CHECK_EQ(out[3], 0x73);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapF24), 1);
+    CHECK_EQ(g.Stats.Remaps, 2);
+}
+
+TEST(Guard_OtherReports_PassThrough_NotRemembered)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    uint8_t consumer[2] = { 0x52, 0x1F };
+    uint8_t vendor[65];
+    uint8_t copy[65];
+    int i;
+    for (i = 0; i < 65; i++) {
+        vendor[i] = (uint8_t)(i * 3 + 1);
+    }
+    vendor[0] = 0x3F;
+    memcpy(copy, vendor, sizeof(copy));
+    FnRemapGuardInit(&g);
+    CHECK_EQ(FnRemapGuardOnReport(&g, &l, FnRemapLeftCtrl, consumer, sizeof(consumer)), 0);
+    CHECK_EQ(consumer[1], 0x1F);
+    CHECK_EQ(FnRemapGuardOnReport(&g, &l, FnRemapLeftCtrl, vendor, sizeof(vendor)), 0);
+    CHECK(memcmp(vendor, copy, sizeof(copy)) == 0);
+    CHECK_EQ(g.HaveLast, 0);
+    CHECK_EQ(g.Sequence, 0);
+    /* a short keyboard report is not remembered either (never guess) */
+    {
+        uint8_t r[10];
+        MakeReport(r, 0, NULL, 0, 1);
+        CHECK_EQ(FnRemapGuardOnReport(&g, &l, FnRemapLeftCtrl, r, 9), 0);
+        CHECK_EQ(r[1], 0);
+        CHECK_EQ(g.HaveLast, 0);
+    }
+    /* no usable layout: everything passes through, nothing to guard */
+    {
+        FNREMAP_LAYOUT none;
+        uint8_t r[10], out[FNREMAP_GUARD_REPORT_BYTES];
+        memset(&none, 0, sizeof(none));
+        MakeReport(r, 0, NULL, 0, 1);
+        CHECK_EQ(FnRemapGuardOnReport(&g, &none, FnRemapLeftCtrl, r, 10), 0);
+        CHECK_EQ(r[1], 0);
+        CHECK_EQ(FnRemapGuardKeysUp(&g, &none, 1, out, sizeof(out)), 0);
+    }
+}
+
+/*
+ * The whole path: random globe/key sequences, interrupt reports lost at random (20 %, the last one
+ * 50 %), reports queued in the FIFO and read by "HIDClass" at random moments, polls answered with the
+ * keyboard's true state. Whatever is lost, once the keyboard is idle with nothing held and the guard
+ * has finished polling, Windows must hold no Ctrl and no key.
+ */
+TEST(Pipeline_LostReports_NeverLeaveCtrlDown)
+{
+    static FNREMAP_RING ring;
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t state[10], copy[10], out[FNREMAP_GUARD_REPORT_BYTES], buf[64];
+    int run, step, i, trusted = 0;
+    uint32_t next;
+
+    for (run = 0; run < 3000; run++) {
+        int steps = 1 + (int)(NextRand() % 12);
+        memset(&w, 0, sizeof(w));
+        FnRemapRingInit(&ring);
+        FnRemapGuardInit(&g);
+        for (step = 0; step <= steps; step++) {
+            int lose;
+            if (step == steps) {
+                MakeReport(state, 0, NULL, 0, 0); /* finally everything released */
+                lose = (NextRand() % 2) == 0;
+            } else {
+                uint8_t keys[3];
+                int nkeys = (int)(NextRand() % 4);
+                for (i = 0; i < nkeys; i++) {
+                    keys[i] = (uint8_t)(4 + NextRand() % 40);
+                }
+                MakeReport(state, (uint8_t)(NextRand() & 0x22), keys, nkeys, (NextRand() & 1) != 0);
+                lose = (NextRand() % 5) == 0;
+            }
+            if (!lose) {
+                memcpy(copy, state, 10);
+                FnRemapGuardOnReport(&g, &l, FnRemapLeftCtrl, copy, 10);
+                FnRemapRingPush(&ring, copy, 10);
+                /* until trust is known the first poll runs 20 ms after the report, before a person can
+                   change keys again; it is answered with the same state */
+                if (FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl) && g.Trust == FnRemapTrustUnknown) {
+                    size_t n;
+                    FnRemapGuardBeginPoll(&g);
+                    n = FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, state, 10, out, sizeof(out), &next);
+                    CHECK_EQ(n, 0);
+                    CHECK_EQ(g.Trust, FnRemapTrustYes);
+                }
+            }
+            /* sometimes a poll runs, answered with the keyboard's state right now */
+            if (FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl) && (NextRand() % 3) == 0) {
+                size_t n;
+                FnRemapGuardBeginPoll(&g);
+                n = FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, state, 10, out, sizeof(out), &next);
+                if (n != 0) {
+                    FnRemapRingPush(&ring, out, n);
+                }
+            }
+            while (ring.Count > 0 && (NextRand() % 2) == 0) {
+                size_t n = FnRemapRingPop(&ring, buf, sizeof(buf));
+                WindowsGets(&w, buf, n);
+            }
+        }
+        /* idle: the guard polls until it is satisfied (at most a few rounds) */
+        for (i = 0; i < 4 && FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl); i++) {
+            size_t n;
+            FnRemapGuardBeginPoll(&g);
+            n = FnRemapGuardOnPoll(&g, &l, FnRemapLeftCtrl, 1, state, 10, out, sizeof(out), &next);
+            if (n != 0) {
+                FnRemapRingPush(&ring, out, n);
+            }
+        }
+        while (ring.Count > 0) {
+            size_t n = FnRemapRingPop(&ring, buf, sizeof(buf));
+            WindowsGets(&w, buf, n);
+        }
+        CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+        CHECK_EQ(WindowsCtrlDown(&w), 0);
+        /* keys other than the added Ctrl can stay held only when their release was lost while globe was
+           up, exactly as with Windows' own driver; with globe involved the poll fixes them too */
+        CHECK(g.Trust != FnRemapTrustNo);
+        if (g.Trust == FnRemapTrustYes) {
+            trusted++;
+        }
+        /* stop: keys-up clears whatever is left */
+        {
+            size_t n = FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out));
+            WindowsGets(&w, out, n);
+            CHECK_EQ(WindowsAnyDown(&w), 0);
+        }
+    }
+    CHECK(trusted > 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
@@ -761,6 +1327,19 @@ int main(void)
     RUN(Bluetooth_LeftCtrl_FnPlusK_AndRelease);
     RUN(Bluetooth_F24Mode_And_BatteryReport_Untouched);
     RUN(Ring_HoldsLongReports);
+    RUN(Real_Descriptor_FnIsBit65_NotMenuOrEject);
+    RUN(Guard_GlobeDownUp_CtrlUp);
+    RUN(Guard_LostRelease_PollReleasesCtrl);
+    RUN(Guard_LostReleases_PollSendsTrueState);
+    RUN(Guard_StalePoll_NeverUndoesNewerReport);
+    RUN(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown);
+    RUN(Guard_PollDelays);
+    RUN(Guard_UntrustedGetReport_PollingTurnsOff);
+    RUN(Guard_PollFailures);
+    RUN(Guard_KeysUp_OnStopOrRemoval);
+    RUN(Guard_ModeChange_ResendsLastReport);
+    RUN(Guard_OtherReports_PassThrough_NotRemembered);
+    RUN(Pipeline_LostReports_NeverLeaveCtrlDown);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

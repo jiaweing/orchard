@@ -5,8 +5,9 @@
  * Parameters (REG_SZ "LeftCtrl" | "F24" | "None", or REG_DWORD 0 | 1 | 2). The driver watches the key,
  * so a change applies to the next report without restarting the keyboard.
  *
- * Diagnostics (written once per start, under the device's hardware key): the report descriptor and
- * where the Fn bit was found. No key presses are ever written anywhere.
+ * Diagnostics (under the device's hardware key): once per start, the report descriptor and where the Fn
+ * bit was found; while running, OrchardGuardStats, the key-state guard's counters (polls, corrections of
+ * lost reports, all-keys-up reports, reader failures). No key presses are ever written anywhere.
  *
  * Copyright (c) Orchard contributors. MIT licence.
  */
@@ -64,6 +65,9 @@ static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance,
         return;
     }
     ReadMode(ctx);
+    /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
+       None releases an added Left Ctrl at once (the installer uses this as its emergency stop). */
+    OrchardResendForMode(ctx);
     ArmWatch(ctx);
 }
 
@@ -153,5 +157,45 @@ VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context)
     InitString(&name, L"OrchardReportDescriptor");
     WdfRegistryAssignValue(key, &name, REG_BINARY, Context->ReportDescriptorLength, Context->ReportDescriptor);
 
+    WdfRegistryClose(key);
+}
+
+/* Counts of what the key-state guard did (no key data), written only when they change. */
+VOID OrchardWriteGuardStats(_In_ PDEVICE_CONTEXT Context)
+{
+    FNREMAP_GUARD_STATS stats;
+    UCHAR trust;
+    ULONG dropped;
+    WCHAR text[ARRAYSIZE(Context->StatsWritten)];
+    WDFKEY key;
+    UNICODE_STRING name;
+    UNICODE_STRING value;
+
+    WdfSpinLockAcquire(Context->Lock);
+    stats = Context->Guard.Stats;
+    trust = Context->Guard.Trust;
+    dropped = Context->Ring.Dropped;
+    WdfSpinLockRelease(Context->Lock);
+
+    StringCchPrintfW(text, ARRAYSIZE(text),
+                     L"polls=%u pollfailures=%u stale=%u corrections=%u keysup=%u remaps=%u trust=%hs "
+                     L"readerfailures=%ld lastreader=0x%08lX/0x%08lX ringdropped=%u",
+                     stats.Polls, stats.PollFailures, stats.PollStale, stats.Corrections, stats.KeysUpSent, stats.Remaps,
+                     trust == FnRemapTrustYes ? "yes" : (trust == FnRemapTrustNo ? "no" : "unknown"),
+                     InterlockedCompareExchange(&Context->ReaderFailures, 0, 0),
+                     (ULONG)InterlockedCompareExchange(&Context->LastReaderStatus, 0, 0),
+                     (ULONG)InterlockedCompareExchange(&Context->LastUsbdStatus, 0, 0), dropped);
+    if (wcscmp(text, Context->StatsWritten) == 0) {
+        return;
+    }
+    if (!NT_SUCCESS(WdfDeviceOpenRegistryKey(Context->Device, PLUGPLAY_REGKEY_DEVICE | WDF_REGKEY_DEVICE_SUBKEY,
+                                             KEY_READ | KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key))) {
+        return;
+    }
+    InitString(&name, L"OrchardGuardStats");
+    InitString(&value, text);
+    if (NT_SUCCESS(WdfRegistryAssignUnicodeString(key, &name, &value))) {
+        StringCchCopyW(Context->StatsWritten, ARRAYSIZE(Context->StatsWritten), text);
+    }
     WdfRegistryClose(key);
 }

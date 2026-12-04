@@ -7,6 +7,7 @@
 
 #define USB_DESCRIPTOR_TYPE_INTERFACE_ 0x04
 #define HID_REQUEST_GET_REPORT 0x01
+#define HID_REPORT_TYPE_INPUT 0x01
 
 static VOID SetTimeout(_Out_ PWDF_REQUEST_SEND_OPTIONS Options)
 {
@@ -236,6 +237,7 @@ VOID OrchardEvtInterruptReadComplete(_In_ WDFUSBPIPE Pipe, _In_ WDFMEMORY Buffer
     UCHAR report[FNREMAP_RING_SLOT_BYTES];
     size_t length = NumBytesTransferred;
     PVOID data;
+    uint32_t pollMs;
 
     UNREFERENCED_PARAMETER(Pipe);
     if (length == 0) {
@@ -247,21 +249,127 @@ VOID OrchardEvtInterruptReadComplete(_In_ WDFUSBPIPE Pipe, _In_ WDFMEMORY Buffer
     data = WdfMemoryGetBuffer(Buffer, NULL);
     RtlCopyMemory(report, data, length);
 
-    FnRemapApply(&ctx->Layout, (FNREMAP_MODE)InterlockedCompareExchange(&ctx->Mode, 0, 0), report, length);
-
+    /* Rewrite, remember and queue under one lock, so a poll result can tell whether it is older than
+       this report (see FnRemap.h, key-state guard). */
     WdfSpinLockAcquire(ctx->Lock);
+    pollMs = FnRemapGuardOnReport(&ctx->Guard, &ctx->Layout, (FNREMAP_MODE)InterlockedCompareExchange(&ctx->Mode, 0, 0),
+                                  report, length);
     FnRemapRingPush(&ctx->Ring, report, length);
     WdfSpinLockRelease(ctx->Lock);
     SecureZeroMemory(report, sizeof(report));
 
     OrchardDeliverReports(ctx);
+    if (pollMs != 0 && InterlockedCompareExchange(&ctx->Running, 0, 0)) {
+        WdfTimerStart(ctx->PollTimer, WDF_REL_TIMEOUT_IN_MS(pollMs));
+    }
 }
 
 BOOLEAN OrchardEvtInterruptReadersFailed(_In_ WDFUSBPIPE Pipe, _In_ NTSTATUS Status, _In_ USBD_STATUS UsbdStatus)
 {
-    UNREFERENCED_PARAMETER(Pipe);
-    UNREFERENCED_PARAMETER(Status);
-    UNREFERENCED_PARAMETER(UsbdStatus);
+    PDEVICE_CONTEXT ctx = GetDeviceContext(WdfIoTargetGetDevice(WdfUsbTargetPipeGetIoTarget(Pipe)));
+    InterlockedIncrement(&ctx->ReaderFailures);
+    InterlockedExchange(&ctx->LastReaderStatus, (LONG)Status);
+    InterlockedExchange(&ctx->LastUsbdStatus, (LONG)UsbdStatus);
+    /* Reports may have been lost while the reader was down, a key release among them. Release whatever
+       Windows was last told is held; the keyboard's next report presses again what really is. */
+    OrchardSendKeysUp(ctx, FALSE);
     /* Let the framework reset the pipe and restart the reader (as hidusb would). */
     return TRUE;
+}
+
+/* All-keys-up report to Windows (stop, removal, reader failure). */
+VOID OrchardSendKeysUp(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN Force)
+{
+    UCHAR report[FNREMAP_GUARD_REPORT_BYTES];
+    size_t length;
+
+    WdfSpinLockAcquire(Context->Lock);
+    length = FnRemapGuardKeysUp(&Context->Guard, &Context->Layout, Force ? 1 : 0, report, sizeof(report));
+    if (length != 0) {
+        FnRemapRingPush(&Context->Ring, report, length);
+    }
+    WdfSpinLockRelease(Context->Lock);
+    if (length != 0) {
+        OrchardDeliverReports(Context);
+    }
+}
+
+/* FnMapping changed: send the last keyboard report again, rewritten for the new mapping. */
+VOID OrchardResendForMode(_In_ PDEVICE_CONTEXT Context)
+{
+    UCHAR report[FNREMAP_GUARD_REPORT_BYTES];
+    size_t length;
+
+    WdfSpinLockAcquire(Context->Lock);
+    length = FnRemapGuardRemap(&Context->Guard, &Context->Layout,
+                               (FNREMAP_MODE)InterlockedCompareExchange(&Context->Mode, 0, 0), report, sizeof(report));
+    if (length != 0) {
+        FnRemapRingPush(&Context->Ring, report, length);
+    }
+    WdfSpinLockRelease(Context->Lock);
+    SecureZeroMemory(report, sizeof(report));
+    if (length != 0) {
+        OrchardDeliverReports(Context);
+    }
+}
+
+/* While globe is held: ask the keyboard for its current keys (GET_REPORT, Input) and send them up if
+   Windows was told something else, e.g. because the "globe released" report got lost. */
+VOID OrchardEvtPollTimer(_In_ WDFTIMER Timer)
+{
+    PDEVICE_CONTEXT ctx = GetDeviceContext(WdfTimerGetParentObject(Timer));
+    FNREMAP_MODE mode = (FNREMAP_MODE)InterlockedCompareExchange(&ctx->Mode, 0, 0);
+    UCHAR polled[FNREMAP_GUARD_REPORT_BYTES];
+    UCHAR out[FNREMAP_GUARD_REPORT_BYTES];
+    size_t bytes = FnRemapKeyboardReportBytes(&ctx->Layout);
+    ULONG got = 0;
+    NTSTATUS status;
+    size_t length;
+    uint32_t next = 0;
+    BOOLEAN poll;
+
+    if (bytes == 0 || !InterlockedCompareExchange(&ctx->Running, 0, 0)) {
+        return;
+    }
+    WdfSpinLockAcquire(ctx->Lock);
+    poll = FnRemapGuardWantsPoll(&ctx->Guard, mode) && !ctx->Guard.Polling;
+    if (poll) {
+        FnRemapGuardBeginPoll(&ctx->Guard);
+    }
+    WdfSpinLockRelease(ctx->Lock);
+    if (!poll) {
+        return;
+    }
+
+    RtlZeroMemory(polled, sizeof(polled));
+    if (ctx->Layout.UsesReportIds) {
+        status = OrchardUsbControlIn(ctx, TRUE, HID_REQUEST_GET_REPORT,
+                                     (USHORT)((HID_REPORT_TYPE_INPUT << 8) | ctx->Layout.ReportId), polled, (ULONG)bytes,
+                                     &got);
+    } else {
+        status = OrchardUsbControlIn(ctx, TRUE, HID_REQUEST_GET_REPORT, (USHORT)(HID_REPORT_TYPE_INPUT << 8), polled,
+                                     (ULONG)bytes, &got);
+    }
+
+    WdfSpinLockAcquire(ctx->Lock);
+    length = FnRemapGuardOnPoll(&ctx->Guard, &ctx->Layout, mode, NT_SUCCESS(status) ? 1 : 0, polled, got, out,
+                                sizeof(out), &next);
+    if (length != 0) {
+        FnRemapRingPush(&ctx->Ring, out, length);
+    }
+    WdfSpinLockRelease(ctx->Lock);
+    SecureZeroMemory(polled, sizeof(polled));
+    SecureZeroMemory(out, sizeof(out));
+
+    if (length != 0) {
+        OrchardDeliverReports(ctx);
+    }
+    if (next != 0 && InterlockedCompareExchange(&ctx->Running, 0, 0)) {
+        WdfTimerStart(ctx->PollTimer, WDF_REL_TIMEOUT_IN_MS(next));
+    }
+}
+
+VOID OrchardEvtStatsTimer(_In_ WDFTIMER Timer)
+{
+    OrchardWriteGuardStats(GetDeviceContext(WdfTimerGetParentObject(Timer)));
 }

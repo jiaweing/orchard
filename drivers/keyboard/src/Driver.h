@@ -5,7 +5,9 @@
  *   kbdhid / HID clients -> HIDClass + mshidumdf (Microsoft) -> WUDFRd + OrchardKeyboard.dll (this driver)
  *   -> usbccgp (Microsoft). The driver replaces hidusb: it reads the keyboard's interrupt endpoint,
  *   rewrites the Fn/globe bit with FnRemap.c and hands every report to HIDClass. The report
- *   descriptor is the keyboard's own, unchanged.
+ *   descriptor is the keyboard's own, unchanged. FnRemap.c's key-state guard makes sure a lost report
+ *   can never leave the added Left Ctrl held: GET_REPORT polls while globe is held, an all-keys-up
+ *   report on stop, removal and reader failure, and a resend when FnMapping changes.
  *
  * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
  * Structure follows Microsoft's MIT-licensed Windows-driver-samples (hid/vhidmini2 UMDF 2 IOCTL
@@ -55,6 +57,15 @@ typedef struct _DEVICE_CONTEXT {
     FNREMAP_LAYOUT  Layout;
     volatile LONG   Mode;             /* FNREMAP_MODE, updated when the registry value changes */
     FNREMAP_RING    Ring;             /* reports waiting for a read; wiped on stop */
+    FNREMAP_GUARD   Guard;            /* last keyboard report, polls, keys-up (under Lock) */
+
+    WDFTIMER        PollTimer;        /* GET_REPORT while globe is held (see FnRemap.h, key-state guard) */
+    WDFTIMER        StatsTimer;       /* writes OrchardGuardStats when the counters change */
+    volatile LONG   Running;          /* 1 between D0Entry and D0Exit: polls allowed */
+    volatile LONG   ReaderFailures;   /* times the interrupt reader failed and was restarted */
+    volatile LONG   LastReaderStatus; /* NTSTATUS of the last failure */
+    volatile LONG   LastUsbdStatus;   /* USBD_STATUS of the last failure */
+    WCHAR           StatsWritten[256];
 
     HKEY            ParametersKey;
     HANDLE          ParametersEvent;
@@ -73,9 +84,16 @@ EVT_WDF_DEVICE_D0_EXIT OrchardEvtD0Exit;
 EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL OrchardEvtIoDeviceControl;
 EVT_WDF_USB_READER_COMPLETION_ROUTINE OrchardEvtInterruptReadComplete;
 EVT_WDF_USB_READERS_FAILED OrchardEvtInterruptReadersFailed;
+EVT_WDF_DEVICE_QUERY_REMOVE OrchardEvtQueryRemove;
+EVT_WDF_DEVICE_QUERY_STOP OrchardEvtQueryStop;
+EVT_WDF_DEVICE_SURPRISE_REMOVAL OrchardEvtSurpriseRemoval;
+EVT_WDF_TIMER OrchardEvtPollTimer;
+EVT_WDF_TIMER OrchardEvtStatsTimer;
 
 /* Usb.c */
 NTSTATUS OrchardUsbStart(_In_ PDEVICE_CONTEXT Context);
+VOID OrchardSendKeysUp(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN Force);
+VOID OrchardResendForMode(_In_ PDEVICE_CONTEXT Context);
 NTSTATUS OrchardUsbControlIn(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN ClassRequest, _In_ UCHAR Request,
                              _In_ USHORT Value, _Out_writes_bytes_(Length) PVOID Buffer, _In_ ULONG Length,
                              _Out_ PULONG Transferred);
@@ -89,3 +107,4 @@ VOID OrchardDeliverReports(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardSettingsStart(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardSettingsStop(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context);
+VOID OrchardWriteGuardStats(_In_ PDEVICE_CONTEXT Context);

@@ -19,6 +19,7 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     WDF_OBJECT_ATTRIBUTES attributes;
     WDF_PNPPOWER_EVENT_CALLBACKS pnp;
     WDF_IO_QUEUE_CONFIG queueConfig;
+    WDF_TIMER_CONFIG timerConfig;
     WDFQUEUE queue;
 
     UNREFERENCED_PARAMETER(Driver);
@@ -32,6 +33,10 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     pnp.EvtDeviceReleaseHardware = OrchardEvtReleaseHardware;
     pnp.EvtDeviceD0Entry = OrchardEvtD0Entry;
     pnp.EvtDeviceD0Exit = OrchardEvtD0Exit;
+    /* Before the driver lets go of the keyboard, Windows gets an all-keys-up report (see FnRemap.h). */
+    pnp.EvtDeviceQueryRemove = OrchardEvtQueryRemove;
+    pnp.EvtDeviceQueryStop = OrchardEvtQueryStop;
+    pnp.EvtDeviceSurpriseRemoval = OrchardEvtSurpriseRemoval;
     WdfDeviceInitSetPnpPowerEventCallbacks(DeviceInit, &pnp);
 
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attributes, DEVICE_CONTEXT);
@@ -44,6 +49,7 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     ctx->Device = device;
     ctx->Mode = FnRemapLeftCtrl;
     FnRemapRingInit(&ctx->Ring);
+    FnRemapGuardInit(&ctx->Guard);
 
     WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
     attributes.ParentObject = device;
@@ -65,7 +71,24 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     WDF_IO_QUEUE_CONFIG_INIT(&queueConfig, WdfIoQueueDispatchManual);
     queueConfig.PowerManaged = WdfFalse;
     status = WdfIoQueueCreate(device, &queueConfig, WDF_NO_OBJECT_ATTRIBUTES, &ctx->ReadQueue);
-    return status;
+    if (!NT_SUCCESS(status)) {
+        return status;
+    }
+
+    WDF_TIMER_CONFIG_INIT(&timerConfig, OrchardEvtPollTimer);
+    timerConfig.AutomaticSerialization = FALSE;
+    WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
+    attributes.ParentObject = device;
+    status = WdfTimerCreate(&timerConfig, &attributes, &ctx->PollTimer);
+    if (!NT_SUCCESS(status)) {
+        return status;
+    }
+
+    WDF_TIMER_CONFIG_INIT_PERIODIC(&timerConfig, OrchardEvtStatsTimer, 1000);
+    timerConfig.AutomaticSerialization = FALSE;
+    WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
+    attributes.ParentObject = device;
+    return WdfTimerCreate(&timerConfig, &attributes, &ctx->StatsTimer);
 }
 
 NTSTATUS OrchardEvtPrepareHardware(_In_ WDFDEVICE Device, _In_ WDFCMRESLIST ResourcesRaw,
@@ -97,23 +120,56 @@ NTSTATUS OrchardEvtReleaseHardware(_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Reso
 NTSTATUS OrchardEvtD0Entry(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE PreviousState)
 {
     PDEVICE_CONTEXT ctx = GetDeviceContext(Device);
+    NTSTATUS status;
     UNREFERENCED_PARAMETER(PreviousState);
     if (ctx->InterruptInPipe == NULL) {
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
-    return WdfIoTargetStart(WdfUsbTargetPipeGetIoTarget(ctx->InterruptInPipe));
+    InterlockedExchange(&ctx->Running, 1);
+    status = WdfIoTargetStart(WdfUsbTargetPipeGetIoTarget(ctx->InterruptInPipe));
+    if (!NT_SUCCESS(status)) {
+        InterlockedExchange(&ctx->Running, 0);
+        return status;
+    }
+    WdfTimerStart(ctx->StatsTimer, WDF_REL_TIMEOUT_IN_MS(1000));
+    return STATUS_SUCCESS;
 }
 
 NTSTATUS OrchardEvtD0Exit(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE TargetState)
 {
     PDEVICE_CONTEXT ctx = GetDeviceContext(Device);
     UNREFERENCED_PARAMETER(TargetState);
+    InterlockedExchange(&ctx->Running, 0);
+    WdfTimerStop(ctx->PollTimer, TRUE);
+    WdfTimerStop(ctx->StatsTimer, TRUE);
     if (ctx->InterruptInPipe != NULL) {
         WdfIoTargetStop(WdfUsbTargetPipeGetIoTarget(ctx->InterruptInPipe), WdfIoTargetCancelSentIo);
     }
-    /* Reports held for later reads describe keys from before the stop; drop and wipe them. */
+    /* Reports held for later reads describe keys from before the stop; drop and wipe them. Then tell
+       Windows every key is up, so nothing stays held after the driver lets go. */
     WdfSpinLockAcquire(ctx->Lock);
     FnRemapRingClear(&ctx->Ring);
     WdfSpinLockRelease(ctx->Lock);
+    OrchardSendKeysUp(ctx, TRUE);
+    OrchardWriteGuardStats(ctx);
     return STATUS_SUCCESS;
+}
+
+/* Windows asks whether the keyboard may be removed or stopped (driver update, uninstall, revert):
+   release every key now, while Windows still reads from the driver. */
+NTSTATUS OrchardEvtQueryRemove(_In_ WDFDEVICE Device)
+{
+    OrchardSendKeysUp(GetDeviceContext(Device), TRUE);
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS OrchardEvtQueryStop(_In_ WDFDEVICE Device)
+{
+    OrchardSendKeysUp(GetDeviceContext(Device), TRUE);
+    return STATUS_SUCCESS;
+}
+
+VOID OrchardEvtSurpriseRemoval(_In_ WDFDEVICE Device)
+{
+    OrchardSendKeysUp(GetDeviceContext(Device), TRUE);
 }

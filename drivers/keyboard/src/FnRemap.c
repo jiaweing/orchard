@@ -625,3 +625,200 @@ size_t FnRemapRingPop(FNREMAP_RING* Ring, uint8_t* Buffer, size_t BufferLength)
     Ring->Count--;
     return length;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Key-state guard
+ * ------------------------------------------------------------------------------------------- */
+
+void FnRemapGuardInit(FNREMAP_GUARD* Guard)
+{
+    memset(Guard, 0, sizeof(*Guard));
+}
+
+size_t FnRemapKeyboardReportBytes(const FNREMAP_LAYOUT* Layout)
+{
+    size_t bytes;
+    if (Layout == NULL || !Layout->Valid) {
+        return 0;
+    }
+    bytes = (Layout->ReportBits + 7) / 8 + (Layout->UsesReportIds ? 1u : 0u);
+    return (bytes == 0 || bytes > FNREMAP_GUARD_REPORT_BYTES) ? 0 : bytes;
+}
+
+static int IsKeyboardReport(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length)
+{
+    return FnRemapKeyboardReportBytes(Layout) != 0 && ReportData(Layout, (uint8_t*)Report, Length) != NULL;
+}
+
+static int AnyDataBitSet(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Bytes)
+{
+    size_t i;
+    for (i = Layout->UsesReportIds ? 1u : 0u; i < Bytes; i++) {
+        if (Report[i] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Raw and Sent may not point into the guard itself. */
+static void Remember(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, const uint8_t* Raw,
+                     const uint8_t* Sent, size_t Bytes)
+{
+    memcpy(Guard->LastRaw, Raw, Bytes);
+    memcpy(Guard->LastSent, Sent, Bytes);
+    Guard->LastLength = (uint16_t)Bytes;
+    Guard->HaveLast = 1;
+    Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, Raw, Bytes));
+    Guard->LastAnyDown = (uint8_t)AnyDataBitSet(Layout, Sent, Bytes);
+}
+
+int FnRemapGuardWantsPoll(const FNREMAP_GUARD* Guard, FNREMAP_MODE Mode)
+{
+    return Guard != NULL && Mode != FnRemapNone && Guard->HaveLast && Guard->LastFnDown &&
+           Guard->Trust != FnRemapTrustNo;
+}
+
+uint32_t FnRemapGuardOnReport(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode,
+                              uint8_t* Report, size_t Length)
+{
+    uint8_t raw[FNREMAP_GUARD_REPORT_BYTES];
+    size_t bytes = FnRemapKeyboardReportBytes(Layout);
+
+    if (Guard == NULL || bytes == 0 || !IsKeyboardReport(Layout, Report, Length)) {
+        FnRemapApply(Layout, Mode, Report, Length); /* other reports: unchanged, as before */
+        return 0;
+    }
+    memcpy(raw, Report, bytes);
+    FnRemapApply(Layout, Mode, Report, Length);
+
+    Guard->Sequence++;
+    Remember(Guard, Layout, Mode, raw, Report, bytes);
+    memset(raw, 0, sizeof(raw));
+
+    if (!FnRemapGuardWantsPoll(Guard, Mode)) {
+        return 0;
+    }
+    return Guard->Trust == FnRemapTrustUnknown ? FNREMAP_GUARD_FIRST_POLL_MS : FNREMAP_GUARD_POLL_MS;
+}
+
+void FnRemapGuardBeginPoll(FNREMAP_GUARD* Guard)
+{
+    Guard->Polling = 1;
+    Guard->PollSequence = Guard->Sequence;
+    Guard->Stats.Polls++;
+}
+
+size_t FnRemapGuardOnPoll(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, int Ok,
+                          const uint8_t* Polled, size_t PolledLength, uint8_t* Out, size_t OutSize,
+                          uint32_t* NextPollMs)
+{
+    uint8_t raw[FNREMAP_GUARD_REPORT_BYTES];
+    size_t bytes = FnRemapKeyboardReportBytes(Layout);
+    size_t sent = 0;
+    int fnDown;
+
+    if (NextPollMs != NULL) {
+        *NextPollMs = 0;
+    }
+    if (Guard == NULL) {
+        return 0;
+    }
+    Guard->Polling = 0;
+    if (bytes == 0) {
+        return 0;
+    }
+
+    if (!Ok || Polled == NULL || !IsKeyboardReport(Layout, Polled, PolledLength)) {
+        Guard->Stats.PollFailures++;
+        if (Guard->PollFailures < 0xFF) {
+            Guard->PollFailures++;
+        }
+        if (Guard->PollFailures >= FNREMAP_GUARD_MAX_POLL_FAILURES && Guard->Trust != FnRemapTrustYes) {
+            Guard->Trust = FnRemapTrustNo; /* GET_REPORT does not work on this keyboard */
+        }
+    } else if (Guard->Sequence != Guard->PollSequence) {
+        Guard->PollFailures = 0;
+        Guard->Stats.PollStale++; /* a newer interrupt report (or keys-up) already went up; it wins */
+    } else {
+        Guard->PollFailures = 0;
+        if (Guard->HaveLast && Guard->LastFnDown && Mode != FnRemapNone) {
+            memcpy(raw, Polled, bytes);
+            fnDown = FnRemapIsFnDown(Layout, raw, bytes);
+            if (fnDown && Guard->Trust == FnRemapTrustUnknown) {
+                Guard->Trust = FnRemapTrustYes;
+            }
+            if (memcmp(raw, Guard->LastRaw, bytes) != 0 && OutSize >= bytes) {
+                /* The keyboard's state is not what Windows was last sent: a report got lost. */
+                memcpy(Out, raw, bytes);
+                FnRemapApply(Layout, Mode, Out, bytes);
+                if (!fnDown && Guard->Trust == FnRemapTrustUnknown && ++Guard->Strikes >= FNREMAP_GUARD_MAX_STRIKES) {
+                    Guard->Trust = FnRemapTrustNo; /* GET_REPORT never shows Fn on this keyboard */
+                }
+                Remember(Guard, Layout, Mode, raw, Out, bytes);
+                Guard->Stats.Corrections++;
+                sent = bytes;
+            }
+            memset(raw, 0, sizeof(raw));
+        }
+    }
+
+    if (NextPollMs != NULL && FnRemapGuardWantsPoll(Guard, Mode)) {
+        *NextPollMs = FNREMAP_GUARD_POLL_MS;
+    }
+    return sent;
+}
+
+size_t FnRemapGuardKeysUp(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, int Force, uint8_t* Out,
+                          size_t OutSize)
+{
+    size_t bytes = FnRemapKeyboardReportBytes(Layout);
+    uint32_t i;
+
+    if (Guard == NULL || bytes == 0 || Out == NULL || OutSize < bytes || !Guard->HaveLast) {
+        return 0;
+    }
+    if (!Force && !Guard->LastAnyDown) {
+        return 0;
+    }
+    memset(Out, 0, bytes);
+    if (Layout->UsesReportIds) {
+        Out[0] = Layout->ReportId;
+    }
+    if (Layout->F24Kind == FnRemapF24Array && Layout->ArrayEmptyValue != 0) {
+        uint8_t* data = Out + (Layout->UsesReportIds ? 1 : 0);
+        for (i = 0; i < Layout->ArrayCount; i++) {
+            SetBits(data, Layout->ArrayBit + i * Layout->ArrayElementBits, Layout->ArrayElementBits,
+                    Layout->ArrayEmptyValue);
+        }
+    }
+    Remember(Guard, Layout, FnRemapNone, Out, Out, bytes);
+    Guard->LastAnyDown = 0;
+    Guard->Sequence++; /* newer than any poll still running */
+    Guard->Stats.KeysUpSent++;
+    return bytes;
+}
+
+size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Out,
+                         size_t OutSize)
+{
+    uint8_t raw[FNREMAP_GUARD_REPORT_BYTES];
+    size_t bytes = FnRemapKeyboardReportBytes(Layout);
+
+    if (Guard == NULL || bytes == 0 || Out == NULL || OutSize < bytes || !Guard->HaveLast) {
+        return 0;
+    }
+    memcpy(raw, Guard->LastRaw, bytes);
+    memcpy(Out, raw, bytes);
+    FnRemapApply(Layout, Mode, Out, bytes);
+    if (memcmp(Out, Guard->LastSent, bytes) == 0) {
+        Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, raw, bytes));
+        memset(raw, 0, sizeof(raw));
+        return 0;
+    }
+    Remember(Guard, Layout, Mode, raw, Out, bytes);
+    Guard->Sequence++;
+    Guard->Stats.Remaps++;
+    memset(raw, 0, sizeof(raw));
+    return bytes;
+}

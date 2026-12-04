@@ -5,8 +5,8 @@
  * input report, and rewrites that report so Windows sees Fn as another key (Left Ctrl or F24).
  * Plain C99 with no Windows headers, so tests/FnRemapTests.c builds and runs it without hardware.
  *
- * Nothing here stores or logs report contents: every function works on the caller's buffer and keeps
- * no state about keys.
+ * Nothing here logs report contents. The rewriter (FnRemapApply) is a pure function of each report;
+ * only the key-state guard below keeps the last keyboard report in memory, to resend or release it.
  *
  * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
  * Written from the USB HID 1.11 specification and the field facts listed in docs/keyboard-driver.md.
@@ -118,6 +118,107 @@ int FnRemapRingPush(FNREMAP_RING* Ring, const uint8_t* Report, size_t Length);
 size_t FnRemapRingPop(FNREMAP_RING* Ring, uint8_t* Buffer, size_t BufferLength);
 /* Forgets everything stored (device stopped or removed). */
 void FnRemapRingClear(FNREMAP_RING* Ring);
+
+/*
+ * Key-state guard. The keyboard sends a report only when something changes, and Windows' kbdhid keeps
+ * the keys of the last report it got held (and auto-repeats them) until the next one. So if the one
+ * report that says "globe released" never reaches Windows (a USB error and pipe reset, a reader
+ * restart, a transfer lost while the device stops), the Left Ctrl the driver added stays down for good.
+ * Windows' own driver ignores the Fn bit, so with it the same loss goes unnoticed.
+ *
+ * The guard closes that hole without changing any report that arrives normally:
+ *   - while globe is held (the driver is adding its key), the driver asks the keyboard for its current
+ *     key state (HID GET_REPORT, Input) every FNREMAP_GUARD_POLL_MS. If globe is up by then, or any key
+ *     differs, that fresh state goes up to Windows. A poll result older than the newest interrupt report
+ *     is thrown away, so it can never undo a newer state;
+ *   - on stop, removal or a reader failure it sends one all-keys-up report;
+ *   - when FnMapping changes it re-sends the last report with the new mapping (so FnMapping=None
+ *     releases an added Ctrl at once).
+ * Keyboards whose GET_REPORT fails or does not reflect Fn are detected and polling is turned off for them.
+ * Like the rest of this file it stores report bytes only in memory and never logs them; the statistics
+ * are counts of guard actions, not of key presses.
+ */
+#define FNREMAP_GUARD_REPORT_BYTES 64
+/* Until a poll has shown Fn set while globe was held, polls run FNREMAP_GUARD_FIRST_POLL_MS after the
+   press: nobody releases a key that fast, so a "globe up" answer then means GET_REPORT does not show Fn
+   (or the press report was stale). Either way that answer is sent up (the safe side: Ctrl released) and
+   counts as a strike; FNREMAP_GUARD_MAX_STRIKES strikes turn polling off for good. */
+#define FNREMAP_GUARD_FIRST_POLL_MS 20
+#define FNREMAP_GUARD_POLL_MS 250
+#define FNREMAP_GUARD_MAX_POLL_FAILURES 3
+#define FNREMAP_GUARD_MAX_STRIKES 2
+
+typedef enum FNREMAP_TRUST {
+    FnRemapTrustUnknown = 0, /* no poll has run while globe was held yet */
+    FnRemapTrustYes = 1,     /* a poll saw Fn set while globe was held: GET_REPORT reflects Fn */
+    FnRemapTrustNo = 2       /* GET_REPORT fails or never shows Fn: polling is off */
+} FNREMAP_TRUST;
+
+typedef struct FNREMAP_GUARD_STATS {
+    uint32_t Polls;
+    uint32_t PollFailures;
+    uint32_t PollStale;       /* a newer interrupt report arrived during the poll; result dropped */
+    uint32_t Corrections;     /* a poll found a state Windows had not been sent (e.g. a lost release) */
+    uint32_t KeysUpSent;      /* all-keys-up reports sent (stop, removal, reader failure) */
+    uint32_t Remaps;          /* last report re-sent after FnMapping changed */
+} FNREMAP_GUARD_STATS;
+
+typedef struct FNREMAP_GUARD {
+    uint32_t Sequence;        /* keyboard reports seen on the interrupt pipe */
+    uint32_t PollSequence;    /* Sequence when the running poll started */
+    uint8_t  Polling;
+    uint8_t  HaveLast;        /* a keyboard report has been sent up since start */
+    uint8_t  LastFnDown;      /* the last keyboard report sent up had Fn set (and a mapping active) */
+    uint8_t  LastAnyDown;     /* ... had any key, modifier or button set */
+    uint8_t  Trust;           /* FNREMAP_TRUST */
+    uint8_t  PollFailures;    /* consecutive */
+    uint8_t  Strikes;         /* polls that said "globe up" before Trust was known */
+    uint16_t LastLength;
+    uint8_t  LastRaw[FNREMAP_GUARD_REPORT_BYTES];  /* as the keyboard sent it */
+    uint8_t  LastSent[FNREMAP_GUARD_REPORT_BYTES]; /* as it went up to Windows */
+    FNREMAP_GUARD_STATS Stats;
+} FNREMAP_GUARD;
+
+void FnRemapGuardInit(FNREMAP_GUARD* Guard);
+
+/* Length of the keyboard report (with its ID byte), or 0 when the layout is unusable for the guard. */
+size_t FnRemapKeyboardReportBytes(const FNREMAP_LAYOUT* Layout);
+
+/*
+ * Every report from the interrupt pipe goes through here instead of FnRemapApply. Rewrites the report in
+ * place (exactly like FnRemapApply) and, for the keyboard report, remembers it. Returns the delay in ms
+ * before the next poll should run, or 0 when no poll is needed.
+ */
+uint32_t FnRemapGuardOnReport(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode,
+                              uint8_t* Report, size_t Length);
+
+/* 1 if a poll should run now (globe held, mapping active, keyboard trusted or not yet known). */
+int FnRemapGuardWantsPoll(const FNREMAP_GUARD* Guard, FNREMAP_MODE Mode);
+
+/* Marks a poll as started. Call under the same lock as FnRemapGuardOnReport. */
+void FnRemapGuardBeginPoll(FNREMAP_GUARD* Guard);
+
+/*
+ * Result of a poll (Ok = 0 if GET_REPORT failed). Returns the length of a report to send up, written to
+ * Out (rewritten for Mode), or 0 when nothing needs to be sent. Then returns, through NextPollMs, the
+ * delay before the next poll (0 = stop polling).
+ */
+size_t FnRemapGuardOnPoll(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, int Ok,
+                          const uint8_t* Polled, size_t PolledLength, uint8_t* Out, size_t OutSize,
+                          uint32_t* NextPollMs);
+
+/*
+ * All-keys-up keyboard report (report ID, then zeros), written to Out. Force = 1 (stop, removal) sends it
+ * whenever any keyboard report was sent since start; Force = 0 (reader failure) only when the last one
+ * had something held. Returns its length, or 0 when nothing needs to be sent.
+ */
+size_t FnRemapGuardKeysUp(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, int Force, uint8_t* Out,
+                          size_t OutSize);
+
+/* FnMapping changed: the last keyboard report rewritten for the new mode, if that differs from what was
+   sent. Returns its length (written to Out) or 0. */
+size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Out,
+                         size_t OutSize);
 
 #ifdef __cplusplus
 }
