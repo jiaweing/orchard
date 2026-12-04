@@ -702,26 +702,209 @@ namespace OrchardKeyboardSetup
     }
 
     // ------------------------------------------------------------------------------------------
-    // Waits for Left Ctrl + K from one keyboard (matched by its Raw Input device name). It keeps no
-    // record of keys: it only tracks whether that keyboard's Left Ctrl is down.
+    // Stuck keys: Windows' own view (GetAsyncKeyState) and key-ups through SendInput. Used whenever
+    // the installer reverts or fails, so no modifier is left held on any keyboard.
+    // ------------------------------------------------------------------------------------------
+    public static class Keys
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Explicit)]
+        struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT { public uint type; public INPUTUNION u; }
+
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+
+        public const int LeftCtrl = 0xA2, F24 = 0x87;
+        // Left/right Ctrl, Shift, Alt, Win: always sent a key-up.
+        public static readonly int[] Modifiers = { 0xA2, 0xA3, 0xA0, 0xA1, 0xA4, 0xA5, 0x5B, 0x5C };
+        static readonly string[] ModifierNames = { "Left Ctrl", "Right Ctrl", "Left Shift", "Right Shift", "Left Alt", "Right Alt", "Left Win", "Right Win" };
+
+        public static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+        public static bool IsExtended(int vk)
+        {
+            return vk == 0xA3 || vk == 0xA5 || vk == 0x5B || vk == 0x5C || vk == 0x5D || (vk >= 0x21 && vk <= 0x28) ||
+                   vk == 0x2D || vk == 0x2E || vk == 0x6F || vk == 0x90 || vk == 0x2C;
+        }
+
+        // The keys to release: every modifier, plus any other key in held (mouse buttons, the generic
+        // Shift/Ctrl/Alt codes and VK_PACKET left out). Pure, for the tests.
+        public static List<int> KeysToRelease(IList<int> held)
+        {
+            var list = new List<int>(Modifiers);
+            foreach (int vk in held)
+            {
+                if (vk < 0x08 || vk > 0xFE || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0xE7) continue;
+                if (list.Contains(vk)) continue;
+                list.Add(vk);
+            }
+            return list;
+        }
+
+        // Sends key-ups for every modifier and for any other key Windows thinks is held. Returns what it
+        // did, for the log (modifier names only; other keys as a count).
+        public static string ReleaseStuck()
+        {
+            var held = new List<int>();
+            for (int vk = 0x08; vk <= 0xFE; vk++) if (IsDown(vk)) held.Add(vk);
+            var heldModifiers = new List<string>();
+            for (int i = 0; i < Modifiers.Length; i++) if (held.Contains(Modifiers[i])) heldModifiers.Add(ModifierNames[i]);
+            List<int> release = KeysToRelease(held);
+            int others = release.Count - Modifiers.Length;
+            var inputs = new INPUT[release.Count];
+            for (int i = 0; i < release.Count; i++)
+            {
+                int vk = release[i];
+                inputs[i].type = 1; // INPUT_KEYBOARD
+                inputs[i].u.ki.wVk = (ushort)vk;
+                inputs[i].u.ki.wScan = (ushort)MapVirtualKeyW((uint)vk, 0);
+                inputs[i].u.ki.dwFlags = 0x0002u | (IsExtended(vk) ? 0x0001u : 0u); // KEYEVENTF_KEYUP, EXTENDEDKEY
+            }
+            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+            string what = heldModifiers.Count > 0 ? "held before: " + string.Join(", ", heldModifiers.ToArray()) : "no modifier was held";
+            if (others > 0) what += "; " + others + " other key(s) held";
+            what += "; sent " + sent + " of " + inputs.Length + " key-ups";
+            if (sent != inputs.Length) what += " (error " + Marshal.GetLastWin32Error() + ")";
+            bool stillCtrl = IsDown(LeftCtrl);
+            if (stillCtrl) what += "; Left Ctrl still reads as held";
+            return what;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Emergency stop while an unconfirmed driver is on the keyboard: if the window is closed (or the
+    // session ends), set FnMapping=None (the driver then re-sends the last report without its Ctrl),
+    // release stuck keys, and start the SYSTEM safety task now instead of in 10 minutes.
+    // Ctrl+C and Ctrl+Break are ignored meanwhile: with Ctrl held, a stray C must not kill the install.
+    // ------------------------------------------------------------------------------------------
+    public static class Emergency
+    {
+        delegate bool HandlerRoutine(uint ctrlType);
+        [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(HandlerRoutine handler, bool add);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        static extern int RegSetKeyValueW(IntPtr key, string subKey, string valueName, uint type, byte[] data, uint size);
+
+        static readonly IntPtr HKEY_LOCAL_MACHINE = new IntPtr(unchecked((int)0x80000002));
+        static HandlerRoutine handler;
+        static string taskName;
+        static string parametersSubKey;
+        static volatile bool armed;
+        static int stopped;
+
+        public static void Arm(string task, string parametersKey)
+        {
+            taskName = task;
+            parametersSubKey = parametersKey;
+            Interlocked.Exchange(ref stopped, 0);
+            armed = true;
+            if (handler == null)
+            {
+                handler = OnControl;
+                SetConsoleCtrlHandler(handler, true);
+            }
+        }
+
+        public static void Disarm() { armed = false; }
+
+        static bool OnControl(uint type)
+        {
+            if (type == 0 || type == 1) return armed;       // CTRL_C, CTRL_BREAK: ignored while armed
+            if (armed) Stop("the window was closed or the session is ending (console event " + type + ")");
+            return false;
+        }
+
+        // FnMapping=None under HKLM\<parametersKey>. Returns 0 or a Win32 error.
+        public static int SetMappingNone(string parametersKey)
+        {
+            byte[] data = Encoding.Unicode.GetBytes("None\0");
+            return RegSetKeyValueW(HKEY_LOCAL_MACHINE, parametersKey, "FnMapping", 1 /* REG_SZ */, data, (uint)data.Length);
+        }
+
+        public static void Stop(string why)
+        {
+            if (Interlocked.Exchange(ref stopped, 1) == 1) return;
+            Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " EMERGENCY STOP: " + why);
+            try { Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " FnMapping=None: " + (SetMappingNone(parametersSubKey) == 0 ? "done" : "failed")); } catch { }
+            try { Thread.Sleep(200); Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Release keys: " + Keys.ReleaseStuck()); } catch { }
+            try
+            {
+                var lines = new List<string>();
+                int code = Proc.Run(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), "/Run /TN \"" + taskName + "\"", 2500, lines);
+                Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Safety task started now: schtasks exit code " + code);
+            }
+            catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Confirmation: one key pressed and released on the Apple keyboard itself (globe, seen as Left Ctrl
+    // or F24), matched by its Raw Input device name, then a short check that Windows really lets go of
+    // it. Keeps no record of keys: only whether that one key is down, and counts of events per source.
     // ------------------------------------------------------------------------------------------
     public sealed class ConfirmProbe
     {
-        public bool LeftCtrlDown;
-        public bool Confirmed;
-        public bool SawAnyKey;
-        public bool SawCtrl;
+        public const int SourceTarget = 0, SourceAppleBluetooth = 1, SourceOther = 2;
 
-        // flags: RI_KEY_BREAK = 1, RI_KEY_E0 = 2. Left Ctrl = make code 0x1D without E0; K = 0x25.
-        public bool Accept(bool fromTarget, ushort makeCode, ushort flags)
+        // The key that confirms: make code and E0 flag as Raw Input reports them, and its virtual key.
+        public ushort KeyMake = 0x1D;       // Left Ctrl (globe with FnMapping=LeftCtrl)
+        public bool KeyE0 = false;
+        public int KeyVk = Keys.LeftCtrl;
+        public int HoldLimitMs = 5000;      // pressed longer than this: treated as stuck
+        public int SettleMs = 1500;         // after the release the key must stay up this long
+        public int GraceMs = 200;           // before Windows' view is checked after the release
+
+        public int TargetEvents, AppleBluetoothEvents, OtherEvents, Presses;
+        public bool SawPress, SawRelease, Pressed, Confirmed;
+        public string Failure;              // null while fine
+        long pressAt = -1, releaseAt = -1;
+
+        public bool Done { get { return Confirmed || Failure != null; } }
+
+        // flags: RI_KEY_BREAK = 1, RI_KEY_E0 = 2.
+        public void Accept(int source, ushort makeCode, ushort flags, long nowMs)
         {
-            if (!fromTarget || Confirmed) return Confirmed;
+            if (Done) return;
+            if (source == SourceAppleBluetooth) { AppleBluetoothEvents++; return; }
+            if (source != SourceTarget) { OtherEvents++; return; }
+            TargetEvents++;
             bool up = (flags & 1) != 0;
             bool e0 = (flags & 2) != 0;
-            SawAnyKey = true;
-            if (makeCode == 0x1D && !e0) { LeftCtrlDown = !up; if (!up) SawCtrl = true; }
-            else if (makeCode == 0x25 && !e0 && !up && LeftCtrlDown) Confirmed = true;
-            return Confirmed;
+            if (makeCode != KeyMake || e0 != KeyE0) return; // other keys from the Apple keyboard do not matter
+            if (!up)
+            {
+                if (Pressed) return;                        // auto-repeat while held
+                Pressed = true;
+                SawPress = true;
+                Presses++;
+                pressAt = nowMs;
+                releaseAt = -1;                             // pressed again: wait for a new release
+            }
+            else if (Pressed)
+            {
+                Pressed = false;
+                SawRelease = true;
+                releaseAt = nowMs;
+            }
+        }
+
+        // Called about every 100 ms with Windows' own view of the key (GetAsyncKeyState).
+        public void Tick(long nowMs, bool keyDownInWindows)
+        {
+            if (Done) return;
+            if (Pressed)
+            {
+                if (nowMs - pressAt > HoldLimitMs) Failure = "held";
+                return;
+            }
+            if (releaseAt < 0) return;
+            if (nowMs - releaseAt >= GraceMs && keyDownInWindows) { Failure = "stuck"; return; }
+            if (nowMs - releaseAt >= SettleMs) Confirmed = true;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -755,19 +938,22 @@ namespace OrchardKeyboardSetup
         const uint RIDEV_INPUTSINK = 0x100, RIDEV_REMOVE = 0x1, PM_REMOVE = 1, QS_ALLINPUT = 0x04FF;
 
         Regex target;
+        Regex appleBluetooth;
         WndProc proc;
-        Dictionary<IntPtr, bool> deviceCache = new Dictionary<IntPtr, bool>();
+        Stopwatch clock;
+        Dictionary<IntPtr, int> deviceCache = new Dictionary<IntPtr, int>();
 
-        bool IsTarget(IntPtr device)
+        int SourceOf(IntPtr device)
         {
-            bool known;
-            if (device == IntPtr.Zero) return false; // injected input (SendInput) never counts
+            int known;
+            if (device == IntPtr.Zero) return SourceOther; // injected input (SendInput) never counts
             if (deviceCache.TryGetValue(device, out known)) return known;
             uint size = 0;
             GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, null, ref size);
             var sb = new StringBuilder((int)size + 1);
             GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, sb, ref size);
-            known = target.IsMatch(sb.ToString());
+            string name = sb.ToString();
+            known = target.IsMatch(name) ? SourceTarget : (appleBluetooth.IsMatch(name) ? SourceAppleBluetooth : SourceOther);
             deviceCache[device] = known;
             return known;
         }
@@ -790,10 +976,15 @@ namespace OrchardKeyboardSetup
                             IntPtr device = Marshal.ReadIntPtr(buf, 8);
                             ushort makeCode = (ushort)Marshal.ReadInt16(buf, (int)headerSize);
                             ushort flags = (ushort)Marshal.ReadInt16(buf, (int)headerSize + 2);
-                            bool sawKey = SawAnyKey, sawCtrl = SawCtrl;
-                            Accept(IsTarget(device), makeCode, flags);
-                            if (!sawKey && SawAnyKey) Log.Write("    ... typing from the Apple keyboard detected", "info");
-                            if (!sawCtrl && SawCtrl) Log.Write("    ... globe (as Left Ctrl) detected, now press K while holding it", "info");
+                            int source = SourceOf(device);
+                            int targetBefore = TargetEvents, bluetoothBefore = AppleBluetoothEvents;
+                            bool pressBefore = SawPress, releaseBefore = SawRelease;
+                            Accept(source, makeCode, flags, clock.ElapsedMilliseconds);
+                            if (targetBefore == 0 && TargetEvents > 0) Log.Write("    ... the Apple keyboard is typing over the cable", "info");
+                            if (bluetoothBefore == 0 && AppleBluetoothEvents > 0)
+                                Log.Write("    ... keys from the Apple keyboard are also arriving over Bluetooth, not the cable", "warn");
+                            if (!pressBefore && SawPress) Log.Write("    ... key down seen from the Apple keyboard", "info");
+                            if (!releaseBefore && SawRelease) Log.Write("    ... key released; checking that Windows lets go of it", "info");
                         }
                     }
                     finally { Marshal.FreeHGlobal(buf); }
@@ -802,10 +993,13 @@ namespace OrchardKeyboardSetup
             return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
-        // 0 = confirmed, 1 = timed out, 2 = Raw Input could not be set up.
-        public int Run(int seconds, string devicePattern)
+        // 0 = confirmed, 1 = timed out, 2 = Raw Input could not be set up, 3 = the key stayed held
+        // (Failure says "stuck" or "held").
+        public int Run(int seconds, string devicePattern, string bluetoothPattern)
         {
             target = new Regex(devicePattern, RegexOptions.IgnoreCase);
+            appleBluetooth = new Regex(bluetoothPattern, RegexOptions.IgnoreCase);
+            clock = Stopwatch.StartNew();
             proc = OnMessage;
             IntPtr inst = GetModuleHandleW(null);
             string cls = "OrchardKeyboardConfirm" + Guid.NewGuid().ToString("N");
@@ -817,19 +1011,25 @@ namespace OrchardKeyboardSetup
             try
             {
                 if (!RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE)))) return 2;
-                DateTime end = DateTime.UtcNow.AddSeconds(seconds);
+                long end = (long)seconds * 1000;
                 int lastShown = -1;
-                while (!Confirmed)
+                while (!Done)
                 {
-                    double left = (end - DateTime.UtcNow).TotalSeconds;
-                    if (left <= 0) break;
-                    int whole = (int)Math.Ceiling(left);
-                    if (whole % 10 == 0 && whole != lastShown) { Log.ToConsole("    " + whole + " s left", null); lastShown = whole; }
-                    MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)Math.Min(250, Math.Max(1, left * 1000)), QS_ALLINPUT);
+                    long now = clock.ElapsedMilliseconds;
+                    // The time limit only ends the wait for the press; a press in progress is seen through.
+                    if (now >= end && !SawPress) break;
+                    if (now >= end + HoldLimitMs + SettleMs + 1000) break;
+                    int whole = (int)Math.Ceiling((end - now) / 1000.0);
+                    if (!SawPress && whole > 0 && whole % 10 == 0 && whole != lastShown) { Log.ToConsole("    " + whole + " s left", null); lastShown = whole; }
+                    MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 100, QS_ALLINPUT);
                     MSG m;
                     while (PeekMessageW(out m, IntPtr.Zero, 0, 0, PM_REMOVE)) { TranslateMessage(ref m); DispatchMessageW(ref m); }
+                    Tick(clock.ElapsedMilliseconds, Keys.IsDown(KeyVk));
                 }
-                return Confirmed ? 0 : 1;
+                if (Confirmed) return 0;
+                if (Failure != null) return 3;
+                if (Pressed) { Failure = "held"; return 3; }
+                return 1;
             }
             finally
             {

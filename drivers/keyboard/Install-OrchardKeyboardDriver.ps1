@@ -17,9 +17,15 @@
          the next start-up, unless you confirm;
       5. installs with pnputil /add-driver /install (and binds the keyboard's MI_01 interface if Windows
          keeps its own driver), then checks the device runs on the new driver;
-      6. waits up to 90 seconds for you to hold globe and press K on the Apple keyboard. It watches only
-         for that one combination from that one keyboard (Raw Input), and records no keys.
-         Seen: the safety net is removed and the driver stays. Not seen: everything is removed again;
+      6. waits up to 90 seconds for you to press and release globe, on its own, on the Apple keyboard.
+         It reads that one key from that one keyboard through Raw Input (so no app can take it as a
+         shortcut) and records no keys. After the release it checks for 1.5 s that Windows really lets
+         go of Left Ctrl (GetAsyncKeyState). Seen and released: the safety net is removed and the driver
+         stays. Not seen: everything is removed again. Still held: FnMapping is set to None at once (the
+         driver then re-sends the last report without Ctrl), every modifier gets a key-up, and the driver
+         is removed (exit code 11). Whenever it reverts or fails it sends key-ups for Ctrl, Shift, Alt
+         and Win. Closing the window while the driver is unconfirmed does the same and starts the safety
+         task at once;
       7. after a confirmed install, binds the keyboard's MI_00 interface ("Device Management", battery
          reports) to Microsoft's in-box WinUSB so Orchard can read the battery level.
 
@@ -53,7 +59,8 @@
     Exit codes: 0 installed and confirmed; 1 failure (reverted if anything was installed); 2 package
     hash mismatch; 3 signing failed; 4 conflicting driver found; 5 unsupported Windows or CPU;
     6 administrator rights needed; 8 keyboard not connected over USB; 9 Windows did not start the
-    driver (reverted); 10 not confirmed in time (reverted).
+    driver (reverted); 10 not confirmed in time (reverted); 11 the key stayed held after the release
+    (driver removed at once, keys released).
 #>
 [CmdletBinding()]
 param(
@@ -81,6 +88,7 @@ $KeyboardClass = '{4d36e96b-e325-11ce-bfc1-08002be10318}'
 $CertSubject = 'CN=Orchard Keyboard Driver (this PC only)'
 $TaskName = 'Orchard keyboard driver safety revert'
 $ParametersKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters'
+$ParametersSubKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters'
 $WindowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 # ---------------------------------------------------------------------------------------------
@@ -100,6 +108,7 @@ function Exit-With([int] $Code, [string] $Message) {
     Stop-Step
     if ($Message) { Write-Log $Message $(if ($Code -eq 0) { 'ok' } else { 'warn' }) }
     if ($script:Helper) {
+        if ($Code -ne 0) { Invoke-ReleaseKeys "exit code $Code" }
         if ($script:LogFile) { [OrchardKeyboardSetup.Log]::ToConsole("Log: $script:LogFile", $null) }
         Write-Log "Exit code $Code."
         try { [void][OrchardKeyboardSetup.ConsoleWindow]::Show() } catch { }
@@ -111,6 +120,13 @@ function Exit-With([int] $Code, [string] $Message) {
         if ($script:LogFile) { Write-Host "Log: $script:LogFile" }
     }
     exit $Code
+}
+
+# Sends key-ups for Ctrl, Shift, Alt and Win (and any other key Windows thinks is held), and logs it.
+function Invoke-ReleaseKeys([string] $When) {
+    if (-not $script:Helper) { return }
+    try { Write-Log ("Release stuck keys ($When): " + [OrchardKeyboardSetup.Keys]::ReleaseStuck()) }
+    catch { Write-Log "Could not release keys: $($_.Exception.Message)" 'warn' }
 }
 
 function Test-IsAdmin {
@@ -284,14 +300,39 @@ $exitMessage = 'Install failed.'
 $certThumbprint = $null
 $state = $null
 
+# Emergency stop while the driver is still on the keyboard: FnMapping=None makes the driver re-send the
+# last report without its Left Ctrl at once, then every modifier gets a key-up.
+function Invoke-EmergencyStop([string] $Why) {
+    try {
+        if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
+        New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value 'None' -Force | Out-Null
+        Write-Log 'FnMapping set to None: the driver stops adding Left Ctrl and re-sends the keyboard''s last report without it.'
+    }
+    catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" 'warn' }
+    Start-Sleep -Milliseconds 300
+    Invoke-ReleaseKeys $Why
+}
+
+# A value the driver writes under the device's hardware key (OrchardFnLayout, OrchardGuardStats).
+function Get-DriverValue([string] $InstanceId, [string] $Name) {
+    $item = Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\$InstanceId" -Recurse -ErrorAction SilentlyContinue |
+        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+        Where-Object { $_.PSObject.Properties[$Name] } | Select-Object -First 1
+    if ($item) { $item.$Name } else { $null }
+}
+
 function Invoke-Revert([string] $Why) {
     Start-Step 'Revert to Windows'' own keyboard driver'
     Write-Log "Reverting: $Why" 'warn'
+    if ($installed) { Invoke-EmergencyStop 'before the revert' }
     $revertScript = Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'
     if (-not (Test-Path -LiteralPath $revertScript) -or -not (Test-Path -LiteralPath (Join-Path $StateDir 'OrchardKeyboardSetup.cs'))) { $revertScript = $uninstallScript }
     $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir) 600
     if ($code -eq 0) { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
     else { Write-Log "Revert script exit code $code. The safety task will try again at the next start-up." 'warn' }
+    Invoke-ReleaseKeys 'after the revert'
+    if ([OrchardKeyboardSetup.Keys]::IsDown([OrchardKeyboardSetup.Keys]::LeftCtrl)) { Write-Log 'Left Ctrl still reads as held after the revert. Press and release Ctrl on any keyboard.' 'warn' }
+    [OrchardKeyboardSetup.Emergency]::Disarm()
     Stop-Step
 }
 
@@ -470,6 +511,9 @@ try {
     # -----------------------------------------------------------------------------------------
     Start-Step 'Add the driver package (pnputil /add-driver /install)'
     $installed = $true
+    # From here until the confirmation: closing the window stops the driver adding keys, releases them
+    # and starts the safety task at once (see OrchardKeyboardSetup.Emergency).
+    [OrchardKeyboardSetup.Emergency]::Arm($TaskName, $ParametersSubKey)
     $pnpExit = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') ('/add-driver "{0}" /install' -f $stagedInf) 300
     Write-Log "pnputil exit code $pnpExit"
     $published = @(Get-OrchardPackages)
@@ -527,36 +571,65 @@ try {
     Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $publishedName, $iface.Service) 'ok'
 
     # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
-    $diag = Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\$($iface.InstanceId)" -Recurse -ErrorAction SilentlyContinue |
-        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-        Where-Object { $_.PSObject.Properties['OrchardFnLayout'] } | Select-Object -First 1
-    if ($diag) { Write-Log "Driver found: $($diag.OrchardFnLayout)" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
+    $layout = Get-DriverValue $iface.InstanceId 'OrchardFnLayout'
+    if ($layout) { Write-Log "Driver found: $layout" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
     Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 8. Confirmation from the Apple keyboard itself
+    # 8. Confirmation from the Apple keyboard itself: globe pressed and released ON ITS OWN, read from
+    #    that keyboard through Raw Input (so no app can take it as a shortcut), then a check that Windows
+    #    lets go of the key again. If it stays held, the driver comes off at once.
     # -----------------------------------------------------------------------------------------
     Start-Step 'Wait for the confirmation key press'
     $exitCode = 10; $exitMessage = "Not confirmed within $ConfirmSeconds seconds."
     Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
-    $combo = switch ($FnMapping) { 'LeftCtrl' { 'hold the globe key and press K' } default { 'hold Left Ctrl (control) and press K' } }
-    Write-Log ("CONFIRM ON THE APPLE KEYBOARD: $combo, within $ConfirmSeconds seconds." + [Environment]::NewLine +
-        "If you do nothing, or the keyboard does not type, Windows' own driver comes back by itself.") 'big'
+    $probe = New-Object OrchardKeyboardSetup.ConfirmProbe
+    switch ($FnMapping) {
+        'LeftCtrl' { $keyName = 'Left Ctrl'; $prompt = 'press the GLOBE key once and let go (on its own, no other key)' }
+        'F24' { $keyName = 'F24'; $probe.KeyMake = 0x76; $probe.KeyVk = [OrchardKeyboardSetup.Keys]::F24; $prompt = 'press the GLOBE key once and let go (on its own, no other key)' }
+        default { $keyName = 'Left Ctrl'; $prompt = 'press the CONTROL key once and let go (on its own, no other key)' }
+    }
+    Write-Log ("CONFIRM ON THE APPLE KEYBOARD: $prompt, within $ConfirmSeconds seconds. Then leave every keyboard alone for 2 seconds." + [Environment]::NewLine +
+        "If you do nothing, or the key does not come back up, Windows' own driver comes back by itself.") 'big'
     $oldCtrlC = $null
-    try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray globe+C must not abort the check
+    try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray Ctrl+C must not abort the check
     try {
-        $probe = New-Object OrchardKeyboardSetup.ConfirmProbe
-        $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]')
+        $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')
     }
     finally {
         if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch { } }
         try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
     }
+    Write-Log ("Key events during the check (counts only): Apple keyboard over the cable {0}, Apple keyboard over Bluetooth {1}, other keyboards {2}; {3} press(es) of {4} from the cable." -f
+        $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
     if ($result -eq 2) { $exitCode = 1; $exitMessage = 'Could not watch the keyboard (Raw Input setup failed).'; throw $exitMessage }
-    if ($result -ne 0) {
-        if ($probe.SawAnyKey -and -not $probe.SawCtrl) { Write-Log 'Typing from the Apple keyboard was seen, but no globe/Left Ctrl.' 'warn' }
-        elseif (-not $probe.SawAnyKey) { Write-Log 'No key from the Apple keyboard was seen at all.' 'warn' }
+    if ($result -eq 3) {
+        # The bug of 4 December: the key stays held in Windows. Stop the driver adding it right away,
+        # release every modifier, then the finally block below removes the driver.
+        $how = if ($probe.Failure -eq 'held') { "$keyName did not come back up within $($probe.HoldLimitMs / 1000) s of the press" } else { "Windows still held $keyName after the key was released" }
+        Write-Log "STUCK KEY: $how. Removing the driver now." 'warn'
+        Invoke-EmergencyStop $how
+        $exitCode = 11
+        $exitMessage = "$how, so the driver was removed at once and stuck keys were released."
         throw $exitMessage
+    }
+    if ($result -ne 0) {
+        if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
+            Write-Log 'The Apple keyboard typed over Bluetooth, not over the cable, so the driver never saw a key. Turn Bluetooth off (or remove the keyboard from Bluetooth devices), keep the cable in, and run this again.' 'warn'
+        }
+        elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen, but no $keyName." 'warn' }
+        elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen over the cable at all.' 'warn' }
+        throw $exitMessage
+    }
+    if ($probe.AppleBluetoothEvents -gt 0) { Write-Log 'Note: some keys from the Apple keyboard came over Bluetooth during the check. While both are connected, globe works only for what comes over the cable.' 'warn' }
+
+    # What the driver's key-state guard did (counts only; written once a second).
+    Start-Sleep -Milliseconds 1200
+    $stats = Get-DriverValue $iface.InstanceId 'OrchardGuardStats'
+    if ($stats) {
+        Write-Log "Driver guard: $stats"
+        if ($stats -match 'corrections=([1-9]\d*)') { Write-Log "The driver had to correct $($Matches[1]) lost key report(s) during the check; it released the keys itself. Keep an eye on the log if Ctrl ever seems held." 'warn' }
+        if ($stats -match 'readerfailures=([1-9]\d*)') { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
     }
 
     $confirmed = $true
@@ -565,7 +638,8 @@ try {
     Write-State $state
     Unregister-SafetyTask
     $exitCode = 0
-    $exitMessage = "Confirmed: Ctrl+K arrived from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping."
+    [OrchardKeyboardSetup.Emergency]::Disarm()
+    $exitMessage = "Confirmed: $keyName went down and up again from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping."
     Stop-Step
 }
 catch {

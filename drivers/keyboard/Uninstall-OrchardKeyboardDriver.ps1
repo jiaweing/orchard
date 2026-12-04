@@ -125,6 +125,23 @@ if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -an
     Exit-With 0
 }
 
+# 0. Stop the driver adding Left Ctrl right away: with FnMapping=None it re-sends the keyboard's last
+#    report without it, so nothing stays held while pnputil takes its time. Then, before Windows lets go
+#    of the keyboard, the driver itself sends an all-keys-up report.
+$parametersKey = Join-Path $ServiceKey 'Parameters'
+if (Test-Path $parametersKey) {
+    try { New-ItemProperty -Path $parametersKey -Name FnMapping -PropertyType String -Value 'None' -Force | Out-Null; Write-Log 'FnMapping set to None for the removal.' }
+    catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" -Warn }
+}
+# Key-ups for Ctrl, Shift, Alt and Win, when run in a user's session (the SYSTEM safety task runs in
+# session 0, where it cannot reach the user's keyboard state).
+$interactive = (Get-Process -Id $PID).SessionId -ne 0
+function Invoke-ReleaseKeys([string] $When) {
+    if (-not $interactive) { return }
+    try { Write-Log ("Release stuck keys ($When): " + [OrchardKeyboardSetup.Keys]::ReleaseStuck()) } catch { Write-Log "Could not release keys: $($_.Exception.Message)" -Warn }
+}
+Invoke-ReleaseKeys 'before the removal'
+
 # 1. Driver packages (this also takes the driver off the keyboard).
 Start-Step 'Remove the driver packages'
 $packages = @(Get-OrchardPackages)
@@ -231,6 +248,7 @@ if (Test-Path $StateDir) {
         ForEach-Object { try { Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop } catch { } }
 }
 
+Invoke-ReleaseKeys 'after the removal'
 if ($problems -gt 0) { Write-Log "Finished with $problems problem(s)." -Warn; Exit-With 1 }
 Write-Log 'Orchard keyboard driver removed. The Magic Keyboard uses Windows'' own driver.'
 Exit-With 0
