@@ -5,7 +5,7 @@ namespace Orchard.MagicMouse.Protocol;
 /// <summary>One finger on the Magic Mouse surface, decoded from an 8-byte touch block.</summary>
 /// <param name="Id">Tracking ID, 0..15. It stays the same while the finger is down.</param>
 /// <param name="X">Signed 12-bit position. The documented range is about -1100..1258.</param>
-/// <param name="Y">Signed 12-bit position, already negated as Linux does so that up is positive. The range is about -1589..2047.</param>
+/// <param name="Y">Signed 12-bit position, negated as Linux does (the device's touch Y is inverted relative to pointer motion), so it grows towards the user like pointer Y. The range is about -1589..2047.</param>
 /// <param name="TouchMajor">Contact ellipse major axis (raw units).</param>
 /// <param name="TouchMinor">Contact ellipse minor axis (raw units).</param>
 /// <param name="Size">Contact size, 0..63.</param>

@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Shared with the C tests of the Magic Mouse driver, so both parsers are held to the same vectors. -->
+    <None Include="..\..\drivers\magicmouse\tests\report-vectors.txt" Link="report-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Orchard.MagicMouse.Protocol\Orchard.MagicMouse.Protocol.csproj" />
   </ItemGroup>
 
