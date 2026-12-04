@@ -13,6 +13,7 @@ internal sealed class HidDecoder : IDisposable
     private readonly nint preparsed;
     private readonly bool ownsMemory;
     private readonly ushort[] buttonPages;
+    private readonly Hid.HIDP_CAPS_COMMON[] buttonCaps;
     private readonly Hid.HIDP_CAPS_COMMON[] valueCaps;
 
     private HidDecoder(nint preparsed, bool ownsMemory)
@@ -26,10 +27,12 @@ internal sealed class HidDecoder : IDisposable
         var buttons = new Hid.HIDP_CAPS_COMMON[Math.Max((int)n, 1)];
         if (n > 0 && Hid.HidP_GetButtonCaps(Hid.HIDP_REPORT_TYPE.Input, buttons, ref n, preparsed) == Hid.HIDP_STATUS_SUCCESS)
         {
-            buttonPages = buttons.Take(n).Select(b => b.UsagePage).Distinct().ToArray();
+            buttonCaps = buttons.Take(n).ToArray();
+            buttonPages = buttonCaps.Select(b => b.UsagePage).Distinct().ToArray();
         }
         else
         {
+            buttonCaps = [];
             buttonPages = [];
         }
 
@@ -44,7 +47,25 @@ internal sealed class HidDecoder : IDisposable
 
     public IReadOnlyList<ushort> ButtonPages => buttonPages;
 
-    public bool HasInputReportId(byte reportId) => valueCaps.Any(c => c.ReportID == reportId);
+    public bool HasInputReportId(byte reportId) => valueCaps.Any(c => c.ReportID == reportId) || buttonCaps.Any(c => c.ReportID == reportId);
+
+    /// <summary>Everything the descriptor declares for input reports, for <see cref="FnProbe"/>.</summary>
+    public HidCollectionCaps DescribeInput()
+    {
+        var usages = new HashSet<HidUsage>();
+        foreach (Hid.HIDP_CAPS_COMMON cap in buttonCaps.Concat(valueCaps))
+        {
+            ushort min = cap.UsageMinOrUsage;
+            ushort max = cap.IsRange != 0 ? cap.UsageMax : min;
+            for (int u = min; u <= max && u - min < 1024; u++)
+            {
+                usages.Add(new HidUsage(cap.UsagePage, (ushort)u));
+            }
+        }
+
+        byte[] ids = buttonCaps.Concat(valueCaps).Select(c => c.ReportID).Distinct().ToArray();
+        return new HidCollectionCaps(Caps.UsagePage, Caps.Usage, [.. usages], ids);
+    }
 
     /// <summary>From the RIDI_PREPARSEDDATA bytes returned by GetRawInputDeviceInfo.</summary>
     public static HidDecoder FromBytes(byte[] preparsedData)

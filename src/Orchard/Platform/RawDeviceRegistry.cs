@@ -109,10 +109,11 @@ internal sealed class RawDeviceRegistry : IDisposable
         if (type == User32.RIM_TYPEHID && id?.IsApple == true && GetBytes(handle, User32.RIDI_PREPARSEDDATA) is { Length: > 0 } preparsed)
         {
             decoder = HidDecoder.FromBytes(preparsed);
-            canFn = decoder.ButtonPages.Any(p => p is AppleHidReports.PageAppleVendorTopCase or AppleHidReports.PageVendorFF00 or AppleHidReports.PageVendorFF01)
-                || decoder.HasInputReportId(AppleHidReports.A1314FnReportId)
-                || page is AppleHidReports.PageVendorFF00 or AppleHidReports.PageAppleVendorTopCase or AppleHidReports.PageVendorFF01;
-            canEject = decoder.ButtonPages.Contains(AppleHidReports.PageConsumer) || page == AppleHidReports.PageConsumer;
+
+            // Only trust Fn/Eject from a collection whose descriptor declares them (runtime probe).
+            HidCollectionCaps caps = decoder.DescribeInput();
+            canFn = FnProbe.CollectionReportsFn(caps);
+            canEject = FnProbe.CollectionReportsEject(caps);
         }
 
         return new RawDeviceInfo
