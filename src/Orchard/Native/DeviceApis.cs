@@ -140,8 +140,16 @@ internal static class CfgMgr
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     public static extern int CM_Get_DevNode_PropertyW(uint dnDevInst, ref DEVPROPKEY propertyKey, out uint propertyType, byte[]? propertyBuffer, ref uint propertyBufferSize, uint ulFlags);
 
+    public static readonly DEVPROPKEY DEVPKEY_Device_DriverProvider = new("a8b865dd-2e3d-4094-ad97-e593a70c75d6", 9);
+
+    /// <summary>DN_STARTED: the device is running.</summary>
+    public const uint DN_STARTED = 0x00000008;
+
     [DllImport("cfgmgr32.dll")]
     public static extern int CM_Get_Parent(out uint pdnDevInst, uint dnDevInst, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll")]
+    public static extern int CM_Get_DevNode_Status(out uint pulStatus, out uint pulProblemNumber, uint dnDevInst, uint ulFlags);
 
     public static string? GetInterfaceString(string path, DEVPROPKEY key)
     {

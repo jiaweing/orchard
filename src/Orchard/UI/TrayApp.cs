@@ -125,11 +125,23 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         UpdateTooltip();
     }
 
+    public bool IsElevated { get; } = ElevatedStart.IsElevated;
+
+    /// <summary>Set when the settings window asks to restart as administrator; Program starts the task after exit.</summary>
+    public bool RestartElevatedRequested { get; private set; }
+
+    public void RestartElevated()
+    {
+        RestartElevatedRequested = true;
+        ExitThread();
+    }
+
+    /// <summary>The Run key entry. Always off while "Also work in admin windows" is on: the logon task starts Orchard then.</summary>
     public string? TrySetAutoStart(bool enabled)
     {
         try
         {
-            AutoStart.Set(enabled);
+            AutoStart.Set(enabled && !Settings.StartAsAdmin);
             return null;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)

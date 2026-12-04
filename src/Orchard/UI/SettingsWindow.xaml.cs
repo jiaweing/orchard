@@ -55,6 +55,12 @@ internal sealed partial class SettingsWindow : Window
     private readonly StackPanel driverSettingsPanel = new();
     private readonly ComboBox hapticsBox = Select(300);
     private readonly Dictionary<string, ToggleButton> driverChecks = [];
+    private readonly TextBlock globeStatus = Text(string.Empty, "Body");
+    private readonly TextBlock globeResult = Text(string.Empty, "Hint");
+    private readonly Button installGlobe = Btn("Install globe key driver…", "BtnPrimary");
+    private readonly Button removeGlobe = Btn("Remove globe key driver…", "Btn");
+    private readonly ComboBox globeMapping = Select(200);
+    private KeyboardDriverInfo globeInfo = new(KeyboardDriverStatus.NotInstalled, false, FnKeyMapping.LeftCtrl, null, false);
     private readonly TextBox log = new() { Style = St("Log") };
     private readonly TextBlock logPlaceholder = Text("Turn on live events to see keys and HID reports here.", "Hint");
     private readonly ComboBox presetBox = Select(200);
@@ -168,6 +174,7 @@ internal sealed partial class SettingsWindow : Window
         {
             Nav.SelectedIndex = i;
             UpdateLayout();
+            WaitForAnimations();
             int w = (int)Math.Ceiling(Root.ActualWidth * scale);
             int h = (int)Math.Ceiling(Root.ActualHeight * scale);
             var image = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
@@ -187,6 +194,20 @@ internal sealed partial class SettingsWindow : Window
         }
 
         Nav.SelectedIndex = 0;
+    }
+
+    // Switches slide their knob in 0.12 s when a page appears; let that finish before drawing the page.
+    private static void WaitForAnimations()
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
     }
 
     private void OnThemeChanged() => Theme.ApplyTitleBar(this);
@@ -493,9 +514,14 @@ internal sealed partial class SettingsWindow : Window
             ? app.HasScanned ? "No Magic Mouse found." : "Looking for devices…"
             : string.Join(Environment.NewLine, mice.Select(m => $"{m.Name} connected over {m.TransportText}" + (m.Battery is { } b ? $", battery {b.Percent}%" : string.Empty) + "."));
 
+        LoadGlobeState();
         bool appleKeyboard = app.Devices.Any(d => d.Kind == AppleDeviceKind.Keyboard);
         fnStatus.Text = app.FnSeen
             ? "Fn key detected from your keyboard's HID report."
+            : globeInfo.Status == KeyboardDriverStatus.Running
+                ? globeInfo.Mapping == FnKeyMapping.F24
+                    ? "The globe key driver sends F24 for globe, so the Fn shortcuts here work with globe."
+                    : "The globe key driver is running. Set globe to Fn layer (F24) above to use it for these Fn shortcuts."
             : appleKeyboard
                 ? "Windows does not pass the Magic Keyboard's Fn key to apps, so Fn shortcuts need a stand-in key above (the aluminium Apple Wireless Keyboard does report Fn)."
                 : "Fn status appears here when an Apple keyboard is connected.";
@@ -762,6 +788,178 @@ internal sealed partial class SettingsWindow : Window
         driverResult.Text = DriverScriptResult.Describe(code, uninstall);
         installDriver.IsEnabled = true;
         LoadDriverState();
+        app.Rescan();
+    }
+    // ---------- Admin windows ----------
+    private async Task SetStartAsAdminAsync(ToggleButton toggle)
+    {
+        bool want = toggle.IsChecked == true;
+        if (want == S.StartAsAdmin)
+        {
+            return;
+        }
+
+        toggle.IsEnabled = false;
+        int code = await app.SetElevatedStartAsync(want);
+        toggle.IsEnabled = true;
+        if (code != 0)
+        {
+            loading = true;
+            toggle.IsChecked = S.StartAsAdmin;
+            loading = false;
+            if (code != DriverScriptResult.Cancelled)
+            {
+                Dialog.Inform(this, "Orchard", $"Could not {(want ? "set up" : "remove")} the task that starts Orchard as administrator (schtasks exit code {code}).");
+            }
+
+            return;
+        }
+
+        S.StartAsAdmin = want;
+        app.SaveSettings();
+        app.TrySetAutoStart(S.StartWithWindows);
+        RefreshFromSettings();
+        if (app.IsPreview)
+        {
+            return;
+        }
+
+        if (want && !app.IsElevated)
+        {
+            if (Dialog.Confirm(this, "Also work in admin windows", "Orchard now starts as administrator when you sign in. Restart it as administrator now?", "Restart now", "Later"))
+            {
+                app.RestartElevated();
+            }
+        }
+        else if (!want && app.IsElevated)
+        {
+            Dialog.Inform(this, "Orchard", "Orchard starts normally from your next sign-in. This copy keeps running as administrator until you exit it.");
+        }
+    }
+
+    // ---------- Globe key driver ----------
+    private void LoadGlobeState()
+    {
+        globeInfo = app.ReadKeyboardDriver();
+        bool installed = globeInfo.Status != KeyboardDriverStatus.NotInstalled;
+        string status = KeyboardDriverControl.Describe(globeInfo.Status, globeInfo.KeyboardOnUsb);
+        if (!installed && !globeInfo.Supported)
+        {
+            status = "Not installed. The driver needs Windows 11 on an x64 PC.";
+        }
+        else if (globeInfo.ScriptsFolder is null)
+        {
+            status += @" Its files (drivers\keyboard) were not found next to Orchard.exe.";
+        }
+
+        globeStatus.Text = status;
+        installGlobe.Content = installed ? "Reinstall globe key driver…" : "Install globe key driver…";
+        installGlobe.Style = St(installed ? "Btn" : "BtnPrimary");
+        installGlobe.IsEnabled = globeInfo.Supported && globeInfo.ScriptsFolder is not null;
+        removeGlobe.IsEnabled = installed && globeInfo.ScriptsFolder is not null;
+
+        FnKeyMapping shown = installed ? globeInfo.Mapping : S.Keyboard.GlobeKey;
+        bool was = loading;
+        loading = true;
+        globeMapping.SelectedIndex = Math.Max(0, KeyboardDriverControl.MappingChoices.ToList().FindIndex(c => c.Value == shown));
+        loading = was;
+    }
+
+    // The result line takes no room until there is something to say.
+    private string GlobeResult
+    {
+        get => globeResult.Text;
+        set
+        {
+            globeResult.Text = value;
+            globeResult.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private FnKeyMapping SelectedGlobeMapping => KeyboardDriverControl.MappingChoices[Math.Max(0, globeMapping.SelectedIndex)].Value;
+
+    private async Task SetGlobeMappingAsync()
+    {
+        FnKeyMapping mapping = SelectedGlobeMapping;
+        S.Keyboard.GlobeKey = mapping;
+        if (mapping == FnKeyMapping.F24)
+        {
+            // Globe sends F24: Orchard's Fn layer has to treat it as Fn.
+            S.Keyboard.TreatF24AsFn = true;
+        }
+
+        app.SaveSettings();
+        RefreshFromSettings();
+        if (globeInfo.Status == KeyboardDriverStatus.NotInstalled)
+        {
+            GlobeResult = "Used when you install the driver.";
+            return;
+        }
+
+        if (app.IsPreview)
+        {
+            GlobeResult = "UI preview: nothing was changed.";
+            return;
+        }
+
+        globeMapping.IsEnabled = false;
+        int code = await KeyboardDriverClient.SetMappingElevatedAsync(mapping);
+        globeMapping.IsEnabled = true;
+        GlobeResult = code switch
+        {
+            0 => "Saved. It applies from the next key press.",
+            DriverScriptResult.Cancelled => "Cancelled.",
+            3 => "The driver's settings are missing. Install the driver again.",
+            _ => $"Could not save (code {code}).",
+        };
+        LoadGlobeState();
+    }
+
+    private async Task InstallGlobeAsync()
+    {
+        string question =
+            "Orchard will run the globe key driver's install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on its USB cable." +
+            Environment.NewLine + Environment.NewLine +
+            "When the window says so, hold globe and press K on the Apple keyboard within 90 seconds. Without that, the install undoes itself.";
+        if (!Dialog.Confirm(this, "Install globe key driver", question, "Continue", "Cancel"))
+        {
+            return;
+        }
+
+        if (app.IsPreview)
+        {
+            GlobeResult = "UI preview: nothing was installed.";
+            return;
+        }
+
+        await RunGlobeScriptAsync(KeyboardDriverClient.InstallAsync(SelectedGlobeMapping), uninstall: false);
+    }
+
+    private async Task RemoveGlobeAsync()
+    {
+        if (!Dialog.Confirm(this, "Remove globe key driver", "Remove the globe key driver? The Magic Keyboard goes back to Windows' own driver and globe does nothing again.", "Remove", "Cancel"))
+        {
+            return;
+        }
+
+        if (app.IsPreview)
+        {
+            GlobeResult = "UI preview: nothing was removed.";
+            return;
+        }
+
+        await RunGlobeScriptAsync(KeyboardDriverClient.UninstallAsync(), uninstall: true);
+    }
+
+    private async Task RunGlobeScriptAsync(Task<int> run, bool uninstall)
+    {
+        installGlobe.IsEnabled = removeGlobe.IsEnabled = false;
+        GlobeResult = uninstall ? "Removing… (see the PowerShell window)" : "Installing… Follow the PowerShell window.";
+        int code = await run;
+        GlobeResult = code == KeyboardDriverClient.ScriptsMissing
+            ? @"The driver files (drivers\keyboard) were not found next to Orchard.exe."
+            : KeyboardDriverScriptResult.Describe(code, uninstall);
+        LoadGlobeState();
         app.Rescan();
     }
 }

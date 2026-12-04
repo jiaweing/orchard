@@ -53,6 +53,18 @@ internal sealed class PreviewHost : ISettingsHost
 
     public string? TrySetAutoStart(bool enabled) => null;
 
+    public bool IsElevated => false;
+
+    public void RestartElevated()
+    {
+    }
+
+    public Task<int> SetElevatedStartAsync(bool enable) => Task.FromResult(0);
+
+    public KeyboardDriverInfo ReadKeyboardDriver() => sampleDevices
+        ? new KeyboardDriverInfo(KeyboardDriverStatus.Running, KeyboardOnUsb: true, FnKeyMapping.LeftCtrl, ScriptsFolder: "sample", Supported: true)
+        : KeyboardDriverClient.Read();
+
     public void Rescan()
     {
         if (sampleDevices)

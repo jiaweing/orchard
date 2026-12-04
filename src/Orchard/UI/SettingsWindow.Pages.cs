@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Orchard.Core.Devices;
+using Orchard.Core.Drivers;
 using Orchard.Core.Gestures;
 using Orchard.Core.Settings;
 using Button = System.Windows.Controls.Button;
@@ -60,20 +61,80 @@ internal sealed partial class SettingsWindow
             Note("Pair a device in Windows Settings > Bluetooth & devices > Add device, or connect it with a USB cable. It appears here automatically."),
             Section("General"),
             Card(
-                Check("Start Orchard when I sign in", null, () => S.StartWithWindows, v =>
-                {
-                    S.StartWithWindows = v;
-                    if (app.TrySetAutoStart(v) is { } error)
-                    {
-                        Dialog.Inform(this, "Orchard", "Could not change autostart: " + error);
-                    }
-                }),
+                StartRows(),
                 Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v => S.Paused = v),
                 Check("Notify me when a device battery is low", null, () => S.Battery.LowBatteryNotification, v => S.Battery.LowBatteryNotification = v),
                 Row("Low battery level", null, thresholdControl)));
     }
 
-    private FrameworkElement KeyboardPage() => Page(
+    /// <summary>"Start Orchard when I sign in" and "Also work in admin windows" (the elevated logon task replaces the Run key).</summary>
+    private StackPanel StartRows()
+    {
+        ToggleButton start = Switch();
+        ToggleButton admin = Switch();
+        refreshers.Add(() =>
+        {
+            start.IsChecked = S.StartWithWindows || S.StartAsAdmin;
+            start.IsEnabled = !S.StartAsAdmin;
+            admin.IsChecked = S.StartAsAdmin;
+        });
+
+        void OnStart(object sender, RoutedEventArgs e) => Changed(() =>
+        {
+            S.StartWithWindows = start.IsChecked == true;
+            if (app.TrySetAutoStart(S.StartWithWindows) is { } error)
+            {
+                Dialog.Inform(this, "Orchard", "Could not change autostart: " + error);
+            }
+        });
+        start.Checked += OnStart;
+        start.Unchecked += OnStart;
+
+        async void OnAdmin(object sender, RoutedEventArgs e)
+        {
+            if (!loading)
+            {
+                await SetStartAsAdminAsync(admin);
+            }
+        }
+
+        admin.Checked += OnAdmin;
+        admin.Unchecked += OnAdmin;
+
+        var rows = new StackPanel();
+        rows.Children.Add(SwitchRow("Start Orchard when I sign in", null, start));
+        rows.Children.Add(SwitchRow("Also work in admin windows", "Starts Orchard as administrator when you sign in, so keys also remap in apps run as administrator. Windows asks for permission when you change this.", admin));
+        return rows;
+    }
+
+    private FrameworkElement KeyboardPage()
+    {
+        installGlobe.Click += async (_, _) => await InstallGlobeAsync();
+        removeGlobe.Click += async (_, _) => await RemoveGlobeAsync();
+        foreach ((FnKeyMapping _, string text) in KeyboardDriverControl.MappingChoices)
+        {
+            globeMapping.Items.Add(text);
+        }
+
+        globeMapping.SelectionChanged += async (_, _) =>
+        {
+            if (!loading)
+            {
+                await SetGlobeMappingAsync();
+            }
+        };
+
+        var globe = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        globe.Children.Add(globeStatus);
+        globe.Children.Add(WithMargin(Text("A small driver for the Magic Keyboard with USB-C (2024) on its cable, so the globe key reaches Windows.", "Hint"), new Thickness(0, 2, 0, 0)));
+        globe.Children.Add(WithMargin(Buttons(installGlobe, removeGlobe), new Thickness(0, 14, 0, 0)));
+        globe.Children.Add(WithMargin(globeResult, new Thickness(0, 10, 0, 0)));
+        globeResult.Visibility = Visibility.Collapsed;
+
+        return KeyboardPageContent(globe);
+    }
+
+    private FrameworkElement KeyboardPageContent(FrameworkElement globe) => Page(
         "Keyboard",
         "Make an Apple keyboard behave on Windows the way it does on a Mac.",
         Spacer(22),
@@ -86,6 +147,10 @@ internal sealed partial class SettingsWindow
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
             () => S.Keyboard.ModifierLayout, v => S.Keyboard.ModifierLayout = v, 380))),
         Note("Option is Alt. Changes apply only to keys typed on an Apple keyboard."),
+
+        Section("Globe key"),
+        Card(globe, Row("Globe key acts as", "Fn layer sends F24, which Orchard turns into Fn.", globeMapping)),
+        Note("Installing asks for administrator permission. Then hold globe and press K on the Apple keyboard within 90 seconds to keep the driver; otherwise it removes itself."),
 
         Section("Top row and Fn"),
         Card(

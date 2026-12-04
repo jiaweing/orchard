@@ -1,4 +1,5 @@
 using Orchard.Core.Devices;
+using Orchard.Core.Drivers;
 using Orchard.Core.Gestures;
 
 namespace Orchard.Core.Settings;
@@ -74,6 +75,9 @@ public sealed class KeyboardSettings
     /// </summary>
     public bool ApplyToAllKeyboards { get; set; }
 
+    /// <summary>What the globe key driver should make globe do when it is installed (the driver's own value wins once it is).</summary>
+    public FnKeyMapping GlobeKey { get; set; } = FnKeyMapping.LeftCtrl;
+
     public KeyboardSettings Clone() => (KeyboardSettings)MemberwiseClone();
 }
 
@@ -99,6 +103,12 @@ public sealed class OrchardSettings
 
     public bool StartWithWindows { get; set; } = true;
 
+    /// <summary>
+    /// "Also work in admin windows": Orchard starts through an elevated logon task (<see cref="ElevatedStartTask"/>)
+    /// instead of the Run key. Only set after the task was registered.
+    /// </summary>
+    public bool StartAsAdmin { get; set; }
+
     public bool Paused { get; set; }
 
     public KeyboardSettings Keyboard { get; set; } = new();
@@ -118,6 +128,11 @@ public sealed class OrchardSettings
         if (!Enum.IsDefined(Keyboard.ModifierLayout))
         {
             Keyboard.ModifierLayout = ModifierLayout.SwapCommandControl;
+        }
+
+        if (!Enum.IsDefined(Keyboard.GlobeKey))
+        {
+            Keyboard.GlobeKey = FnKeyMapping.LeftCtrl;
         }
 
         if (!Enum.IsDefined(Keyboard.TopRow))

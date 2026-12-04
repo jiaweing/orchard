@@ -33,6 +33,18 @@ internal interface ISettingsHost
 
     string? TrySetAutoStart(bool enabled);
 
+    /// <summary>This copy of Orchard runs as administrator.</summary>
+    bool IsElevated { get; }
+
+    /// <summary>Quit and start again through the elevated logon task.</summary>
+    void RestartElevated();
+
+    /// <summary>Register or remove the elevated logon task (one administrator prompt). 0 on success, -1 if declined.</summary>
+    Task<int> SetElevatedStartAsync(bool enable) => ElevatedStart.SetAsync(enable);
+
+    /// <summary>The globe key driver: status, the mapping it uses, and where its scripts are.</summary>
+    KeyboardDriverInfo ReadKeyboardDriver() => KeyboardDriverClient.Read();
+
     void Rescan();
 
     /// <summary>The gestures Windows has now (HKCU Precision Touchpad settings).</summary>
