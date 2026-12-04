@@ -1,3 +1,5 @@
+using Orchard.Core.Drivers;
+using Orchard.Core.Gestures;
 using Orchard.Core.Settings;
 using Orchard.Platform;
 
@@ -19,6 +21,9 @@ internal interface ISettingsHost
     /// <summary>True in the UI preview: the window must not install drivers or write Windows or driver settings.</summary>
     bool IsPreview { get; }
 
+    /// <summary>Where settings are stored, as shown on the About page.</summary>
+    string SettingsPathText { get; }
+
     event Action? DevicesUpdated;
 
     void SaveSettings();
@@ -26,4 +31,16 @@ internal interface ISettingsHost
     string? TrySetAutoStart(bool enabled);
 
     void Rescan();
+
+    /// <summary>The gestures Windows has now (HKCU Precision Touchpad settings).</summary>
+    TouchpadGestureConfig ReadGestures() => Touchpad.Read();
+
+    bool WindowsHasPrecisionTouchpad() => Touchpad.WindowsHasPrecisionTouchpad();
+
+    /// <summary>Whether the trackpad driver is installed and, if so, its current settings.</summary>
+    (bool Installed, TrackpadDriverSettings Settings) ReadTrackpadDriver()
+    {
+        bool installed = TrackpadDriverClient.IsInstalled();
+        return (installed, installed ? TrackpadDriverClient.ReadSettings() : new TrackpadDriverSettings());
+    }
 }

@@ -4,6 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WinForms keeps the tray icon and its menu; the settings window is WPF. -->
+    <UseWPF>true</UseWPF>
     <RootNamespace>Orchard</RootNamespace>
     <AssemblyName>Orchard</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -32,6 +34,11 @@
     <EmbeddedResource Include="..\..\drivers\trackpad\Install-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Install-OrchardTrackpadDriver.ps1" />
     <EmbeddedResource Include="..\..\drivers\trackpad\Uninstall-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Uninstall-OrchardTrackpadDriver.ps1" />
     <EmbeddedResource Include="..\..\drivers\trackpad\driver-pins.json" LogicalName="Orchard.Drivers.Trackpad.driver-pins.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UseWPF drops System.IO from the implicit usings; the platform code relies on it. -->
+    <Using Include="System.IO" />
   </ItemGroup>
 
   <ItemGroup>

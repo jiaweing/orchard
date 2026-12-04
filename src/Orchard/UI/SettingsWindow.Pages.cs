@@ -1,0 +1,353 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Orchard.Core.Devices;
+using Orchard.Core.Gestures;
+using Orchard.Core.Settings;
+using Button = System.Windows.Controls.Button;
+using ComboBox = System.Windows.Controls.ComboBox;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Orientation = System.Windows.Controls.Orientation;
+using ShapePath = System.Windows.Shapes.Path;
+
+namespace Orchard.UI;
+
+/// <summary>The six pages of the settings window, one builder each.</summary>
+internal sealed partial class SettingsWindow
+{
+    private FrameworkElement DevicesPage()
+    {
+        Button refresh = Btn("Refresh", "Btn");
+        refresh.Click += (_, _) => app.Rescan();
+        refresh.HorizontalAlignment = HorizontalAlignment.Right;
+        refresh.Margin = new Thickness(0, 14, 0, 0);
+        var header = new Grid();
+        header.Children.Add(Section("Apple devices"));
+        header.Children.Add(refresh);
+
+        var threshold = new Slider { Style = St("Slider"), Minimum = 1, Maximum = 50, Width = 170, SmallChange = 1, LargeChange = 5, IsSnapToTickEnabled = true, TickFrequency = 1 };
+        TextBlock thresholdText = Text(string.Empty, "Body");
+        thresholdText.Width = 40;
+        thresholdText.TextAlignment = TextAlignment.Right;
+        thresholdText.VerticalAlignment = VerticalAlignment.Center;
+        Typography.SetNumeralAlignment(thresholdText, FontNumeralAlignment.Tabular);
+        refreshers.Add(() =>
+        {
+            threshold.Value = S.Battery.LowBatteryPercent;
+            thresholdText.Text = S.Battery.LowBatteryPercent + "%";
+        });
+        threshold.ValueChanged += (_, _) =>
+        {
+            thresholdText.Text = (int)threshold.Value + "%";
+            Changed(() => S.Battery.LowBatteryPercent = (int)threshold.Value);
+        };
+        AutomationProperties.SetName(threshold, "Low battery level");
+        var thresholdControl = new StackPanel { Orientation = Orientation.Horizontal };
+        thresholdControl.Children.Add(threshold);
+        thresholdControl.Children.Add(thresholdText);
+
+        return Page(
+            "Devices",
+            "Apple keyboards, trackpads and mice connected to this PC.",
+            header,
+            CardAround(deviceList),
+            Note("Pair a device in Windows Settings > Bluetooth & devices > Add device, or connect it with a USB cable. It appears here automatically."),
+            Section("General"),
+            Card(
+                Check("Start Orchard when I sign in", null, () => S.StartWithWindows, v =>
+                {
+                    S.StartWithWindows = v;
+                    if (app.TrySetAutoStart(v) is { } error)
+                    {
+                        Dialog.Inform(this, "Orchard", "Could not change autostart: " + error);
+                    }
+                }),
+                Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v => S.Paused = v),
+                Check("Notify me when a device battery is low", null, () => S.Battery.LowBatteryNotification, v => S.Battery.LowBatteryNotification = v),
+                Row("Low battery level", null, thresholdControl)));
+    }
+
+    private FrameworkElement KeyboardPage() => Page(
+        "Keyboard",
+        "Make an Apple keyboard behave on Windows the way it does on a Mac.",
+        Spacer(22),
+        Card(Check("Use Orchard for Apple keyboards", null, () => S.Keyboard.Enabled, v => S.Keyboard.Enabled = v)),
+
+        Section("Modifier keys"),
+        Card(Row("Layout", null, EnumSelect(
+            [(ModifierLayout.SwapCommandControl, "Mac: Command = Ctrl, Control = Windows key"),
+             (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
+             (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
+            () => S.Keyboard.ModifierLayout, v => S.Keyboard.ModifierLayout = v, 380))),
+        Note("Option is Alt. Changes apply only to keys typed on an Apple keyboard."),
+
+        Section("Top row and Fn"),
+        Card(
+            Check("Use F1, F2, etc. as standard function keys", "Hold Fn for brightness, media and volume.", () => S.Keyboard.UseStandardFunctionKeys, v => S.Keyboard.UseStandardFunctionKeys = v),
+            Row("Top-row symbols", null, EnumSelect(
+                [(TopRowLayout.Auto, "Detect from keyboard model"),
+                 (TopRowLayout.Classic, "Mission Control, Launchpad (2015 and older)"),
+                 (TopRowLayout.Modern, "Mission Control, Spotlight, Dictation, Do Not Disturb (2021+)")],
+                () => S.Keyboard.TopRow, v => S.Keyboard.TopRow = v, 400)),
+            Check("Fn + Backspace = Delete, Fn + arrows = Home / End / Page Up / Page Down", null, () => S.Keyboard.FnNavigation, v => S.Keyboard.FnNavigation = v),
+            Row("Key that acts as Fn", null, EnumSelect(
+                [(FnSubstitute.None, "Only the Fn key (when Windows reports it)"),
+                 (FnSubstitute.RightOption, "Right Option"),
+                 (FnSubstitute.RightCommand, "Right Command")],
+                () => S.Keyboard.FnSubstitute, v => S.Keyboard.FnSubstitute = v, 300)),
+            Check("Treat F24 from an Apple keyboard as Fn", "For a patched descriptor or driver.", () => S.Keyboard.TreatF24AsFn, v => S.Keyboard.TreatF24AsFn = v),
+            Row("Eject key", null, EnumSelect(
+                [(EjectBehavior.Delete, "Delete"), (EjectBehavior.Nothing, "Nothing")],
+                () => S.Keyboard.Eject, v => S.Keyboard.Eject = v, 150))),
+        WithMargin(fnStatus, new Thickness(4, 10, 4, 0)),
+
+        Section("Mac shortcuts"),
+        Card(
+            Check("Command + Tab switches apps", null, () => S.Keyboard.ShortcutAppSwitcher, v => S.Keyboard.ShortcutAppSwitcher = v),
+            Check("Command + Q closes the window", "Sends Alt + F4.", () => S.Keyboard.ShortcutQuit, v => S.Keyboard.ShortcutQuit = v),
+            Check("Command + Space opens Search", null, () => S.Keyboard.ShortcutSearch, v => S.Keyboard.ShortcutSearch = v),
+            Check("Command + Shift + 3 / 4 / 5 takes a screenshot", "Opens Snipping Tool.", () => S.Keyboard.ShortcutScreenshot, v => S.Keyboard.ShortcutScreenshot = v),
+            Check("Command + arrows jump to line start / end and document top / bottom", null, () => S.Keyboard.ShortcutLineNavigation, v => S.Keyboard.ShortcutLineNavigation = v),
+            Check("Option + arrows jump by word, Option + Backspace deletes a word", null, () => S.Keyboard.ShortcutWordNavigation, v => S.Keyboard.ShortcutWordNavigation = v)),
+
+        Section("Other keyboards"),
+        Card(Check("Also apply these settings to non-Apple keyboards", null, () => S.Keyboard.ApplyToAllKeyboards, v => S.Keyboard.ApplyToAllKeyboards = v)));
+
+    private FrameworkElement TrackpadPage()
+    {
+        // Driver
+        installDriver.Click += async (_, _) => await InstallDriverAsync();
+        removeDriver.Click += async (_, _) => await RemoveDriverAsync();
+        TextBlock credit = Text(string.Empty, "Hint");
+        credit.Inlines.Add(new Run("Driver: "));
+        credit.Inlines.Add(Link("MagicTrackpad2ForWindows", "https://github.com/vitoplantamura/MagicTrackpad2ForWindows"));
+        credit.Inlines.Add(new Run(" by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded from its official GitHub release, not bundled with Orchard."));
+        var driver = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        driver.Children.Add(trackpadStatus);
+        driver.Children.Add(WithMargin(driverStatus, new Thickness(0, 2, 0, 0)));
+        driver.Children.Add(WithMargin(Buttons(installDriver, removeDriver), new Thickness(0, 14, 0, 0)));
+        driver.Children.Add(WithMargin(driverResult, new Thickness(0, 10, 0, 0)));
+        driver.Children.Add(WithMargin(credit, new Thickness(0, 4, 0, 0)));
+
+        // Driver settings (the driver's own, saved through the elevated helper)
+        foreach (string item in new[] { "Off (also disables the force-touch button)", "Light", "Medium", "Firm (driver default)", "Maximum (very loud)" })
+        {
+            hapticsBox.Items.Add(item);
+        }
+
+        driverSettingsPanel.Children.Add(Row("Click feedback", null, hapticsBox));
+        foreach ((string key, string text, string? hint) in new (string, string, string?)[]
+                 {
+                     ("silent", "Silent clicking", "Keep the click feel, drop the sound."),
+                     ("palm", "Palm rejection", null),
+                     ("near", "Ignore fingers resting near the edge while another finger moves", null),
+                     ("button", "Ignore a finger resting in the click area", null),
+                     ("invert", "Invert pointer movement", null),
+                     ("nonadmin", "Let Orchard read the trackpad battery without administrator rights", null),
+                 })
+        {
+            ToggleButton toggle = Switch();
+            driverChecks[key] = toggle;
+            driverSettingsPanel.Children.Add(SwitchRow(text, hint, toggle));
+        }
+
+        Button save = Btn("Save driver settings…", "Btn");
+        save.Click += async (_, _) => await SaveDriverSettingsAsync();
+        var saveArea = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        saveArea.Children.Add(save);
+        saveArea.Children.Add(WithMargin(
+            Text("These settings belong to the driver and are stored for all users, so Windows asks for administrator permission when you save.", "Hint"),
+            new Thickness(0, 10, 0, 0)));
+        driverSettingsPanel.Children.Add(saveArea);
+
+        // Gestures (Windows' own Precision Touchpad settings, written on Apply)
+        foreach (string item in new[] { "Mac style", "Windows default", "Custom" })
+        {
+            presetBox.Items.Add(item);
+        }
+
+        presetBox.SelectionChanged += (_, _) =>
+        {
+            if (loading || presetBox.SelectedIndex == (int)GesturePreset.Custom)
+            {
+                return;
+            }
+
+            ShowGestures(GesturePresets.Get((GesturePreset)presetBox.SelectedIndex));
+        };
+
+        foreach (ComboBox c in new[] { threeSwipe, fourSwipe })
+        {
+            foreach (string item in new[] { "Nothing", "Switch apps, Task View, show desktop", "Switch desktops, Task View, show desktop", "Change audio and volume" })
+            {
+                c.Items.Add(item);
+            }
+        }
+
+        foreach (ComboBox c in new[] { threeTap, fourTap })
+        {
+            foreach (string item in new[] { "Nothing", "Open Search", "Open notification centre", "Play / pause", "Middle mouse button" })
+            {
+                c.Items.Add(item);
+            }
+        }
+
+        Border scrolling = Card(
+            TrackpadCheck("natural", "Natural scrolling", "Content moves with your fingers."),
+            TrackpadCheck("scroll", "Two-finger scrolling", null),
+            TrackpadCheck("zoom", "Pinch to zoom", null),
+            TrackpadCheck("tap", "Tap to click", null),
+            TrackpadCheck("twofinger", "Two-finger tap or click to right-click", null),
+            TrackpadCheck("drag", "Tap twice and drag to select", null),
+            TrackpadCheck("corner", "Press the lower-right corner to right-click", null));
+
+        foreach (ComboBox c in new[] { threeSwipe, threeTap, fourSwipe, fourTap })
+        {
+            c.SelectionChanged += (_, _) => UpdatePresetFromControls();
+        }
+
+        Button apply = Btn("Apply", "BtnPrimary");
+        apply.Click += (_, _) => ApplyTrackpad();
+        Button windows = Btn("Open Windows touchpad settings", "BtnGhost");
+        windows.Click += (_, _) => OpenUri("ms-settings:devices-touchpad");
+
+        return Page(
+            "Trackpad",
+            "Gestures, scrolling and clicking for a Magic Trackpad.",
+            Section("Driver"),
+            CardAround(driver),
+            Section("Trackpad driver settings"),
+            CardAround(driverSettingsPanel),
+            Section("Gestures"),
+            Card(
+                Row("Preset", null, presetBox),
+                Row("Three-finger swipe", null, threeSwipe),
+                Row("Three-finger tap", null, threeTap),
+                Row("Four-finger swipe", null, fourSwipe),
+                Row("Four-finger tap", null, fourTap)),
+            Note("Orchard sets Windows' own Precision Touchpad gestures. They need a Precision Touchpad driver for the trackpad."),
+            Section("Scrolling and clicking"),
+            scrolling,
+            WithMargin(Buttons(apply, windows), new Thickness(0, 18, 0, 0)),
+            WithMargin(trackpadResult, new Thickness(4, 10, 4, 0)));
+    }
+
+    private Grid TrackpadCheck(string key, string text, string? hint)
+    {
+        ToggleButton toggle = Switch();
+        void OnChanged(object sender, RoutedEventArgs e) => UpdatePresetFromControls();
+        toggle.Checked += OnChanged;
+        toggle.Unchecked += OnChanged;
+        trackpadChecks[key] = toggle;
+        return SwitchRow(text, hint, toggle);
+    }
+
+    private FrameworkElement MousePage()
+    {
+        var status = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        status.Children.Add(mouseStatus);
+        return Page(
+            "Mouse",
+            "What Orchard can and cannot do for a Magic Mouse today.",
+            Section("Magic Mouse"),
+            CardAround(status),
+            Section("What works today"),
+            Card(Paragraph("Pointer movement, left and right click, and the battery level (read from the mouse's battery report).")),
+            Section("What does not work yet"),
+            Card(Paragraph("Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so this needs a kernel filter driver. Orchard has an experimental one (drivers/magicmouse in the source), but it is not signed yet and would only run in Windows test-signing mode, so Orchard does not offer to install it.")));
+    }
+
+    private FrameworkElement DiagnosticsPage()
+    {
+        liveEvents = Switch();
+        void OnLive(object sender, RoutedEventArgs e) => app.DiagnosticsEnabled = liveEvents.IsChecked == true;
+        liveEvents.Checked += OnLive;
+        liveEvents.Unchecked += OnLive;
+        Button copy = Btn("Copy", "Btn");
+        copy.Click += (_, _) => CopyLog();
+        Button clear = Btn("Clear", "Btn");
+        clear.Click += (_, _) => ClearLog();
+
+        var grid = new Grid { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Stretch };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        void Add(UIElement e, int row)
+        {
+            Grid.SetRow(e, row);
+            grid.Children.Add(e);
+        }
+
+        Add(Text("Diagnostics", "H1"), 0);
+        Add(Text("See which device each key came from and the raw Apple HID reports, to help add support for new devices.", "Desc"), 1);
+        Add(WithMargin(Card(SwitchRow("Show live key and HID events", "Nothing here is saved or sent anywhere; it stops when you leave this tab.", liveEvents)), new Thickness(0, 22, 0, 0)), 2);
+        Add(WithMargin(Buttons(copy, clear), new Thickness(0, 12, 0, 12)), 3);
+
+        Typography.SetNumeralAlignment(log, FontNumeralAlignment.Tabular);
+        AutomationProperties.SetName(log, "Events");
+        logPlaceholder.Margin = new Thickness(18, 14, 18, 0);
+        logPlaceholder.IsHitTestVisible = false;
+        var logArea = new Grid { MinHeight = 120 };
+        logArea.Children.Add(log);
+        logArea.Children.Add(logPlaceholder);
+        Add(logArea, 4);
+        return grid;
+    }
+
+    private FrameworkElement AboutPage()
+    {
+        var mark = new ShapePath { Width = 44, Height = 44, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 16) };
+        mark.SetResourceReference(ShapePath.DataProperty, "OrchardMark");
+        mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Fg");
+
+        var links = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        TextBlock project = Text(string.Empty, "Body");
+        project.Inlines.Add(Link("github.com/jiaweing/orchard", "https://github.com/jiaweing/orchard"));
+        TextBlock driverLink = Text(string.Empty, "Body");
+        driverLink.Margin = new Thickness(0, 6, 0, 0);
+        driverLink.Inlines.Add(Link("github.com/vitoplantamura/MagicTrackpad2ForWindows", "https://github.com/vitoplantamura/MagicTrackpad2ForWindows"));
+        links.Children.Add(project);
+        links.Children.Add(driverLink);
+
+        var stack = new StackPanel { Margin = new Thickness(28, 22, 20, 28) };
+        stack.Children.Add(mark);
+        stack.Children.Add(Text("Orchard " + Version, "H1"));
+        stack.Children.Add(Text("Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.", "Desc"));
+        stack.Children.Add(Section("Independent project"));
+        stack.Children.Add(Card(Paragraph("Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.")));
+        stack.Children.Add(Section("Privacy"));
+        stack.Children.Add(Card(Paragraph("No telemetry. Apart from the optional trackpad driver download, Orchard makes no network connections. Settings are stored in " + app.SettingsPathText + ".")));
+        stack.Children.Add(Section("Trackpad driver"));
+        stack.Children.Add(Card(Paragraph("Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Orchard downloads it from the project's official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it. Installing it is the only time Orchard uses the network.")));
+        stack.Children.Add(Section("Links"));
+        stack.Children.Add(CardAround(links));
+
+        var column = new Grid();
+        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 760 });
+        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.0001, GridUnitType.Star) });
+        column.Children.Add(stack);
+        return new ScrollViewer { Content = column, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    private static TextBlock Paragraph(string text)
+    {
+        TextBlock t = Text(text, "Body");
+        t.Margin = new Thickness(18, 10, 18, 10);
+        return t;
+    }
+
+    private static FrameworkElement Spacer(double height) => new Border { Height = height };
+
+    private static T WithMargin<T>(T element, Thickness margin)
+        where T : FrameworkElement
+    {
+        element.Margin = margin;
+        return element;
+    }
+}

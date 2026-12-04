@@ -22,7 +22,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private readonly ToolStripMenuItem pauseItem;
     private readonly ToolStripMenuItem fkeysItem;
     private readonly Icon icon;
-    private SettingsForm? form;
+    private SettingsWindow? form;
 
     public TrayApp(SettingsStore store, EventWaitHandle showEvent, bool openSettings)
     {
@@ -40,14 +40,15 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         input.Start();
         input.SetPaused(Settings.Paused);
 
-        pauseItem = new ToolStripMenuItem("Pause Orchard", null, (_, _) => SetPaused(!Settings.Paused)) { Checked = Settings.Paused };
-        fkeysItem = new ToolStripMenuItem("Use F1, F2, etc. as standard function keys", null, (_, _) => ToggleFunctionKeys()) { Checked = Settings.Keyboard.UseStandardFunctionKeys };
-        var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => ShowSettings()) { Font = new Font(menu.Font, FontStyle.Bold) });
-        menu.Items.Add(fkeysItem);
-        menu.Items.Add(pauseItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()));
+        ContextMenuStrip menu = TrayMenu.Create(
+            ShowSettings,
+            ToggleFunctionKeys,
+            () => SetPaused(!Settings.Paused),
+            ExitThread,
+            Settings.Keyboard.UseStandardFunctionKeys,
+            Settings.Paused,
+            out fkeysItem,
+            out pauseItem);
 
         tray = new NotifyIcon { Icon = icon, Text = "Orchard", ContextMenuStrip = menu, Visible = true };
         tray.MouseClick += (_, e) =>
@@ -88,6 +89,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     public bool HookInstalled => input.HookInstalled;
 
     public bool IsPreview => false;
+
+    public string SettingsPathText => SettingsStore.DefaultPath;
 
     public event Action? DevicesUpdated;
 
@@ -170,7 +173,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             input.Dispose();
             tray.Dispose();
             icon.Dispose();
-            form?.Dispose();
+            form?.Close();
         }
 
         base.Dispose(disposing);
@@ -191,23 +194,17 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
 
     private void ShowSettings()
     {
-        if (form is null || form.IsDisposed)
+        if (form is null)
         {
-            form = new SettingsForm(this, icon);
-            form.FormClosed += (_, _) =>
+            form = new SettingsWindow(this);
+            form.Closed += (_, _) =>
             {
                 DiagnosticsEnabled = false;
                 form = null;
             };
         }
 
-        form.Show();
-        if (form.WindowState == FormWindowState.Minimized)
-        {
-            form.WindowState = FormWindowState.Normal;
-        }
-
-        form.Activate();
+        form.ShowAndActivate();
     }
 
     private void OnRawBattery(string rawDeviceName, BatteryReading reading)
