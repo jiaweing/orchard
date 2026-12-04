@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/jiaweing/orchard/stargazers"><img src="https://shieldcn.dev/github/stars/jiaweing/orchard.svg" alt="GitHub stars" /></a>&nbsp;
-  <a href="https://github.com/jiaweing/orchard/releases"><img src="https://shieldcn.dev/github/release/jiaweing/orchard.svg" alt="Latest release" /></a>&nbsp;
+  <a href="https://github.com/jiaweing/orchard/releases"><img src="https://shieldcn.dev/github/tag/jiaweing/orchard.svg" alt="Latest version" /></a>&nbsp;
   <a href="./LICENSE"><img src="https://shieldcn.dev/badge/License-MIT-09090b.svg?logo=opensourceinitiative&logoColor=white" alt="MIT licence" /></a>
 </p>
 
