@@ -129,7 +129,8 @@ internal static class DeviceScanner
 
     /// <summary>
     /// Battery: (1) Apple report 0x90 from the vendor collection FF00:0014, read as an input or feature
-    /// report (that collection is not opened exclusively by Windows); (2) the Bluetooth battery device property.
+    /// report (that collection is not opened exclusively by Windows); (2) over USB, the keyboard's WinUSB-bound
+    /// MI_00 interface or the trackpad driver; (3) the Bluetooth battery device property.
     /// </summary>
     public static BatteryReading? ReadBattery(AppleDevice device)
     {
@@ -144,6 +145,12 @@ internal static class DeviceScanner
             {
                 return reading;
             }
+        }
+
+        // Magic Keyboard over USB: the battery report comes on interface MI_00, readable when it is bound to WinUSB.
+        if (device.Kind == AppleDeviceKind.Keyboard && device.Transport == DeviceTransport.Usb && WinUsbBattery.Read(device.ProductId) is { } usb)
+        {
+            return usb;
         }
 
         // Magic Trackpad with the MagicTrackpad2ForWindows driver: ask the driver (USB pipe / Bluetooth control device).
