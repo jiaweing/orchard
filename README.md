@@ -1,109 +1,199 @@
-# Orchard
+<p align="center">
+  <a href="https://github.com/jiaweing/orchard/releases/latest">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.png" />
+      <img src=".github/banner.png" alt="Orchard: use your Magic Keyboard, Trackpad and Mouse on Windows" width="100%" />
+    </picture>
+  </a>
+</p>
 
-Free, open-source support for Apple **Magic Keyboard**, **Magic Trackpad** and **Magic Mouse** on
-Windows 10 and 11. Orchard is a small tray app: Mac-style modifier keys and shortcuts, the media top row,
-an Fn layer, Mac-like trackpad gesture presets, and battery levels with low-battery alerts.
+<h1 align="center">Orchard</h1>
+
+<p align="center">
+  Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11.
+</p>
+
+<p align="center">
+  <a href="https://github.com/jiaweing/orchard/stargazers"><img src="https://shieldcn.dev/github/stars/jiaweing/orchard.svg" alt="GitHub stars" /></a>&nbsp;
+  <a href="https://github.com/jiaweing/orchard/releases"><img src="https://shieldcn.dev/github/release/jiaweing/orchard.svg" alt="Latest release" /></a>&nbsp;
+  <a href="./LICENSE"><img src="https://shieldcn.dev/badge/License-MIT-09090b.svg?logo=opensourceinitiative&logoColor=white" alt="MIT licence" /></a>
+</p>
+
+## Why Orchard
+
+Apple's keyboard, trackpad and mouse pair with Windows, but they do not feel right there: Command and
+Control are the wrong way round, the top row and Mac shortcuts do nothing useful, the trackpad has no
+gestures, and you cannot see the battery. Orchard is a small tray app that fixes those things and stays
+out of the way.
+
+- **Mac muscle memory**: Command+C, Command+Tab, Command+Space and the rest work the way your hands expect.
+- **Only your Apple devices**: other keyboards and mice pass through untouched.
+- **Real trackpad gestures**: one button installs a Precision Touchpad driver, with Mac-style presets.
+- **Battery at a glance**: click the tray icon for every device's level, and get an alert before one runs out.
+- **Private**: no account and no telemetry. The only network use is the driver download you ask for.
+- **Free and open**: MIT licence, a single exe, no admin rights for everyday use.
+
+> **Preview.** Orchard has had very little testing on real Apple hardware so far. The mapping logic is covered
+> by unit tests, but most of what depends on how a real device reports itself to Windows still needs a
+> real-device test. See [what is verified](docs/status.md) before you rely on it.
 
 > Orchard is an independent project. It is **not affiliated with, endorsed by or sponsored by Apple Inc.**,
 > and it is **not affiliated with Magic Utilities** or its makers. Apple, Magic Keyboard, Magic Trackpad
 > and Magic Mouse are trademarks of Apple Inc.
 
-No telemetry and no admin rights for everyday use. The only network access is the optional trackpad driver download, when you press "Install trackpad driver". MIT licence.
+## Get started
 
-## Status
+1. Download the zip for your PC from the [latest release](https://github.com/jiaweing/orchard/releases/latest):
+   `win-x64` for most PCs, `win-arm64` for Arm PCs. Unzip it.
+2. In the unzipped folder, run:
 
-Orchard has **not yet been tested with real Apple hardware**. The mapping logic is covered by unit tests
-that feed fake input; everything that depends on how a real device reports itself to Windows still needs a
-real-device test. The table keeps the two apart.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
 
-| Feature | Logic verified by tests | Needs real-device test |
-|---|---|---|
-| Detect Apple devices (USB 0x05AC, Bluetooth 0x004C) from device paths | ✓ | ✓ |
-| Remap only keys from the Apple keyboard (Raw Input + low-level hook attribution) | ✓ (correlator) | ✓ |
-| Command ↔ Control swap (default on, Apple keyboards only); Option = Alt; alternative layouts | ✓ | ✓ |
-| Command+Tab app switcher (held), Command+Q, Command+Space, Command+Shift+3/4/5 | ✓ | ✓ |
-| Command+arrows (line/document), Option+arrows/Backspace (word) | ✓ | ✓ |
-| No stray Start menu / menu bar after re-routed Alt/Win (menu-mask key) | ✓ | ✓ |
-| No feedback loops (own SendInput tagged in dwExtraInfo, injected input ignored) | ✓ | ✓ |
-| Top row as media keys by default; "Use F1, F2 as standard function keys" | ✓ | ✓ |
-| Volume, mute, play/pause, previous/next | ✓ | ✓ |
-| Mission Control → Task View, Launchpad → Start, Spotlight → Search, Dictation → Win+H, Do Not Disturb → notification centre | ✓ | ✓ |
-| Brightness keys (WMI for built-in panels, DDC/CI for monitors) | — | ✓ |
-| Fn + Backspace = Delete, Fn + arrows = Home/End/Page Up/Page Down | ✓ | ✓ |
-| Fn key itself on aluminium Apple Wireless Keyboard (HID report 0x11) | ✓ (parser) | ✓ |
-| Fn key itself on Magic Keyboard 2015/2021/2024 | — not possible from user mode (see below) | |
-| Fn stand-in key (Right Option or Right Command) and F24-as-Fn | ✓ | ✓ |
-| Eject → Delete (A1314 report 0x11, Consumer Eject) | ✓ | ✓ |
-| Battery from HID report 0x90 / Bluetooth device property, tray tooltip, low-battery toast | ✓ (parser, alert logic, tooltip) | ✓ |
-| Precision Touchpad driver status for Apple trackpads | ✓ (status logic) | ✓ |
-| Install / remove the Magic Trackpad driver (MagicTrackpad2ForWindows, downloaded and verified on request) | ✓ (exit codes, elevated launcher, hash check) | ✓ (install not run on the dev PC) |
-| Trackpad driver settings: click feedback, silent click, palm rejection, invert (elevated save + reload) | ✓ (value encoding) | ✓ |
-| Trackpad battery from the driver (USB pipe / Bluetooth control device) | ✓ (reply parsing) | ✓ |
-| Runtime Fn probe (real Fn only when a separate HID collection carries it) | ✓ | ✓ |
-| Gesture presets (Mac style / Windows default / custom) written to Windows touchpad settings | ✓ (registry and SPI struct mapping) | ✓ |
-| Natural scrolling, tap to click, two-finger right-click | ✓ | ✓ |
-| Multi-finger gestures on Magic Trackpad without a Precision Touchpad driver | — install the driver from the Trackpad tab | |
-| Magic Mouse pointer, clicks, battery | ✓ (battery parser) | ✓ |
-| Magic Mouse touch scrolling and swipes | — needs a signed kernel filter; experimental skeleton only (drivers/magicmouse) | |
-| Magic Mouse touch report parsing (for the future filter) | ✓ (14 tests) | ✓ |
-| Touch ID | — impossible on Windows (pairs only with a Mac's Secure Enclave) | |
+   It copies Orchard to `%LOCALAPPDATA%\Programs\Orchard`, adds a Start menu shortcut and starts it.
+   No admin rights needed.
+3. Pair your devices, then click the Orchard tray icon. Double-click it, or choose Open settings, for the settings window.
 
-What was checked on a PC without Apple devices: the app builds with no warnings, starts, installs its
-keyboard hook and Raw Input registration, shows the settings window and tray icon, reports "no Apple
-device", passes other keyboards through untouched, and `--unregister` removes autostart.
+You can also run `Orchard.exe` directly from any folder. Orchard starts when you sign in; you can turn
+that off on the Devices tab. Settings live in `%APPDATA%\Orchard\settings.json`.
 
-### Why the Magic Keyboard's Fn key is limited
+**Pair your devices**
 
-On Magic Keyboards from 2015 on, Fn is a vendor bit inside the main keyboard report. Windows' keyboard
-driver holds that collection exclusively and drops everything that is not a normal key, so no user-mode app
-can see Fn. Orchard therefore offers:
-
-- the top row as media keys or as F1-F12 (tray menu toggle), like the macOS setting;
-- a stand-in Fn key (Right Option or Right Command) for Fn + arrows, Fn + Backspace and Fn + F-keys;
-- F24-as-Fn, for setups where a driver or a patched Bluetooth descriptor reports Fn as F24.
-
-Details and sources: [docs/apple-hid-reference.md](docs/apple-hid-reference.md).
-
-## Install
-
-1. Download `Orchard.exe`, `install.ps1` and `uninstall.ps1` from the latest release (or build them, below)
-   into one folder.
-2. Run `powershell -ExecutionPolicy Bypass -File install.ps1`. It copies Orchard to
-   `%LOCALAPPDATA%\Programs\Orchard`, adds a Start menu shortcut and starts it. No admin rights needed.
-3. Orchard starts at sign-in (Settings > Devices > "Start Orchard when I sign in"; stored in
-   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-
-You can also run `Orchard.exe` directly from any folder. Settings live in `%APPDATA%\Orchard\settings.json`.
-
-Note: like any unelevated app, Orchard cannot remap keys typed into windows running as administrator.
-
-## Pair your devices
-
-- **Bluetooth:** turn the device off and on, then Windows Settings > Bluetooth & devices > Add device >
+- **Bluetooth:** turn the device off and on, then open Windows Settings > Bluetooth & devices > Add device >
   Bluetooth. Magic Keyboard may ask you to type a PIN on it.
-- **USB:** connect the Lightning or USB-C cable; Magic Keyboard and Magic Trackpad then work wired.
-- **Trackpad gestures** need a Precision Touchpad driver. On the Trackpad tab, press **Install trackpad
-  driver**: Orchard downloads [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows)
-  (Magic Trackpad 2 and USB-C, USB and Bluetooth; GPL-2.0, by Vito Plantamura and Bingxing Wang) from its
-  official release, checks the pinned SHA-256 and Microsoft signature, and installs it (administrator
-  permission needed). Windows 11 needs no test mode; on Windows 10 you are asked to trust the
-  maintainer's code-signing certificate first. Remove Magic Utilities, Trackpad++ or other trackpad drivers
-  first. Details: [docs/driver-integration.md](docs/driver-integration.md).
-- **Magic Mouse** works as a pointer with left/right click and battery. Scrolling needs a kernel driver that
-  is not signed yet, so Orchard does not install one.
+- **USB:** connect the Lightning or USB-C cable. Magic Keyboard and Magic Trackpad then work wired.
 
-Open Orchard from the tray icon to see each device, its connection, battery and status.
+## Features
+
+**Keyboard**
+
+- Command and Control swapped, so Command+C, Command+V and Command+Z work as on a Mac. Only keys from the
+  Apple keyboard are changed; other keyboards pass through untouched.
+- Mac shortcuts: Command+Tab app switcher, Command+Q, Command+Space, Command+Shift+3/4/5 for screenshots,
+  Command+arrows for line and document, Option+arrows and Option+Backspace for words.
+- The top row as media keys (volume, mute, play/pause, previous/next, brightness) or as F1 to F12.
+- Mission Control opens Task View, Launchpad opens Start, Spotlight opens Search, Dictation opens voice typing.
+- An Fn layer: Fn+Backspace is Delete, Fn+arrows are Home, End, Page Up and Page Down.
+
+**Trackpad**
+
+- One button installs a Precision Touchpad driver for Magic Trackpad 2 and the USB-C model, over USB and
+  Bluetooth.
+- Gesture presets: Mac style, Windows default, or your own. Natural scrolling, tap to click, two-finger
+  right-click.
+- Driver settings: click feedback, silent click, palm rejection, invert.
+
+**Magic Mouse**
+
+- Pointer, left and right click, and battery work today.
+- Touch scrolling and swipes do not work yet. See [Known limits](#known-limits).
+
+**Battery**
+
+- Click the tray icon: a small panel shows each device with its battery level and whether it is charging.
+- Battery levels also show in the tray tooltip and on the Devices tab.
+- A low-battery alert before a device runs out.
+
+## Screenshots
+
+| | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/devices-dark.png"><img src="docs/images/devices-light.png" alt="Devices tab"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/keyboard-dark.png"><img src="docs/images/keyboard-light.png" alt="Keyboard tab"></picture> |
+| **Devices.** Each device, its connection, battery and status. | **Keyboard.** Modifier layout, Mac shortcuts, the top row and the Fn stand-in. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/trackpad-dark.png"><img src="docs/images/trackpad-light.png" alt="Trackpad tab"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/mouse-dark.png"><img src="docs/images/mouse-light.png" alt="Mouse tab"></picture> |
+| **Trackpad.** Driver install, gesture presets and driver settings. | **Mouse.** What works today and what needs a driver. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/diagnostics-dark.png"><img src="docs/images/diagnostics-light.png" alt="Diagnostics tab"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/about-dark.png"><img src="docs/images/about-light.png" alt="About tab"></picture> |
+| **Diagnostics.** Which device each key came from and the raw reports. Nothing is logged to disk. | **About.** Version, licence and links. |
+
+Click the tray icon for the battery panel; right-click it for the menu.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/flyout-dark.png">
+  <img src="docs/images/flyout-light.png" alt="Orchard battery panel" width="376">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tray-dark.png">
+  <img src="docs/images/tray-light.png" alt="Orchard tray menu" width="320">
+</picture>
+
+Orchard follows the Windows light or dark setting. The devices shown above are sample data.
 
 ## Uninstall
 
-Run `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\Orchard\uninstall.ps1"`
-(add `-KeepSettings` to keep `%APPDATA%\Orchard`). It stops Orchard, removes autostart, the Start menu
-shortcut and the program folder. Touchpad settings Orchard applied stay as ordinary Windows settings; change
-them in Windows Settings > Bluetooth & devices > Touchpad. If you installed the trackpad driver, press
-**Remove trackpad driver** on the Trackpad tab before uninstalling Orchard.
+Run `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\Orchard\uninstall.ps1"`. Add
+`-KeepSettings` to keep `%APPDATA%\Orchard`. It stops Orchard and removes autostart, the Start menu shortcut
+and the program folder. Touchpad settings that Orchard applied stay as ordinary Windows settings. If you
+installed the trackpad driver, press **Remove trackpad driver** on the Trackpad tab first.
 
-If you ran Orchard.exe without installing: untick "Start Orchard when I sign in" (or run
+If you ran `Orchard.exe` without installing: turn off "Start Orchard when I sign in" (or run
 `Orchard.exe --unregister`), exit from the tray menu and delete the file.
+
+## The trackpad driver
+
+Trackpad gestures need a Precision Touchpad driver. Orchard does not include one. When you press
+**Install trackpad driver** on the Trackpad tab, Orchard downloads
+[MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) from its official
+release, checks a pinned SHA-256 hash and the Microsoft signature, and installs it. This needs
+administrator permission, and it is the only time Orchard uses the network.
+
+- **Licence:** GPL-2.0. The driver keeps its own licence. It is not bundled with Orchard and no code is copied.
+- **Credit:** Vito Plantamura and Bingxing Wang, based on
+  [imbushuo/mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad).
+- **Windows 11** needs no test mode. On **Windows 10** you are asked to trust the maintainer's
+  code-signing certificate first.
+- Remove Magic Utilities, Trackpad++ or other trackpad drivers before you install it.
+
+More detail: [docs/driver-integration.md](docs/driver-integration.md).
+
+## Known limits
+
+- **Fn key on Magic Keyboard (2015 and later).** Fn is a private bit inside the main keyboard report, and
+  Windows drops it before any app can see it. Orchard offers a stand-in Fn key (Right Option or Right
+  Command), the top row as media keys or F1 to F12, and F24-as-Fn for setups that report Fn as F24. On the
+  older aluminium Apple Wireless Keyboard the real Fn key can work.
+- **Magic Mouse scrolling needs a driver.** Touch scrolling and swipes need a signed kernel driver. The
+  repo has an experimental skeleton (`drivers/magicmouse`) that is not built and not signed, so Orchard
+  does not install one.
+- **Touch ID will never work.** It pairs only with the Secure Enclave of a Mac.
+- **Windows running as administrator.** Like any normal app, Orchard cannot remap keys typed into
+  elevated windows.
+- **Brightness keys** depend on your display: WMI for built-in panels, DDC/CI for monitors that support it.
+
+The full feature list, with what is verified by tests and what still needs a real device, is in
+[docs/status.md](docs/status.md). Background and sources: [docs/apple-hid-reference.md](docs/apple-hid-reference.md).
+
+## FAQ
+
+**Is it really free?**
+Yes. MIT licence, no paid tier, no account.
+
+**Does it send any data?**
+No. There is no telemetry. The only network access is the optional trackpad driver download, when you press
+the install button. The Diagnostics tab shows live input on screen and logs nothing to disk.
+
+**Does it need admin rights?**
+Not for everyday use. Installing or removing the trackpad driver and saving driver settings ask for
+administrator permission.
+
+**Will it change my other keyboards?**
+No. Orchard remaps only keys that come from an Apple keyboard.
+
+**Can I keep the Windows layout and use only some features?**
+Yes. The Command and Control swap, each group of Mac shortcuts and the top row behaviour are separate
+settings on the Keyboard tab.
+
+**Which devices are supported?**
+Apple keyboards, trackpads and mice over USB or Bluetooth. The trackpad driver covers Magic Trackpad 2 and
+the USB-C model. Orchard is a preview with very little real-hardware testing so far, so reports
+from real devices are very welcome.
+
+**Is this related to Magic Utilities?**
+No. Orchard is an independent project and shares no code with it.
+
+**Something does not work. What should I send?**
+Open an issue with your device model, how it is connected (USB or Bluetooth), your Windows version and
+what the Diagnostics tab shows when you press the key.
 
 ## Build
 
@@ -118,24 +208,23 @@ dotnet publish src/Orchard -c Release -r win-x64 -o publish
 
 Project layout:
 
-- `src/Orchard.Core` - platform-independent logic (device IDs, HID report parsing, key remap engine,
+- `src/Orchard.Core`: platform-independent logic (device IDs, HID report parsing, key remap engine,
   device attribution, gesture presets and registry mapping, settings, battery alerts). Fully unit-tested.
-- `src/Orchard` - WinForms tray app: input thread (WH_KEYBOARD_LL hook, Raw Input, SendInput), device scan
-  (SetupAPI/HID), battery, brightness (WMI/DDC-CI), touchpad settings, autostart, settings window.
-- `src/Orchard.MagicMouse.Protocol` - Magic Mouse touch report parser and the experimental filter's IOCTL protocol.
-- `tests/` - xUnit tests driving the engine with fake input, and the Magic Mouse protocol tests.
-- `drivers/trackpad` - scripts that download, verify and install/remove the trackpad driver (embedded in Orchard.exe).
-- `drivers/magicmouse` - **experimental** KMDF filter skeleton (not compiled, not signed, not built in CI).
-- `docs/` - HID formats with sources, touchpad settings, driver research and how Orchard uses drivers.
-
-The Diagnostics tab shows which device each key came from and the raw Apple HID reports, which is the
-quickest way to check a new keyboard model. Nothing is logged to disk.
+- `src/Orchard`: the tray app. Input thread (keyboard hook, Raw Input, SendInput), device scan, battery,
+  brightness, touchpad settings, autostart, the WPF settings window and the tray battery panel. Run
+  `Orchard.exe --ui-preview` to work on the UI with sample devices.
+- `src/Orchard.MagicMouse.Protocol`: Magic Mouse touch report parser and the experimental filter's protocol.
+- `tests/`: xUnit tests that drive the engine with fake input, and the Magic Mouse protocol tests.
+- `drivers/trackpad`: scripts that download, verify and install or remove the trackpad driver.
+- `drivers/magicmouse`: experimental KMDF filter skeleton (not compiled, not signed).
+- `assets/brand`: the Orchard logo. `tools/logo` regenerates the icons from it.
+- `docs/`: HID formats with sources, touchpad settings, driver research and how Orchard uses drivers.
 
 ## Credits
 
 - [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) by Vito Plantamura
   and Bingxing Wang, based on [imbushuo/mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad):
-  the trackpad driver Orchard installs on request (GPL-2.0; not bundled, no code copied).
+  the trackpad driver Orchard installs on request (GPL-2.0, not bundled, no code copied).
 - Report formats documented in the Linux kernel's `hid-apple.c` and `hid-magicmouse.c` (facts only, no code copied).
 
 ## Licence

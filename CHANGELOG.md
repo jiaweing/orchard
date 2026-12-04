@@ -5,6 +5,21 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+Preview build. A new look, and a battery panel in the tray.
+
+- New settings window, rebuilt in WPF: a sidebar with Devices, Keyboard, Trackpad, Mouse, Diagnostics and About, in black and white, with fills instead of borders. It follows the Windows light or dark setting, title bar included.
+- Battery panel: click the tray icon to see every Apple device with its battery level, whether it is charging, and a low-battery warning. It sits against the taskbar on whichever side the taskbar is. Double-click the icon for the settings window; right-click for the menu.
+- New logo, Keycap bloom, as the app icon and as tray icons drawn for light and dark taskbars.
+- The tray menu and dialogs match the new window.
+- The Devices tab says "Looking for devices" until the first scan finishes, instead of "no device".
+- Settings, the gesture Apply button and the elevated trackpad driver install, remove and settings flows are the same as in 0.2.0; only their look changed.
+- Developers: `Orchard.exe --ui-preview` opens the window with sample devices and no input engine.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
 ## [0.2.0] - 2026-12-04
 
 Preview build. Not yet tested with real Apple hardware.
