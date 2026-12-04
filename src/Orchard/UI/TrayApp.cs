@@ -6,7 +6,7 @@ using Orchard.Platform;
 namespace Orchard.UI;
 
 /// <summary>Tray icon, menu, battery monitoring and the glue between settings and the input engine.</summary>
-internal sealed class TrayApp : ApplicationContext
+internal sealed class TrayApp : ApplicationContext, ISettingsHost
 {
     private static readonly TimeSpan BatteryInterval = TimeSpan.FromMinutes(5);
 
@@ -86,6 +86,8 @@ internal sealed class TrayApp : ApplicationContext
     public bool FnSeen => input.FnSeen;
 
     public bool HookInstalled => input.HookInstalled;
+
+    public bool IsPreview => false;
 
     public event Action? DevicesUpdated;
 

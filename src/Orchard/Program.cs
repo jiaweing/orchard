@@ -26,6 +26,12 @@ internal static class Program
             return TrackpadDriverClient.ApplyFromArgument(applyIndex + 1 < args.Length ? args[applyIndex + 1] : null);
         }
 
+        if (args.Contains("--ui-preview", StringComparer.OrdinalIgnoreCase))
+        {
+            // Developer switch: only the settings window, no input engine, tray icon, autostart or real settings file.
+            return UiPreview.Run(args);
+        }
+
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {

@@ -12,7 +12,7 @@ internal sealed class SettingsForm : Form
 {
     private const int MaxLogLines = 500;
 
-    private readonly TrayApp app;
+    private readonly ISettingsHost app;
     private readonly List<Action> refreshers = [];
     private readonly ListView deviceList = new() { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, Height = 170, Dock = DockStyle.Top };
     private readonly Label trackpadStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), UseMnemonic = false };
@@ -36,7 +36,7 @@ internal sealed class SettingsForm : Form
     private readonly Dictionary<string, CheckBox> trackpadChecks = [];
     private bool loading;
 
-    public SettingsForm(TrayApp app, Icon icon)
+    public SettingsForm(ISettingsHost app, Icon icon)
     {
         this.app = app;
         Text = "Orchard";
