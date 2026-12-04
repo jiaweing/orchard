@@ -2,7 +2,7 @@
   <a href="https://github.com/jiaweing/orchard/releases/latest">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.png" />
-      <img src=".github/banner.png" alt="Orchard: use your Magic Keyboard, Trackpad and Mouse on Windows" width="100%" />
+      <img src=".github/banner.png" alt="Orchard: your Magic Keyboard, Trackpad and Mouse, at home on Windows" width="100%" />
     </picture>
   </a>
 </p>
@@ -16,6 +16,7 @@
 <p align="center">
   <a href="https://github.com/jiaweing/orchard/stargazers"><img src="https://shieldcn.dev/github/stars/jiaweing/orchard.svg" alt="GitHub stars" /></a>&nbsp;
   <a href="https://github.com/jiaweing/orchard/releases"><img src="https://shieldcn.dev/github/tag/jiaweing/orchard.svg" alt="Latest version" /></a>&nbsp;
+  <a href="https://github.com/jiaweing/orchard/actions/workflows/ci.yml"><img src="https://shieldcn.dev/github/ci/jiaweing/orchard.svg?workflow=ci.yml&branch=main" alt="CI" /></a>&nbsp;
   <a href="./LICENSE"><img src="https://shieldcn.dev/badge/License-MIT-09090b.svg?logo=opensourceinitiative&logoColor=white" alt="MIT licence" /></a>
 </p>
 
