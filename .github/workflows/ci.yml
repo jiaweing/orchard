@@ -1,9 +1,14 @@
 name: CI
 
+# Builds, tests and packages every push to main and every pull request, and scans for secrets.
+# Runs only while the repo is public: private repos would use paid GitHub minutes.
+# While private, run the same check by hand: pwsh tools/release.ps1 -Runtimes win-x64
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,8 +19,9 @@ concurrency:
 
 jobs:
   build-test:
+    if: ${{ !github.event.repository.private }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
@@ -23,8 +29,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
-      - name: Build
-        run: dotnet build Orchard.slnx -c Release
-      - name: Test
-        run: dotnet test Orchard.slnx -c Release --no-build
+          global-json-file: global.json
+      - name: Build, test and package
+        shell: pwsh
+        run: ./tools/release.ps1
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: orchard-${{ github.sha }}
+          path: artifacts/release/
+          retention-days: 7
+          if-no-files-found: error
+
+  secrets-scan:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan history for secrets (gitleaks)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git --redact --no-banner --exit-code 1 .
