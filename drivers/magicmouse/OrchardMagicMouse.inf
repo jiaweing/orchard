@@ -1,0 +1,92 @@
+;
+; OrchardMagicMouse.inf - Orchard Magic Mouse driver for the Apple Magic Mouse over USB.
+;
+; A UMDF 2 HID minidriver that replaces Windows' hidusb on the mouse's USB interface. It switches the
+; mouse to multitouch reports and presents a standard 5-button mouse with a high-resolution vertical and
+; horizontal wheel: one-finger scrolling with inertia, tap at the centre for middle click, two-finger
+; swipe for Back/Forward. Stack: HIDClass + mshidumdf (function driver), WUDFRd + OrchardMagicMouse.dll
+; (lower filter, talks to USB itself through UmdfDispatcher=NativeUSB). Both kernel parts are
+; Microsoft's in-box drivers; this package adds only a user-mode DLL.
+;
+; Bluetooth is not covered (a UMDF driver cannot sit below HidBth): docs/magic-mouse-driver.md.
+;
+; Signed on the user's PC by Install-OrchardMagicMouseDriver.ps1 (per-PC certificate, private key
+; deleted). The install script narrows the model list below to the one interface it found on the
+; mouse before it signs the package. Needs Windows 11 (MsHidUmdf.inf exists from build 22000).
+; Copyright (c) Orchard contributors. MIT licence.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+DriverVer   = 12/04/2026,1.0.0.0
+CatalogFile = OrchardMagicMouse.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+OrchardMagicMouse.dll = 1
+
+[Manufacturer]
+%Mfg% = Orchard, NTamd64.10.0...22000
+
+; The USB interface that carries the mouse reports is not documented. Linux says the USB Magic Mouse 2
+; registers several interfaces, one of them for battery reports; the install script picks the
+; boot-mouse interface (USB\Class_03&SubClass_01&Prot_02), else MI_00, and writes only that line.
+[Orchard.NTamd64.10.0...22000]
+%Mouse0269.DeviceDesc% = OrchardMagicMouse_Install, USB\VID_05AC&PID_0269&MI_00
+%Mouse0323.DeviceDesc% = OrchardMagicMouse_Install, USB\VID_05AC&PID_0323&MI_00
+
+[OrchardMagicMouse_Install.NT]
+CopyFiles = OrchardMagicMouse_CopyFiles
+Include   = MsHidUmdf.inf
+Needs     = MsHidUmdf.NT
+Include   = WUDFRD.inf
+Needs     = WUDFRD_LowerFilter.NT
+
+[OrchardMagicMouse_Install.NT.HW]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.HW
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.HW
+
+[OrchardMagicMouse_Install.NT.Services]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.Services
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Services
+
+[OrchardMagicMouse_Install.NT.Filters]
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Filters
+
+[OrchardMagicMouse_Install.NT.Wdf]
+UmdfService                = OrchardMagicMouse, OrchardMagicMouse_UmdfInstall
+UmdfServiceOrder           = OrchardMagicMouse
+UmdfDispatcher             = NativeUSB
+UmdfHostProcessSharing     = ProcessSharingDisabled
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+UmdfFileObjectPolicy       = AllowNullAndUnknownFileObjects
+UmdfMethodNeitherAction    = Copy
+UmdfFsContextUsePolicy     = CanUseFsContext2
+
+[OrchardMagicMouse_UmdfInstall]
+UmdfLibraryVersion = 2.15.0
+ServiceBinary      = %13%\OrchardMagicMouse.dll
+
+[OrchardMagicMouse_CopyFiles]
+OrchardMagicMouse.dll
+
+[Strings]
+Provider            = "Orchard"
+Mfg                 = "Apple (Orchard driver)"
+DiskName            = "Orchard Magic Mouse driver"
+Mouse0269.DeviceDesc = "Apple Magic Mouse 2 (Orchard touch driver)"
+Mouse0323.DeviceDesc = "Apple Magic Mouse USB-C (Orchard touch driver)"
