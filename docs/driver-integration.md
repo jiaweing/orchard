@@ -1,36 +1,68 @@
-# Notes for the driver side (trackpad, Magic Mouse, Fn)
+# How Orchard uses drivers
 
-Orchard's app is user mode only. These are the points where a driver would plug in, and what the app
-already expects.
+Full research, sources and signing costs: [driver-research.md](driver-research.md).
 
-## What the app already does
+## Magic Trackpad: MagicTrackpad2ForWindows (installed on request, never bundled)
 
-- Detects an Apple trackpad Precision Touchpad driver by finding a HID collection with usage page 0x0D,
-  usage 0x05 under the Apple device (USB 0x05AC or Bluetooth 0x004C, grouped by container ID).
-- Writes Windows' own touchpad gesture settings (see touchpad-settings.md); it does not interpret touches.
-- Treats **F24 from an Apple keyboard as Fn**. A keyboard filter or a descriptor fix that reports Fn as
-  keyboard usage 0x73 (F24) makes Orchard's whole Fn layer work (Fn+F-keys, Fn+arrows, Fn+Backspace).
-- Reads battery from the vendor collection FF00:0014 (report 0x90) and from the Bluetooth battery
-  device property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`. If a driver takes over the device, keeping
-  FF00:0014 exposed (or filling that property) keeps battery working.
-- Shows a placeholder Mouse page with connection and battery.
+- Driver: [vitoplantamura/MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows)
+  v2.3, by Vito Plantamura and Bingxing Wang, based on imbushuo/mac-precision-touchpad. **GPL-2.0.**
+  It covers Magic Trackpad 2 (0x0265) and the USB-C Magic Trackpad (0x0324) over USB and Bluetooth, and
+  is Microsoft attestation-signed for Windows 11 (no test mode).
+- Orchard never ships the driver and contains none of its code. The Trackpad tab's **Install trackpad
+  driver** button runs [`drivers/trackpad/Install-OrchardTrackpadDriver.ps1`](../drivers/trackpad/Install-OrchardTrackpadDriver.ps1)
+  elevated. The script downloads the official release pinned in
+  [`driver-pins.json`](../drivers/trackpad/driver-pins.json), checks the SHA-256 and the Microsoft signer,
+  checks for conflicting drivers/utilities and installs with `pnputil`. This is the only network access
+  in Orchard, and only on that button.
+- The scripts are embedded in Orchard.exe. To start them, Orchard writes them to a temp folder; the
+  elevated PowerShell copies them into a new folder under `%SystemRoot%\Temp`, checks the SHA-256 Orchard
+  computed from its embedded copy, and only then runs them (`ElevatedScriptCommand`, unit-tested
+  including a PowerShell parse check).
+- Exit codes: 0 / 3010 success (3010 = restart), 2 hash mismatch, 3 signature failure, 4 conflicts
+  (another AmtPtpDevice build, Apple's driver, Magic Utilities, Trackpad++), 5 unsupported, 6 needs admin,
+  7 (Orchard) script changed on disk, -1 UAC declined.
+- Windows 10: the package catalog is signed with the maintainer's own certificate. Orchard asks for
+  explicit consent before passing `-AllowWindows10SelfSigned`; uninstalling removes the certificate if
+  Orchard added it.
+- **Remove trackpad driver** runs `Uninstall-OrchardTrackpadDriver.ps1` (only packages Orchard installed).
 
-## Open questions
+### Driver settings
 
-1. Which PTP driver will Orchard point users to or bundle: imbushuo/mac-precision-touchpad (no USB-C
-   0x0324) or the MagicTrackpad2ForWindows fork (signed, USB-C, battery)? Licensing and signing decide
-   whether it can ship inside Orchard's installer.
-2. Does the chosen driver keep the vendor battery collection (FF00:0014) visible, or does it report
-   battery another way? Orchard needs one of the two.
-3. Magic Mouse: is a filter driver that turns surface touches into wheel/horizontal scroll (and maybe
-   Precision Touchpad-style gestures) feasible and signable? What should the app expose (scroll speed,
-   natural scrolling, swipe actions)?
-4. Fn on Magic Keyboard 2015/2021/2024: will the driver side provide a keyboard filter (or a Bluetooth
-   descriptor patch) that turns the vendor Fn bit into F24 or another code? If it picks a different code,
-   tell the app side so `KeyRemapEngine` can accept it.
-5. Lock key (2021+, Consumer 0x019E) and Eject (Consumer 0xB8 in report 1 on A1843) are also invisible to
-   user mode; same filter could map them (e.g. to F23).
-6. Does the driver change the device's container or hardware IDs? Orchard groups collections by
-   `DEVPKEY_Device_ContainerId` and parses VID/PID from interface paths.
-7. Haptic click strength / force click: if the driver exposes it, should Orchard show it on the Trackpad
-   page (Windows' own `ClickForceSensitivity` and `FeedbackIntensity` values exist on 24H2+)?
+The Trackpad tab edits the driver's own settings through its public interface (registry values under
+`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\AmtPtpDeviceUsbUm\Parameters` and
+`HKLM\SYSTEM\CurrentControlSet\Services\AmtPtpHidFilter\Parameters`, then a reload request). Because those
+are machine-wide, saving starts `Orchard.exe --apply-trackpad-driver-settings "Name=Value;..."` elevated;
+it accepts only the ten known value names and integers. Offered: click feedback (off, light, medium,
+firm, maximum), silent clicking, palm rejection, ignore near fingers, ignore a resting finger, invert
+movement, and `AllowNonAdminAccess` (lets Orchard read battery without admin). Encodings are tested in
+`TrackpadDriverTests`.
+
+### Battery
+
+Order: Apple HID report 0x90 (vendor collection FF00:0014) → the driver (USB named pipe
+`\\.\pipe\AmtPtpControlPanelUsbUmInterface`, command 0x01, reply `[status][percent]`; Bluetooth control
+device `\\.\AmtPtpControlDeviceUm`, IOCTL 0x222004 returning a ULONG) → the Bluetooth battery device
+property, which v2.3 fills for Bluetooth.
+
+## Magic Mouse: experimental filter, not offered in the app
+
+Scrolling and gestures need a kernel lower filter under the Bluetooth HID driver: user mode cannot send
+the `F1 02 01` mode switch or read the oversized touch reports. The skeleton is in
+[`drivers/magicmouse/kmdf-filter`](../drivers/magicmouse/kmdf-filter) (not compiled, not built in CI,
+test-signing only). The user-mode frame parser and IOCTL mirror are in `src/Orchard.MagicMouse.Protocol`
+(14 unit tests). The Mouse tab says plainly: pointer, clicks and battery work; scrolling needs a driver
+that is not signed yet. The suggested route to a signature is upstreaming the filter to
+MagicTrackpad2ForWindows (see driver-research.md section 4).
+
+## Magic Keyboard Fn
+
+No driver. Orchard probes each Apple keyboard's HID collections at runtime (`FnProbe`): real Fn is used
+only if a collection other than the keyboard collection declares the Fn usage (0x0003 on 0x00FF / 0xFF00 /
+0xFF01) or the aluminium keyboard's vendor report 0x11. Otherwise the Right Option / Right Command / F24
+stand-ins apply.
+
+## Container IDs
+
+Orchard groups a device's collections by `DEVPKEY_Device_ContainerId`. If a driver changes the container,
+Orchard still carries battery values and low-battery alert state across by product ID + connection
+(`AppleDevice.StableKey`).

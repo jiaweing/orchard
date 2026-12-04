@@ -8,7 +8,7 @@ an Fn layer, Mac-like trackpad gesture presets, and battery levels with low-batt
 > and it is **not affiliated with Magic Utilities** or its makers. Apple, Magic Keyboard, Magic Trackpad
 > and Magic Mouse are trademarks of Apple Inc.
 
-No telemetry, no network access, no admin rights. MIT licence.
+No telemetry and no admin rights for everyday use. The only network access is the optional trackpad driver download, when you press "Install trackpad driver". MIT licence.
 
 ## Status
 
@@ -36,10 +36,17 @@ real-device test. The table keeps the two apart.
 | Eject → Delete (A1314 report 0x11, Consumer Eject) | ✓ | ✓ |
 | Battery from HID report 0x90 / Bluetooth device property, tray tooltip, low-battery toast | ✓ (parser, alert logic, tooltip) | ✓ |
 | Precision Touchpad driver status for Apple trackpads | ✓ (status logic) | ✓ |
+| Install / remove the Magic Trackpad driver (MagicTrackpad2ForWindows, downloaded and verified on request) | ✓ (exit codes, elevated launcher, hash check) | ✓ (install not run on the dev PC) |
+| Trackpad driver settings: click feedback, silent click, palm rejection, invert (elevated save + reload) | ✓ (value encoding) | ✓ |
+| Trackpad battery from the driver (USB pipe / Bluetooth control device) | ✓ (reply parsing) | ✓ |
+| Runtime Fn probe (real Fn only when a separate HID collection carries it) | ✓ | ✓ |
 | Gesture presets (Mac style / Windows default / custom) written to Windows touchpad settings | ✓ (registry and SPI struct mapping) | ✓ |
 | Natural scrolling, tap to click, two-finger right-click | ✓ | ✓ |
-| Multi-finger gestures on Magic Trackpad without a Precision Touchpad driver | — needs a driver | |
-| Magic Mouse touch scrolling and swipes | — needs a driver (status page only) | |
+| Multi-finger gestures on Magic Trackpad without a Precision Touchpad driver | — install the driver from the Trackpad tab | |
+| Magic Mouse pointer, clicks, battery | ✓ (battery parser) | ✓ |
+| Magic Mouse touch scrolling and swipes | — needs a signed kernel filter; experimental skeleton only (drivers/magicmouse) | |
+| Magic Mouse touch report parsing (for the future filter) | ✓ (14 tests) | ✓ |
+| Touch ID | — impossible on Windows (pairs only with a Mac's Secure Enclave) | |
 
 What was checked on a PC without Apple devices: the app builds with no warnings, starts, installs its
 keyboard hook and Raw Input registration, shows the settings window and tray icon, reports "no Apple
@@ -75,9 +82,15 @@ Note: like any unelevated app, Orchard cannot remap keys typed into windows runn
 - **Bluetooth:** turn the device off and on, then Windows Settings > Bluetooth & devices > Add device >
   Bluetooth. Magic Keyboard may ask you to type a PIN on it.
 - **USB:** connect the Lightning or USB-C cable; Magic Keyboard and Magic Trackpad then work wired.
-- **Trackpad gestures** need a Precision Touchpad driver for the Magic Trackpad (see
-  [docs/apple-hid-reference.md](docs/apple-hid-reference.md#trackpad-and-magic-mouse)). Orchard shows
-  whether one is active on the Trackpad tab.
+- **Trackpad gestures** need a Precision Touchpad driver. On the Trackpad tab, press **Install trackpad
+  driver**: Orchard downloads [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows)
+  (Magic Trackpad 2 and USB-C, USB and Bluetooth; GPL-2.0, by Vito Plantamura and Bingxing Wang) from its
+  official release, checks the pinned SHA-256 and Microsoft signature, and installs it (administrator
+  permission needed). Windows 11 needs no test mode; on Windows 10 you are asked to trust the
+  maintainer's code-signing certificate first. Remove Magic Utilities, Trackpad++ or other trackpad drivers
+  first. Details: [docs/driver-integration.md](docs/driver-integration.md).
+- **Magic Mouse** works as a pointer with left/right click and battery. Scrolling needs a kernel driver that
+  is not signed yet, so Orchard does not install one.
 
 Open Orchard from the tray icon to see each device, its connection, battery and status.
 
@@ -86,7 +99,8 @@ Open Orchard from the tray icon to see each device, its connection, battery and 
 Run `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\Orchard\uninstall.ps1"`
 (add `-KeepSettings` to keep `%APPDATA%\Orchard`). It stops Orchard, removes autostart, the Start menu
 shortcut and the program folder. Touchpad settings Orchard applied stay as ordinary Windows settings; change
-them in Windows Settings > Bluetooth & devices > Touchpad.
+them in Windows Settings > Bluetooth & devices > Touchpad. If you installed the trackpad driver, press
+**Remove trackpad driver** on the Trackpad tab before uninstalling Orchard.
 
 If you ran Orchard.exe without installing: untick "Start Orchard when I sign in" (or run
 `Orchard.exe --unregister`), exit from the tray menu and delete the file.
@@ -108,12 +122,22 @@ Project layout:
   device attribution, gesture presets and registry mapping, settings, battery alerts). Fully unit-tested.
 - `src/Orchard` - WinForms tray app: input thread (WH_KEYBOARD_LL hook, Raw Input, SendInput), device scan
   (SetupAPI/HID), battery, brightness (WMI/DDC-CI), touchpad settings, autostart, settings window.
-- `tests/Orchard.Core.Tests` - xUnit tests driving the engine with fake input.
-- `docs/` - HID formats with sources, touchpad settings, notes for driver work.
+- `src/Orchard.MagicMouse.Protocol` - Magic Mouse touch report parser and the experimental filter's IOCTL protocol.
+- `tests/` - xUnit tests driving the engine with fake input, and the Magic Mouse protocol tests.
+- `drivers/trackpad` - scripts that download, verify and install/remove the trackpad driver (embedded in Orchard.exe).
+- `drivers/magicmouse` - **experimental** KMDF filter skeleton (not compiled, not signed, not built in CI).
+- `docs/` - HID formats with sources, touchpad settings, driver research and how Orchard uses drivers.
 
 The Diagnostics tab shows which device each key came from and the raw Apple HID reports, which is the
 quickest way to check a new keyboard model. Nothing is logged to disk.
 
+## Credits
+
+- [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) by Vito Plantamura
+  and Bingxing Wang, based on [imbushuo/mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad):
+  the trackpad driver Orchard installs on request (GPL-2.0; not bundled, no code copied).
+- Report formats documented in the Linux kernel's `hid-apple.c` and `hid-magicmouse.c` (facts only, no code copied).
+
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The optional trackpad driver keeps its own GPL-2.0 licence.

@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "comment": "Pinned official releases of vitoplantamura/MagicTrackpad2ForWindows (GPL-2.0). Orchard downloads them from GitHub at install time and never redistributes them. 'verified' says how each SHA-256 was obtained on 2026-12-04.",
+  "default": "mt2fw-v2.3",
+  "expectedMicrosoftSigner": "CN=Microsoft Windows Hardware Compatibility Publisher",
+  "providerMatch": "Vito Plantamura",
+  "infFileName": "AmtPtpDevice.inf",
+  "releases": {
+    "mt2fw-v2.3": {
+      "project": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows",
+      "tag": "v2.3",
+      "licence": "GPL-2.0",
+      "driverVersion": "2026.3983.1.1000",
+      "notes": "Each zip also contains a 65 MB WinUI 3 control panel that Orchard does not need; only the driver folder is installed.",
+      "packages": [
+        {
+          "os": "win11",
+          "arch": "amd64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.3/MT2FW11-amd64-20261111-MSSigned.zip",
+          "sha256": "cbcc67302e03b83733a3c4e42b1667e6ae3bfe333b33879cde2f4115a6608121",
+          "sizeBytes": 60420377,
+          "infFolder": "AMD64",
+          "signing": "microsoft-attestation",
+          "verified": "downloaded and hashed locally; matches the GitHub asset digest; catalog and binaries signed by Microsoft Windows Hardware Compatibility Publisher (attested EKU)"
+        },
+        {
+          "os": "win11",
+          "arch": "arm64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.3/MT2FW11-arm64-20261111-MSSigned.zip",
+          "sha256": "7b4b006b07cd6dbdd216b23b973b8ba82c2f0dae39f7d219cccb0dc88b0906e7",
+          "sizeBytes": 58311876,
+          "infFolder": "ARM64",
+          "signing": "microsoft-attestation",
+          "verified": "GitHub release asset digest only (not downloaded)"
+        },
+        {
+          "os": "win10",
+          "arch": "amd64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.3/MT2FW10-amd64-20261111-SelfSigned.zip",
+          "sha256": "f7fb8996026b9c6a70cb87f1a1d3418468509f05e79aecb9a41f80449e44ea11",
+          "sizeBytes": 59912814,
+          "infFolder": "AMD64",
+          "signing": "self-signed-catalog",
+          "certificateFile": "MagicTrackpad2ForWindows.cer",
+          "certificateThumbprint": "6119E05384DB4B3656B7F3D69436B3C8BE629906",
+          "verified": "GitHub release asset digest only (not downloaded). The certificate thumbprint was taken from the v2.2 Windows 10 package; the script refuses to install if v2.3 ships a different certificate"
+        }
+      ]
+    },
+    "mt2fw-v2.2": {
+      "project": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows",
+      "tag": "v2.2",
+      "licence": "GPL-2.0",
+      "driverVersion": "2026.3982.1.1000",
+      "notes": "Small download (1.4 MB, both architectures in one zip). It lacks v2.3's Bluetooth battery reporting and Bluetooth initialisation fixes.",
+      "packages": [
+        {
+          "os": "win11",
+          "arch": "amd64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.2/MT2FW11-20261012-MSSigned.zip",
+          "sha256": "211afdbe1e9265cd1f5e3f7d1a711e947e96b48e9e8e63fec6b857f354e4489f",
+          "sizeBytes": 1403063,
+          "infFolder": "AMD64",
+          "signing": "microsoft-attestation",
+          "verified": "downloaded and hashed locally; matches the GitHub asset digest"
+        },
+        {
+          "os": "win11",
+          "arch": "arm64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.2/MT2FW11-20261012-MSSigned.zip",
+          "sha256": "211afdbe1e9265cd1f5e3f7d1a711e947e96b48e9e8e63fec6b857f354e4489f",
+          "sizeBytes": 1403063,
+          "infFolder": "ARM64",
+          "signing": "microsoft-attestation",
+          "verified": "same zip as amd64"
+        },
+        {
+          "os": "win10",
+          "arch": "amd64",
+          "url": "https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/download/v2.2/MT2FW10-amd64-20261012-SelfSigned.zip",
+          "sha256": "00d8b4b1412cd9f05eefa6673f7f894b1d3afbb30b4518c66940bdfdd4913bef",
+          "sizeBytes": 252727,
+          "infFolder": "AMD64",
+          "signing": "self-signed-catalog",
+          "certificateFile": "MagicTrackpad2ForWindows.cer",
+          "certificateThumbprint": "6119E05384DB4B3656B7F3D69436B3C8BE629906",
+          "verified": "downloaded locally; the .sys and .dll are Microsoft-signed, the catalog is signed by CN=MagicTrackpad2ForWindows (thumbprint above)"
+        }
+      ]
+    }
+  }
+}

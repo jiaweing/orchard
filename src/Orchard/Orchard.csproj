@@ -28,6 +28,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\orchard.ico" LogicalName="Orchard.Assets.orchard.ico" />
+    <!-- Trackpad driver installer scripts (they download the GPL-2.0 driver at install time; the driver is never bundled). -->
+    <EmbeddedResource Include="..\..\drivers\trackpad\Install-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Install-OrchardTrackpadDriver.ps1" />
+    <EmbeddedResource Include="..\..\drivers\trackpad\Uninstall-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Uninstall-OrchardTrackpadDriver.ps1" />
+    <EmbeddedResource Include="..\..\drivers\trackpad\driver-pins.json" LogicalName="Orchard.Drivers.Trackpad.driver-pins.json" />
   </ItemGroup>
 
   <ItemGroup>

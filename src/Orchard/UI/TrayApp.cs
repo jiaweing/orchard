@@ -134,14 +134,12 @@ internal sealed class TrayApp : ApplicationContext
             {
                 if (t.IsCompletedSuccessfully)
                 {
-                    var previous = Devices.ToDictionary(d => d.Key);
                     foreach (AppleDevice d in t.Result)
                     {
                         // Keep a battery value seen in a live report if a poll could not read one.
-                        if (d.Battery is null && previous.TryGetValue(d.Key, out AppleDevice? old))
-                        {
-                            d.Battery = old.Battery;
-                        }
+                        // Match by container ID, or by product + connection if a driver changed the container.
+                        AppleDevice? old = Devices.FirstOrDefault(o => o.Key == d.Key) ?? Devices.FirstOrDefault(o => o.StableKey == d.StableKey);
+                        d.Battery ??= old?.Battery;
                     }
 
                     Devices = t.Result;
@@ -236,7 +234,7 @@ internal sealed class TrayApp : ApplicationContext
 
         foreach (AppleDevice d in Devices)
         {
-            if (d.Battery is { } b && alerts.ShouldAlert(d.Key, b, Settings.Battery.LowBatteryPercent))
+            if (d.Battery is { } b && alerts.ShouldAlert(d.StableKey, b, Settings.Battery.LowBatteryPercent))
             {
                 tray.ShowBalloonTip(10_000, "Low battery", $"{d.Name} is at {b.Percent}%. Charge it soon.", ToolTipIcon.Warning);
             }

@@ -19,6 +19,13 @@ internal static class Program
             return 0;
         }
 
+        int applyIndex = Array.FindIndex(args, a => a.Equals("--apply-trackpad-driver-settings", StringComparison.OrdinalIgnoreCase));
+        if (applyIndex >= 0)
+        {
+            // Elevated helper started by the Trackpad tab: write the driver's HKLM Parameters and reload it.
+            return TrackpadDriverClient.ApplyFromArgument(applyIndex + 1 < args.Length ? args[applyIndex + 1] : null);
+        }
+
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {

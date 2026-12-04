@@ -8,7 +8,7 @@ using Orchard.Native;
 namespace Orchard.Platform;
 
 /// <summary>One HID top-level collection of an Apple device.</summary>
-internal sealed record AppleCollection(string Path, HidDeviceId Id, ushort UsagePage, ushort Usage, ushort InputLength, ushort FeatureLength);
+internal sealed record AppleCollection(string Path, HidDeviceId Id, ushort UsagePage, ushort Usage, ushort InputLength, ushort FeatureLength, HidCollectionCaps Caps);
 
 /// <summary>A physical Apple device (all its collections grouped by container ID).</summary>
 internal sealed class AppleDevice
@@ -26,6 +26,12 @@ internal sealed class AppleDevice
     public required IReadOnlyList<AppleCollection> Collections { get; init; }
 
     public BatteryReading? Battery { get; set; }
+
+    /// <summary>Identity that survives a driver changing the container ID (product + connection).</summary>
+    public string StableKey => $"{ProductId:X4}-{Transport}";
+
+    /// <summary>Fn can be read from user mode: a separate collection declares the Fn usage (runtime probe).</summary>
+    public bool FnReadable => FnProbe.HasSeparateFnCollection(Collections.Select(c => c.Caps));
 
     /// <summary>A Precision Touchpad collection (digitizer page 0x0D, usage 0x05) exists: a PTP driver is active.</summary>
     public bool HasPrecisionTouchpad => Collections.Any(c => c.UsagePage == 0x0D && c.Usage == 0x05);
@@ -110,21 +116,15 @@ internal static class DeviceScanner
             return null;
         }
 
-        try
+        using HidDecoder decoder = HidDecoder.FromHandle(pp);
+        Hid.HIDP_CAPS caps = decoder.Caps;
+        var buffer = new byte[256];
+        if (Hid.HidD_GetProductString(h, buffer, buffer.Length))
         {
-            Hid.HidP_GetCaps(pp, out Hid.HIDP_CAPS caps);
-            var buffer = new byte[256];
-            if (Hid.HidD_GetProductString(h, buffer, buffer.Length))
-            {
-                product = Encoding.Unicode.GetString(buffer).TrimEnd('\0');
-            }
+            product = Encoding.Unicode.GetString(buffer).TrimEnd('\0');
+        }
 
-            return new AppleCollection(path, id, caps.UsagePage, caps.Usage, caps.InputReportByteLength, caps.FeatureReportByteLength);
-        }
-        finally
-        {
-            Hid.HidD_FreePreparsedData(pp);
-        }
+        return new AppleCollection(path, id, caps.UsagePage, caps.Usage, caps.InputReportByteLength, caps.FeatureReportByteLength, decoder.DescribeInput());
     }
 
     /// <summary>
@@ -144,6 +144,12 @@ internal static class DeviceScanner
             {
                 return reading;
             }
+        }
+
+        // Magic Trackpad with the MagicTrackpad2ForWindows driver: ask the driver (USB pipe / Bluetooth control device).
+        if (device.Kind == AppleDeviceKind.Trackpad && device.HasPrecisionTouchpad && TrackpadDriverClient.ReadBattery() is { } driverPercent)
+        {
+            return new BatteryReading(driverPercent, null, "Trackpad driver");
         }
 
         foreach (AppleCollection col in device.Collections)

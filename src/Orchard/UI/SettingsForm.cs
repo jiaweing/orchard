@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Orchard.Core.Devices;
+using Orchard.Core.Drivers;
 using Orchard.Core.Gestures;
 using Orchard.Core.Settings;
 using Orchard.Platform;
@@ -17,6 +18,14 @@ internal sealed class SettingsForm : Form
     private readonly Label trackpadStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), UseMnemonic = false };
     private readonly Label trackpadResult = new() { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText };
     private readonly Label mouseStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), UseMnemonic = false };
+    private readonly Label driverStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), UseMnemonic = false };
+    private readonly Label driverResult = new() { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, UseMnemonic = false };
+    private readonly Button installDriver = new() { Text = "Install trackpad driver…", AutoSize = true };
+    private readonly Button removeDriver = new() { Text = "Remove trackpad driver…", AutoSize = true };
+    private readonly Panel driverSettingsPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
+    private readonly ComboBox hapticsBox = Combo();
+    private readonly Dictionary<string, CheckBox> driverChecks = [];
+    private TrackpadDriverSettings loadedDriverSettings = new();
     private readonly Label fnStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText };
     private readonly TextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericMonospace, 8.5f) };
     private readonly ComboBox presetBox = Combo();
@@ -52,6 +61,7 @@ internal sealed class SettingsForm : Form
         RefreshFromSettings();
         OnDevicesUpdated();
         LoadTrackpad();
+        LoadDriverState();
     }
 
     public void RefreshFromSettings()
@@ -167,6 +177,22 @@ internal sealed class SettingsForm : Form
         var flow = Flow();
         flow.Controls.Add(Heading("Driver"));
         flow.Controls.Add(trackpadStatus);
+        flow.Controls.Add(driverStatus);
+        installDriver.Click += async (_, _) => await InstallDriverAsync();
+        removeDriver.Click += async (_, _) => await RemoveDriverAsync();
+        var driverButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        driverButtons.Controls.Add(installDriver);
+        driverButtons.Controls.Add(removeDriver);
+        flow.Controls.Add(driverButtons);
+        flow.Controls.Add(driverResult);
+        var credit = new LinkLabel { Text = "Driver: MagicTrackpad2ForWindows by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded from its official GitHub release, not bundled with Orchard.", AutoSize = true, MaximumSize = new Size(680, 0), UseMnemonic = false };
+        credit.LinkArea = new LinkArea(8, 24);
+        credit.LinkClicked += (_, _) => OpenUri("https://github.com/vitoplantamura/MagicTrackpad2ForWindows");
+        flow.Controls.Add(credit);
+
+        flow.Controls.Add(Heading("Trackpad driver settings"));
+        BuildDriverSettings();
+        flow.Controls.Add(driverSettingsPanel);
 
         flow.Controls.Add(Heading("Gestures"));
         flow.Controls.Add(Note("Orchard sets Windows' own Precision Touchpad gestures. They need a Precision Touchpad driver for the trackpad."));
@@ -233,7 +259,8 @@ internal sealed class SettingsForm : Form
         var flow = Flow();
         flow.Controls.Add(Heading("Magic Mouse"));
         flow.Controls.Add(mouseStatus);
-        flow.Controls.Add(Note("Windows uses Magic Mouse as a basic two-button mouse: clicking and pointing work, but touch scrolling and swipes need a driver. Driver support is being worked on; this page will gain settings when it lands."));
+        flow.Controls.Add(Note("What works today: pointer movement, left and right click, and the battery level (read from the mouse's battery report)."));
+        flow.Controls.Add(Note("What does not work yet: scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so this needs a kernel filter driver. Orchard has an experimental one (drivers/magicmouse in the source), but it is not signed yet and would only run in Windows test-signing mode, so Orchard does not offer to install it."));
         page.Controls.Add(flow);
         return page;
     }
@@ -278,7 +305,11 @@ internal sealed class SettingsForm : Form
         flow.Controls.Add(Heading("Orchard " + version));
         flow.Controls.Add(Note("Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence."));
         flow.Controls.Add(Note("Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc."));
-        flow.Controls.Add(Note("No telemetry and no network access. Settings are stored in " + SettingsStore.DefaultPath + "."));
+        flow.Controls.Add(Note("No telemetry. Apart from the optional trackpad driver download, Orchard makes no network connections. Settings are stored in " + SettingsStore.DefaultPath + "."));
+        flow.Controls.Add(Note("Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Orchard downloads it from the project's official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it. Installing it is the only time Orchard uses the network."));
+        var driverLink = new LinkLabel { Text = "github.com/vitoplantamura/MagicTrackpad2ForWindows", AutoSize = true };
+        driverLink.LinkClicked += (_, _) => OpenUri("https://github.com/vitoplantamura/MagicTrackpad2ForWindows");
+        flow.Controls.Add(driverLink);
         var link = new LinkLabel { Text = "github.com/jiaweing/orchard", AutoSize = true };
         link.LinkClicked += (_, _) => OpenUri("https://github.com/jiaweing/orchard");
         flow.Controls.Add(link);
@@ -369,6 +400,142 @@ internal sealed class SettingsForm : Form
         {
             trackpadResult.Text = "Could not write touchpad settings: " + ex.Message;
         }
+    }
+
+    // ---------- Trackpad driver ----------
+    private void BuildDriverSettings()
+    {
+        hapticsBox.Items.AddRange(["Off (also disables the force-touch button)", "Light", "Medium", "Firm (driver default)", "Maximum (very loud)"]);
+        hapticsBox.Width = 300;
+        driverSettingsPanel.Controls.Add(Row("Click feedback", hapticsBox));
+        foreach ((string key, string text) in new[]
+                 {
+                     ("silent", "Silent clicking (keep the click feel, drop the sound)"),
+                     ("palm", "Palm rejection"),
+                     ("near", "Ignore fingers resting near the edge while another finger moves"),
+                     ("button", "Ignore a finger resting in the click area"),
+                     ("invert", "Invert pointer movement"),
+                     ("nonadmin", "Let Orchard read the trackpad battery without administrator rights"),
+                 })
+        {
+            var box = new CheckBox { Text = text, AutoSize = true };
+            driverChecks[key] = box;
+            driverSettingsPanel.Controls.Add(box);
+        }
+
+        var save = new Button { Text = "Save driver settings…", AutoSize = true };
+        save.Click += async (_, _) => await SaveDriverSettingsAsync();
+        driverSettingsPanel.Controls.Add(save);
+        driverSettingsPanel.Controls.Add(Note("These settings belong to the driver and are stored for all users, so Windows asks for administrator permission when you save."));
+    }
+
+    private void LoadDriverState()
+    {
+        bool installed = false;
+        try
+        {
+            installed = TrackpadDriverClient.IsInstalled();
+            loadedDriverSettings = installed ? TrackpadDriverClient.ReadSettings() : new TrackpadDriverSettings();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            loadedDriverSettings = new TrackpadDriverSettings();
+        }
+
+        driverStatus.Text = installed
+            ? "MagicTrackpad2ForWindows driver is installed."
+            : "The Magic Trackpad Precision Touchpad driver is not installed. Install it to get gestures, tap to click and smooth scrolling.";
+        installDriver.Text = installed ? "Reinstall or update trackpad driver…" : "Install trackpad driver…";
+        removeDriver.Enabled = installed;
+        driverSettingsPanel.Enabled = installed;
+
+        hapticsBox.SelectedIndex = (int)loadedDriverSettings.Haptics;
+        driverChecks["silent"].Checked = loadedDriverSettings.SilentClicking;
+        driverChecks["palm"].Checked = loadedDriverSettings.PalmRejection;
+        driverChecks["near"].Checked = loadedDriverSettings.IgnoreNearFingers;
+        driverChecks["button"].Checked = loadedDriverSettings.IgnoreButtonFinger;
+        driverChecks["invert"].Checked = loadedDriverSettings.InvertMovement;
+        driverChecks["nonadmin"].Checked = loadedDriverSettings.AllowNonAdminAccess || !installed;
+    }
+
+    private async Task SaveDriverSettingsAsync()
+    {
+        TrackpadDriverSettings s = loadedDriverSettings with
+        {
+            Haptics = (HapticLevel)Math.Max(0, hapticsBox.SelectedIndex),
+            SilentClicking = driverChecks["silent"].Checked,
+            PalmRejection = driverChecks["palm"].Checked,
+            IgnoreNearFingers = driverChecks["near"].Checked,
+            IgnoreButtonFinger = driverChecks["button"].Checked,
+            InvertMovement = driverChecks["invert"].Checked,
+            AllowNonAdminAccess = driverChecks["nonadmin"].Checked,
+        };
+        UseWaitCursor = true;
+        int code = await TrackpadDriverClient.SaveElevatedAsync(s);
+        UseWaitCursor = false;
+        driverResult.Text = code switch
+        {
+            0 => "Driver settings saved and reloaded.",
+            -1 => "Cancelled.",
+            3 => "The trackpad driver is not installed.",
+            _ => $"Could not save driver settings (code {code}).",
+        };
+        LoadDriverState();
+    }
+
+    private async Task InstallDriverAsync()
+    {
+        string question =
+            "Orchard will download the MagicTrackpad2ForWindows driver (about 60 MB, GPL-2.0) from its official GitHub release, " +
+            "check its pinned SHA-256 and Microsoft signature, and install it. Windows will ask for administrator permission." +
+            Environment.NewLine + Environment.NewLine +
+            "Remove other trackpad drivers or utilities (Magic Utilities, Trackpad++, Apple's driver) first." +
+            Environment.NewLine + Environment.NewLine + "Continue?";
+        if (MessageBox.Show(this, question, "Install trackpad driver", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        bool allowSelfSigned = false;
+        if (TrackpadDriverInstaller.IsWindows10)
+        {
+            string consent =
+                "On Windows 10 this driver's package is signed with the maintainer's own certificate " +
+                "(CN=MagicTrackpad2ForWindows, code signing only, thumbprint 6119E05384DB4B3656B7F3D69436B3C8BE629906). " +
+                "Installing it adds that certificate to this PC's Trusted Root and Trusted Publishers stores. " +
+                "Removing the driver from Orchard removes the certificate again." +
+                Environment.NewLine + Environment.NewLine + "Trust this certificate and install?";
+            if (MessageBox.Show(this, consent, "Windows 10: trust driver certificate", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                driverResult.Text = "Cancelled: the driver needs that certificate on Windows 10.";
+                return;
+            }
+
+            allowSelfSigned = true;
+        }
+
+        await RunDriverScriptAsync(TrackpadDriverInstaller.InstallAsync(allowSelfSigned), uninstall: false);
+    }
+
+    private async Task RemoveDriverAsync()
+    {
+        if (MessageBox.Show(this, "Remove the Magic Trackpad driver that Orchard installed? The trackpad goes back to working as a basic mouse.", "Remove trackpad driver", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        await RunDriverScriptAsync(TrackpadDriverInstaller.UninstallAsync(), uninstall: true);
+    }
+
+    private async Task RunDriverScriptAsync(Task<int> run, bool uninstall)
+    {
+        installDriver.Enabled = removeDriver.Enabled = false;
+        driverResult.Text = uninstall ? "Removing…" : "Downloading and installing… (see the PowerShell window)";
+        int code = await run;
+        driverResult.Text = DriverScriptResult.Describe(code, uninstall);
+        installDriver.Enabled = true;
+        LoadDriverState();
+        app.Rescan();
     }
 
     // ---------- Devices ----------
