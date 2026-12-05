@@ -78,8 +78,8 @@ function Start-Step([string] $Name) { if ($script:Helper) { [OrchardKeyboardSetu
 function Stop-Step { if ($script:Helper) { [OrchardKeyboardSetup.Log]::EndStep() } }
 function Exit-With([int] $Code) {
     Stop-Step
+    Write-Log "Exit code $Code."   # always: the installer's revert waits for this line
     if ($script:Helper) {
-        Write-Log "Exit code $Code."
         [void][OrchardKeyboardSetup.Log]::Flush(3000)
         try { [OrchardKeyboardSetup.ConsoleWindow]::RestoreMode() } catch { }
     }
