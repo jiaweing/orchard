@@ -13,7 +13,13 @@ dotnet publish src/Orchard -c Release -r win-x64 -o publish
 pwsh tools/release.ps1 -Runtimes win-x64
 ```
 
-`tools/release.ps1` takes the release notes from the matching section of `CHANGELOG.md`.
+`tools/release.ps1` takes the release notes from the matching section of `CHANGELOG.md`, and runs
+`Orchard.exe --self-check` on the published exe for this machine's CPU (exit 0 when WPF bindings work).
+
+Never publish with `InvariantGlobalization`: WPF bindings need culture data (0.3.0 and 0.3.1 crashed on the first
+drop-down or hover). `tests/Orchard.Tests` runs without cultures on purpose to prove the start-up fallback works.
+
+Orchard writes start-up checks and exceptions it caught (never keys) to `%LOCALAPPDATA%\Orchard\logs\orchard.log`.
 
 ## UI work
 
