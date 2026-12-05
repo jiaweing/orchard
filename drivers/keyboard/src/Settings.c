@@ -37,6 +37,19 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
         }
     }
     InterlockedExchange(&Context->Mode, (LONG)mode);
+
+    /* Opt-in trace (report IDs, lengths and the Fn bit only): DWORD DiagTrace = 1. */
+    {
+        DWORD trace = 0;
+        DWORD traceSize = sizeof(trace);
+        type = 0;
+        if (Context->ParametersKey == NULL ||
+            RegQueryValueExW(Context->ParametersKey, ORCHARD_TRACE_VALUE, NULL, &type, (LPBYTE)&trace, &traceSize) != ERROR_SUCCESS ||
+            type != REG_DWORD) {
+            trace = 0;
+        }
+        InterlockedExchange(&Context->TraceEnabled, trace == 1 ? 1 : 0);
+    }
 }
 
 #ifndef REG_NOTIFY_THREAD_AGNOSTIC
@@ -196,6 +209,47 @@ VOID OrchardWriteGuardStats(_In_ PDEVICE_CONTEXT Context)
     InitString(&value, text);
     if (NT_SUCCESS(WdfRegistryAssignUnicodeString(key, &name, &value))) {
         StringCchCopyW(Context->StatsWritten, ARRAYSIZE(Context->StatsWritten), text);
+    }
+    WdfRegistryClose(key);
+}
+
+/* The opt-in trace (DiagTrace=1) as OrchardTrace: report IDs, lengths and the Fn bit in and out, never
+   key codes or other key bits. Written only when there are new events. */
+VOID OrchardWriteTrace(_In_ PDEVICE_CONTEXT Context)
+{
+    FNREMAP_TRACE copy;
+    char narrow[2048];
+    WCHAR text[2048];
+    size_t i;
+    size_t n;
+    WDFKEY key;
+    UNICODE_STRING name;
+    UNICODE_STRING value;
+
+    if (!InterlockedCompareExchange(&Context->TraceEnabled, 0, 0)) {
+        return;
+    }
+    WdfSpinLockAcquire(Context->Lock);
+    if (Context->Trace.Total == Context->TraceWritten) {
+        WdfSpinLockRelease(Context->Lock);
+        return;
+    }
+    copy = Context->Trace;
+    WdfSpinLockRelease(Context->Lock);
+
+    n = FnRemapTraceFormat(&copy, narrow, sizeof(narrow));
+    for (i = 0; i < n && i < ARRAYSIZE(text) - 1; i++) {
+        text[i] = (WCHAR)(unsigned char)narrow[i];
+    }
+    text[i] = L'\0';
+    if (!NT_SUCCESS(WdfDeviceOpenRegistryKey(Context->Device, PLUGPLAY_REGKEY_DEVICE | WDF_REGKEY_DEVICE_SUBKEY,
+                                             KEY_READ | KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key))) {
+        return;
+    }
+    InitString(&name, L"OrchardTrace");
+    InitString(&value, text);
+    if (NT_SUCCESS(WdfRegistryAssignUnicodeString(key, &name, &value))) {
+        Context->TraceWritten = copy.Total;
     }
     WdfRegistryClose(key);
 }

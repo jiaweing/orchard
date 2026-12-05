@@ -1545,6 +1545,40 @@ TEST(Guard_KillSwitch_WhileGlobeAndKeyHeld)
     CHECK_EQ(w.TranslateFailures, 0);
 }
 
+/* The opt-in trace: report ID, length and the Fn bit only; oldest first; keeps the last 48 events. */
+TEST(Trace_FnBitIdAndLengthOnly)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_TRACE t;
+    char text[2048];
+    uint8_t r[10], keys[2] = { 0x1B, 0x04 };
+    int i;
+    memset(&t, 0, sizeof(t));
+    MakeReport(r, 0x01, keys, 2, 1);
+    CHECK_EQ(FnRemapTraceFn(&l, r, 10), 1);
+    CHECK_EQ(FnRemapTraceFn(&l, r, 9), FNREMAP_TRACE_NONE);
+    CHECK_EQ(FnRemapTraceReportId(&l, r, 10), 1);
+    FnRemapTraceAdd(&t, 1234, FnRemapTraceInterrupt, FnRemapTraceReportId(&l, r, 10), 10, FnRemapTraceFn(&l, r, 10), 0,
+                    FnRemapLeftCtrl);
+    FnRemapTraceAdd(&t, 1500, FnRemapTracePollFailed, 0, 0, FNREMAP_TRACE_NONE, FNREMAP_TRACE_NONE, FnRemapLeftCtrl);
+    FnRemapTraceAdd(&t, 1600, FnRemapTraceRemap, 0x01, 10, FNREMAP_TRACE_NONE, 0, FnRemapNone);
+    FnRemapTraceFormat(&t, text, sizeof(text));
+    CHECK(strcmp(text, "events=3; 1234 int id=01 len=10 fn=1>0 LeftCtrl; 1500 pollfail id=00 len=0 fn=->- LeftCtrl; "
+                       "1600 remap id=01 len=10 fn=->0 None") == 0);
+    CHECK(strstr(text, "1B") == NULL && strstr(text, "04") == NULL); /* no key codes */
+
+    for (i = 0; i < 100; i++) {
+        FnRemapTraceAdd(&t, (uint32_t)(2000 + i), FnRemapTraceInterrupt, 0x52, 2, FNREMAP_TRACE_NONE, FNREMAP_TRACE_NONE,
+                        FnRemapLeftCtrl);
+    }
+    FnRemapTraceFormat(&t, text, sizeof(text));
+    CHECK(strncmp(text, "events=103; 2052 int id=52", 26) == 0);
+    CHECK(strstr(text, "; 2099 int id=52 len=2 fn=->- LeftCtrl") != NULL);
+    CHECK_EQ(FnRemapTraceFormat(&t, text, 8), 7); /* truncated, still NUL-terminated */
+    CHECK(strcmp(text, "events=") == 0);
+    CHECK_EQ(FnRemapTraceFormat(&t, text, 0), 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
@@ -1592,6 +1626,7 @@ int main(void)
     RUN(Kbdhid_RandomSequences_WindowsMatchesKeyboard);
     RUN(ModeNone_IsWindowsOwnBehaviour);
     RUN(Guard_KillSwitch_WhileGlobeAndKeyHeld);
+    RUN(Trace_FnBitIdAndLengthOnly);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -87,22 +87,24 @@ function Exit-With([int] $Code) {
 }
 
 Write-Log "Orchard keyboard driver uninstall (IfNotConfirmed=$IfNotConfirmed, KeepWinUsb=$KeepWinUsb); PowerShell $($PSVersionTable.PSVersion), process $PID"
-$helperSource = Join-Path $here 'OrchardKeyboardSetup.cs'
-try {
-    Add-Type -Path $helperSource
-    if ($script:LogFile) { [OrchardKeyboardSetup.Log]::Start($script:LogFile) }
-    $script:Helper = $true
-    Write-Log ('Console: ' + [OrchardKeyboardSetup.ConsoleWindow]::DisableQuickEdit())
-}
-catch {
-    Write-Log "Could not load the native helper ($helperSource): $($_.Exception.Message)" -Warn
-    Write-Warning "Could not load $helperSource. Run the uninstall script from the folder it came with."
-    exit 1
-}
-
+# Child processes with a time limit. Uses the helper when it is loaded; plain .NET otherwise, so a run
+# whose helper file is already gone (a late safety-task run) can still finish. A child that is too slow
+# is left to finish on its own, never killed half-way.
 function Invoke-Program([string] $Exe, [string] $Arguments, [int] $Seconds) {
     $lines = New-Object 'System.Collections.Generic.List[string]'
-    $code = [OrchardKeyboardSetup.Proc]::Run($Exe, $Arguments, $Seconds * 1000, $lines)
+    if ($script:Helper) { $code = [OrchardKeyboardSetup.Proc]::Run($Exe, $Arguments, $Seconds * 1000, $lines, $false) }
+    else {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo($Exe, $Arguments)
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+        if ($p.WaitForExit($Seconds * 1000)) {
+            $code = $p.ExitCode
+            foreach ($t in @($out.Result, $err.Result)) { foreach ($l in ($t -split "`r?`n")) { $lines.Add($l) } }
+        }
+        else { $code = -1; $lines.Add("(still running after $Seconds s; left to finish on its own)") }
+    }
     foreach ($l in $lines) { if ($l.Trim()) { Write-Log "  $l" } }
     $code
 }
@@ -113,7 +115,44 @@ function Get-OrchardPackages {
         } | ForEach-Object Name)
 }
 function Unregister-SafetyTask {
-    [void](Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Delete /TN "{0}" /F' -f $TaskName) 60)
+    [void](Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Delete /TN "{0}" /F' -f $TaskName) 120)
+}
+function Get-OrchardCertificates {
+    @(foreach ($storeName in 'Root', 'TrustedPublisher', 'My') {
+            Get-ChildItem "Cert:\LocalMachine\$storeName" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Subject.StartsWith($CertSubjectPrefix, [StringComparison]::Ordinal) }
+        })
+}
+
+# One removal at a time. The installer's revert, the safety task (10-minute and start-up triggers) and a
+# manual run can start close together on a slow PC (5 December: a second run started 6 s after the first
+# had finished). A later run waits for the earlier one, then finds nothing left and exits 0.
+$mutex = New-Object System.Threading.Mutex($false, 'Global\OrchardKeyboardDriverUninstall')
+$owned = $false
+try { $owned = $mutex.WaitOne([TimeSpan]::FromMinutes(30)) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { Write-Log 'Another Orchard keyboard driver removal is still running after 30 minutes; leaving it to finish.' -Warn; exit 0 }
+
+# Everything already gone: nothing to do, and that is success (with or without the helper file).
+if ($KeepWinUsb -and @(Get-OrchardPackages).Count -eq 0 -and -not (Test-Path $ServiceKey) -and
+    @(Get-OrchardCertificates).Count -eq 0 -and -not (Test-Path $statePath)) {
+    Write-Log 'Nothing left to remove: no Orchard keyboard driver package, certificate, settings or state (an earlier run removed them).'
+    Unregister-SafetyTask
+    Write-Log 'Exit code 0.'
+    exit 0
+}
+
+$helperSource = Join-Path $here 'OrchardKeyboardSetup.cs'
+try {
+    if (-not (Test-Path -LiteralPath $helperSource)) { throw "missing file $helperSource" }
+    Add-Type -Path $helperSource
+    if ($script:LogFile) { [OrchardKeyboardSetup.Log]::Start($script:LogFile) }
+    $script:Helper = $true
+    Write-Log ('Console: ' + [OrchardKeyboardSetup.ConsoleWindow]::DisableQuickEdit())
+}
+catch {
+    # Carry on without it: removing the package, the certificate and the settings needs no helper.
+    # Only the device check and the key-ups are skipped.
+    Write-Log "Native helper not loaded ($($_.Exception.Message)); removing without it (no device check, no key-ups)." -Warn
 }
 
 $state = $null
@@ -137,7 +176,7 @@ if (Test-Path $parametersKey) {
 # session 0, where it cannot reach the user's keyboard state).
 $interactive = (Get-Process -Id $PID).SessionId -ne 0
 function Invoke-ReleaseKeys([string] $When) {
-    if (-not $interactive) { return }
+    if (-not $interactive -or -not $script:Helper) { return }
     try { Write-Log ("Release stuck keys ($When): " + [OrchardKeyboardSetup.Keys]::ReleaseStuck()) } catch { Write-Log "Could not release keys: $($_.Exception.Message)" -Warn }
 }
 Invoke-ReleaseKeys 'before the removal'
@@ -147,7 +186,8 @@ Start-Step 'Remove the driver packages'
 $packages = @(Get-OrchardPackages)
 foreach ($p in $packages) {
     Write-Log "pnputil /delete-driver $p /uninstall /force"
-    $code = Invoke-Program $pnputil "/delete-driver $p /uninstall /force" 300
+    # Generous: on 5 December this took 70 s on a busy PC. A slower pnputil is left running, never killed.
+    $code = Invoke-Program $pnputil "/delete-driver $p /uninstall /force" 900
     if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil exit code $code for $p" -Warn; $problems++ }
 }
 if ($packages.Count -eq 0) { Write-Log 'No Orchard keyboard driver package in the Driver Store.' }
@@ -168,46 +208,49 @@ if (-not $KeepWinUsb) {
             if ("$service" -ne 'WinUSB' -or @($guids | Where-Object { $_ -eq $WinUsbInterfaceGuid }).Count -eq 0) { continue }
             Write-Log "$instanceId is on WinUSB with Orchard's interface GUID; removing the binding."
             try { Remove-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -ErrorAction Stop } catch { Write-Log "  $($_.Exception.Message)" -Warn }
-            $code = Invoke-Program $pnputil "/remove-device `"$instanceId`"" 120
+            $code = Invoke-Program $pnputil "/remove-device `"$instanceId`"" 300
             if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" -Warn; $problems++ }
         }
     }
     Stop-Step
 }
 
-# 3. Make sure the keyboard is back on Windows' own driver.
-Start-Step 'Check the keyboard is back on Windows'' driver'
-[void](Invoke-Program $pnputil '/scan-devices' 120)
-$deadline = (Get-Date).AddSeconds(30)
-$retried = $false
-$pending = @()
-do {
-    Start-Sleep -Milliseconds 750
+# 3. Make sure the keyboard is back on Windows' own driver (needs the helper's device queries).
+if ($script:Helper) {
+    Start-Step 'Check the keyboard is back on Windows'' driver'
+    [void](Invoke-Program $pnputil '/scan-devices' 300)
+    $deadline = (Get-Date).AddSeconds(120)
+    $retried = $false
+    $pending = @()
+    do {
+        Start-Sleep -Milliseconds 750
+        try {
+            $pending = @(Get-Devices $KeyboardIds | Where-Object { -not $_.Ok -or ($_.InfPath -and $packages -contains $_.InfPath) })
+        }
+        catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
+        if ($pending.Count -gt 0 -and -not $retried -and (Get-Date) -gt $deadline.AddSeconds(-75)) {
+            # Still not settled after 45 s: remove the device node and let Windows enumerate it afresh.
+            foreach ($d in $pending) {
+                Write-Log "Re-enumerating $($d.InstanceId)"
+                [void](Invoke-Program $pnputil "/remove-device `"$($d.InstanceId)`"" 300)
+            }
+            [void](Invoke-Program $pnputil '/scan-devices' 300)
+            $retried = $true
+        }
+    } while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
     try {
-        $pending = @(Get-Devices $KeyboardIds | Where-Object { -not $_.Ok -or ($_.InfPath -and $packages -contains $_.InfPath) })
+        foreach ($d in Get-Devices ($KeyboardIds + @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" }))) {
+            Write-Log ("Interface {0}: {1}, driver {2}, service {3}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Service)
+        }
     }
     catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
-    if ($pending.Count -gt 0 -and -not $retried -and (Get-Date) -gt $deadline.AddSeconds(-15)) {
-        # Still not settled after 15 s: remove the device node and let Windows enumerate it afresh.
-        foreach ($d in $pending) {
-            Write-Log "Re-enumerating $($d.InstanceId)"
-            [void](Invoke-Program $pnputil "/remove-device `"$($d.InstanceId)`"" 120)
-        }
-        [void](Invoke-Program $pnputil '/scan-devices' 120)
-        $retried = $true
+    if ($pending.Count -gt 0) {
+        Write-Log 'The keyboard is not back on Windows'' driver yet. Unplug it and plug it in again.' -Warn
+        $problems++
     }
-} while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
-try {
-    foreach ($d in Get-Devices ($KeyboardIds + @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" }))) {
-        Write-Log ("Interface {0}: {1}, driver {2}, service {3}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Service)
-    }
+    Stop-Step
 }
-catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
-if ($pending.Count -gt 0) {
-    Write-Log 'The keyboard is not back on Windows'' driver yet. Unplug it and plug it in again.' -Warn
-    $problems++
-}
-Stop-Step
+else { [void](Invoke-Program $pnputil '/scan-devices' 300) }
 
 # 4. Certificates Orchard created (public parts in Root and TrustedPublisher; My only if a run was cut short).
 Start-Step 'Remove the per-PC certificate'

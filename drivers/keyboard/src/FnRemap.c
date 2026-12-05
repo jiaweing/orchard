@@ -825,3 +825,125 @@ size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNR
     memset(raw, 0, sizeof(raw));
     return bytes;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Opt-in report trace (report ID, length and the Fn bit only)
+ * ------------------------------------------------------------------------------------------- */
+
+int FnRemapTraceFn(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length)
+{
+    uint8_t* data;
+    if (Layout == NULL) {
+        return FNREMAP_TRACE_NONE;
+    }
+    data = ReportData(Layout, (uint8_t*)Report, Length);
+    if (data == NULL) {
+        return FNREMAP_TRACE_NONE;
+    }
+    return GetBits(data, Layout->FnBit, Layout->FnSize) != 0 ? 1 : 0;
+}
+
+uint8_t FnRemapTraceReportId(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length)
+{
+    if (Layout == NULL || !Layout->UsesReportIds || Report == NULL || Length == 0) {
+        return 0;
+    }
+    return Report[0];
+}
+
+void FnRemapTraceAdd(FNREMAP_TRACE* Trace, uint32_t Ms, FNREMAP_TRACE_SOURCE Source, uint8_t ReportId, size_t Length,
+                     int FnIn, int FnOut, FNREMAP_MODE Mode)
+{
+    FNREMAP_TRACE_ENTRY* e;
+    if (Trace == NULL) {
+        return;
+    }
+    e = &Trace->Entry[Trace->Total % FNREMAP_TRACE_ENTRIES];
+    e->Ms = Ms;
+    e->Source = (uint8_t)Source;
+    e->ReportId = ReportId;
+    e->Length = (uint16_t)(Length > 0xFFFF ? 0xFFFF : Length);
+    e->FnIn = (uint8_t)(FnIn == 0 || FnIn == 1 ? FnIn : FNREMAP_TRACE_NONE);
+    e->FnOut = (uint8_t)(FnOut == 0 || FnOut == 1 ? FnOut : FNREMAP_TRACE_NONE);
+    e->Mode = (uint8_t)Mode;
+    Trace->Total++;
+}
+
+typedef struct TEXT_OUT {
+    char*  Buffer;
+    size_t Size;
+    size_t Used;
+} TEXT_OUT;
+
+static void PutText(TEXT_OUT* t, const char* s)
+{
+    while (*s && t->Used + 1 < t->Size) {
+        t->Buffer[t->Used++] = *s++;
+    }
+    t->Buffer[t->Used] = 0;
+}
+
+static void PutNumber(TEXT_OUT* t, uint32_t v, int hex2)
+{
+    char digits[12];
+    int n = 0;
+    if (hex2) {
+        static const char hex[] = "0123456789ABCDEF";
+        digits[0] = hex[(v >> 4) & 0xF];
+        digits[1] = hex[v & 0xF];
+        digits[2] = 0;
+        PutText(t, digits);
+        return;
+    }
+    do {
+        digits[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v != 0 && n < 11);
+    while (n > 0) {
+        char one[2];
+        one[0] = digits[--n];
+        one[1] = 0;
+        PutText(t, one);
+    }
+}
+
+static const char* FnText(uint8_t fn) { return fn == 0 ? "0" : (fn == 1 ? "1" : "-"); }
+
+size_t FnRemapTraceFormat(const FNREMAP_TRACE* Trace, char* Buffer, size_t Size)
+{
+    static const char* const sources[] = { "int", "poll", "pollfail", "keysup", "remap" };
+    TEXT_OUT t;
+    uint32_t count, first, i;
+    if (Buffer == NULL || Size == 0) {
+        return 0;
+    }
+    t.Buffer = Buffer;
+    t.Size = Size;
+    t.Used = 0;
+    Buffer[0] = 0;
+    if (Trace == NULL) {
+        return 0;
+    }
+    count = Trace->Total < FNREMAP_TRACE_ENTRIES ? Trace->Total : FNREMAP_TRACE_ENTRIES;
+    first = Trace->Total - count;
+    PutText(&t, "events=");
+    PutNumber(&t, Trace->Total, 0);
+    for (i = 0; i < count; i++) {
+        const FNREMAP_TRACE_ENTRY* e = &Trace->Entry[(first + i) % FNREMAP_TRACE_ENTRIES];
+        PutText(&t, "; ");
+        PutNumber(&t, e->Ms, 0);
+        PutText(&t, " ");
+        PutText(&t, e->Source < sizeof(sources) / sizeof(sources[0]) ? sources[e->Source] : "?");
+        PutText(&t, " id=");
+        PutNumber(&t, e->ReportId, 1);
+        PutText(&t, " len=");
+        PutNumber(&t, e->Length, 0);
+        PutText(&t, " fn=");
+        PutText(&t, FnText(e->FnIn));
+        PutText(&t, ">");
+        PutText(&t, FnText(e->FnOut));
+        PutText(&t, " ");
+        PutText(&t, FnRemapModeName((FNREMAP_MODE)e->Mode));
+    }
+    return t.Used;
+}

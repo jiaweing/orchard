@@ -237,10 +237,18 @@ namespace OrchardKeyboardSetup
         }
     }
 
-    // Child processes with a time limit; output captured, no console of their own.
+    // Child processes with a time limit; output captured, no console of their own (so closing the
+    // script's window does not close them).
     public static class Proc
     {
         public static int Run(string exe, string arguments, int milliseconds, List<string> output)
+        {
+            return Run(exe, arguments, milliseconds, output, true);
+        }
+
+        // killOnTimeout = false: a child that takes too long is left to finish on its own (pnputil half-way
+        // through removing a driver must not be killed).
+        public static int Run(string exe, string arguments, int milliseconds, List<string> output, bool killOnTimeout)
         {
             var psi = new ProcessStartInfo(exe, arguments);
             psi.UseShellExecute = false;
@@ -263,8 +271,12 @@ namespace OrchardKeyboardSetup
                 p.BeginErrorReadLine();
                 if (!p.WaitForExit(milliseconds))
                 {
-                    try { p.Kill(); } catch { }
-                    lock (output) output.Add("(stopped after " + (milliseconds / 1000) + " s without finishing)");
+                    if (killOnTimeout)
+                    {
+                        try { p.Kill(); } catch { }
+                        lock (output) output.Add("(stopped after " + (milliseconds / 1000) + " s without finishing)");
+                    }
+                    else lock (output) output.Add("(still running after " + (milliseconds / 1000) + " s; left to finish on its own)");
                     return -1;
                 }
                 p.WaitForExit(); // let the output readers finish
@@ -831,14 +843,20 @@ namespace OrchardKeyboardSetup
             if (Interlocked.Exchange(ref stopped, 1) == 1) return;
             Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " EMERGENCY STOP: " + why);
             try { Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " FnMapping=None: " + (SetMappingNone(parametersSubKey) == 0 ? "done" : "failed")); } catch { }
-            try { Thread.Sleep(200); Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Release keys: " + Keys.ReleaseStuck()); } catch { }
+            // Start the safety task before anything slow: Windows ends this process a few seconds after a
+            // window close. schtasks is never killed (on a busy PC it can take longer than that) and has
+            // no console of its own, so it finishes after this process is gone. The task's 10-minute and
+            // start-up triggers stay armed whatever happens here.
             try
             {
-                var lines = new List<string>();
-                int code = Proc.Run(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), "/Run /TN \"" + taskName + "\"", 2500, lines);
-                Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Safety task started now: schtasks exit code " + code);
+                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), "/Run /TN \"" + taskName + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process.Start(psi)) { }
+                Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Safety task asked to start now (its triggers stay armed as well)");
             }
-            catch { }
+            catch (Exception e) { try { Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Could not start the safety task now: " + e.Message + " (its triggers stay armed)"); } catch { } }
+            try { Thread.Sleep(200); Log.ToFile(DateTime.Now.ToString("HH:mm:ss") + " Release keys: " + Keys.ReleaseStuck()); } catch { }
         }
     }
 

@@ -33,6 +33,7 @@
 /* Registry: HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters */
 #define ORCHARD_PARAMETERS_KEY L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services\\OrchardKeyboard\\Parameters"
 #define ORCHARD_MAPPING_VALUE L"FnMapping"
+#define ORCHARD_TRACE_VALUE L"DiagTrace"   /* DWORD 1: keep the opt-in report trace (see FnRemap.h) */
 
 #define ORCHARD_MAX_REPORT_DESCRIPTOR 4096
 #define ORCHARD_USB_TIMEOUT_SEC 2
@@ -67,6 +68,11 @@ typedef struct _DEVICE_CONTEXT {
     volatile LONG   LastUsbdStatus;   /* USBD_STATUS of the last failure */
     WCHAR           StatsWritten[256];
 
+    volatile LONG   TraceEnabled;     /* DiagTrace=1: record report IDs, lengths and the Fn bit only */
+    FNREMAP_TRACE   Trace;            /* under Lock */
+    uint32_t        TraceWritten;     /* Trace.Total when OrchardTrace was last written */
+    ULONGLONG       StartTick;
+
     HKEY            ParametersKey;
     HANDLE          ParametersEvent;
     PTP_WAIT        ParametersWait;
@@ -94,6 +100,9 @@ EVT_WDF_TIMER OrchardEvtStatsTimer;
 NTSTATUS OrchardUsbStart(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardSendKeysUp(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN Force);
 VOID OrchardResendForMode(_In_ PDEVICE_CONTEXT Context);
+/* Records one trace event when DiagTrace is on. Call under Lock. */
+VOID OrchardTraceLocked(_In_ PDEVICE_CONTEXT Context, _In_ FNREMAP_TRACE_SOURCE Source, _In_ uint8_t ReportId,
+                        _In_ size_t Length, _In_ int FnIn, _In_ int FnOut, _In_ FNREMAP_MODE Mode);
 NTSTATUS OrchardUsbControlIn(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN ClassRequest, _In_ UCHAR Request,
                              _In_ USHORT Value, _Out_writes_bytes_(Length) PVOID Buffer, _In_ ULONG Length,
                              _Out_ PULONG Transferred);
@@ -108,3 +117,4 @@ VOID OrchardSettingsStart(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardSettingsStop(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context);
 VOID OrchardWriteGuardStats(_In_ PDEVICE_CONTEXT Context);
+VOID OrchardWriteTrace(_In_ PDEVICE_CONTEXT Context);

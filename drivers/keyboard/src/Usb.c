@@ -238,6 +238,8 @@ VOID OrchardEvtInterruptReadComplete(_In_ WDFUSBPIPE Pipe, _In_ WDFMEMORY Buffer
     size_t length = NumBytesTransferred;
     PVOID data;
     uint32_t pollMs;
+    FNREMAP_MODE mode;
+    int fnIn;
 
     UNREFERENCED_PARAMETER(Pipe);
     if (length == 0) {
@@ -252,8 +254,11 @@ VOID OrchardEvtInterruptReadComplete(_In_ WDFUSBPIPE Pipe, _In_ WDFMEMORY Buffer
     /* Rewrite, remember and queue under one lock, so a poll result can tell whether it is older than
        this report (see FnRemap.h, key-state guard). */
     WdfSpinLockAcquire(ctx->Lock);
-    pollMs = FnRemapGuardOnReport(&ctx->Guard, &ctx->Layout, (FNREMAP_MODE)InterlockedCompareExchange(&ctx->Mode, 0, 0),
-                                  report, length);
+    mode = (FNREMAP_MODE)InterlockedCompareExchange(&ctx->Mode, 0, 0);
+    fnIn = FnRemapTraceFn(&ctx->Layout, report, length);
+    pollMs = FnRemapGuardOnReport(&ctx->Guard, &ctx->Layout, mode, report, length);
+    OrchardTraceLocked(ctx, FnRemapTraceInterrupt, FnRemapTraceReportId(&ctx->Layout, report, length), length, fnIn,
+                       FnRemapTraceFn(&ctx->Layout, report, length), mode);
     FnRemapRingPush(&ctx->Ring, report, length);
     WdfSpinLockRelease(ctx->Lock);
     SecureZeroMemory(report, sizeof(report));
@@ -286,6 +291,9 @@ VOID OrchardSendKeysUp(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN Force)
     WdfSpinLockAcquire(Context->Lock);
     length = FnRemapGuardKeysUp(&Context->Guard, &Context->Layout, Force ? 1 : 0, report, sizeof(report));
     if (length != 0) {
+        OrchardTraceLocked(Context, FnRemapTraceKeysUp, FnRemapTraceReportId(&Context->Layout, report, length), length,
+                           FNREMAP_TRACE_NONE, FnRemapTraceFn(&Context->Layout, report, length),
+                           (FNREMAP_MODE)InterlockedCompareExchange(&Context->Mode, 0, 0));
         FnRemapRingPush(&Context->Ring, report, length);
     }
     WdfSpinLockRelease(Context->Lock);
@@ -299,11 +307,13 @@ VOID OrchardResendForMode(_In_ PDEVICE_CONTEXT Context)
 {
     UCHAR report[FNREMAP_GUARD_REPORT_BYTES];
     size_t length;
+    FNREMAP_MODE mode = (FNREMAP_MODE)InterlockedCompareExchange(&Context->Mode, 0, 0);
 
     WdfSpinLockAcquire(Context->Lock);
-    length = FnRemapGuardRemap(&Context->Guard, &Context->Layout,
-                               (FNREMAP_MODE)InterlockedCompareExchange(&Context->Mode, 0, 0), report, sizeof(report));
+    length = FnRemapGuardRemap(&Context->Guard, &Context->Layout, mode, report, sizeof(report));
     if (length != 0) {
+        OrchardTraceLocked(Context, FnRemapTraceRemap, FnRemapTraceReportId(&Context->Layout, report, length), length,
+                           FNREMAP_TRACE_NONE, FnRemapTraceFn(&Context->Layout, report, length), mode);
         FnRemapRingPush(&Context->Ring, report, length);
     }
     WdfSpinLockRelease(Context->Lock);
@@ -354,6 +364,10 @@ VOID OrchardEvtPollTimer(_In_ WDFTIMER Timer)
     WdfSpinLockAcquire(ctx->Lock);
     length = FnRemapGuardOnPoll(&ctx->Guard, &ctx->Layout, mode, NT_SUCCESS(status) ? 1 : 0, polled, got, out,
                                 sizeof(out), &next);
+    OrchardTraceLocked(ctx, NT_SUCCESS(status) ? FnRemapTracePoll : FnRemapTracePollFailed,
+                       FnRemapTraceReportId(&ctx->Layout, polled, got), got,
+                       NT_SUCCESS(status) ? FnRemapTraceFn(&ctx->Layout, polled, got) : FNREMAP_TRACE_NONE,
+                       length != 0 ? FnRemapTraceFn(&ctx->Layout, out, length) : FNREMAP_TRACE_NONE, mode);
     if (length != 0) {
         FnRemapRingPush(&ctx->Ring, out, length);
     }
@@ -369,7 +383,19 @@ VOID OrchardEvtPollTimer(_In_ WDFTIMER Timer)
     }
 }
 
+VOID OrchardTraceLocked(_In_ PDEVICE_CONTEXT Context, _In_ FNREMAP_TRACE_SOURCE Source, _In_ uint8_t ReportId,
+                        _In_ size_t Length, _In_ int FnIn, _In_ int FnOut, _In_ FNREMAP_MODE Mode)
+{
+    if (!InterlockedCompareExchange(&Context->TraceEnabled, 0, 0)) {
+        return;
+    }
+    FnRemapTraceAdd(&Context->Trace, (uint32_t)(GetTickCount64() - Context->StartTick), Source, ReportId, Length, FnIn,
+                    FnOut, Mode);
+}
+
 VOID OrchardEvtStatsTimer(_In_ WDFTIMER Timer)
 {
-    OrchardWriteGuardStats(GetDeviceContext(WdfTimerGetParentObject(Timer)));
+    PDEVICE_CONTEXT ctx = GetDeviceContext(WdfTimerGetParentObject(Timer));
+    OrchardWriteGuardStats(ctx);
+    OrchardWriteTrace(ctx);
 }

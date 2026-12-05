@@ -123,6 +123,29 @@ Check ($install -match 'Invoke-ReleaseKeys ''after the revert''') 'keys released
 Check ($install -match '\$exitCode = 11') 'exit code 11 for a stuck key'
 Check ($uninstall -match "Value 'None'" -and $uninstall -match 'ReleaseStuck') 'uninstall stops the remap first and releases keys'
 
+# 11b. Revert on a busy PC (5 December): the removal runs as the safety task and is never killed for
+#      being slow; a second or late uninstall waits for the first and exits 0 when nothing is left.
+Check ($install -match 'function Invoke-RevertThroughTask' -and $install -match "/Run /TN") 'revert hands the removal to the SYSTEM safety task'
+Check ($install -match '<ExecutionTimeLimit>PT1H</ExecutionTimeLimit>') 'safety task may run for an hour'
+Check ($install -match '1500 -LeaveRunning') 'direct revert fallback is not killed for being slow'
+Check ($install -match '\[switch\] \$Diagnostics' -and $install -match 'DiagTrace' -and $install -match "'OrchardTrace'") '-Diagnostics turns the trace on and prints it'
+Check ($uninstall -match 'Global\\OrchardKeyboardDriverUninstall' -and $uninstall -match 'Nothing left to remove') 'uninstall: one at a time, nothing left = exit 0'
+Check ($uninstall -notmatch 'Run the uninstall script from the folder it came with') 'uninstall no longer fails when the helper file is gone'
+Check ($uninstall -match '/delete-driver \$p /uninstall /force" 900') 'pnputil removal gets 15 minutes'
+$emergency = Get-Content -Raw (Join-Path $root 'OrchardKeyboardSetup.cs')
+Check ($emergency -match 'using \(Process\.Start\(psi\)\) \{ \}' -and $emergency -notmatch '"/Run /TN \\"" \+ taskName \+ "\\"", 2500') 'window close starts the safety task without a time limit that kills it'
+
+$marker = Join-Path ([IO.Path]::GetTempPath()) ('orchard-proc-test-' + [Guid]::NewGuid().ToString('N'))
+$cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+$lines = New-Object 'System.Collections.Generic.List[string]'
+$code = [OrchardKeyboardSetup.Proc]::Run($cmd, "/c ping -n 3 127.0.0.1 >nul & echo done>`"$marker.a`"", 300, $lines, $false)
+$code2 = [OrchardKeyboardSetup.Proc]::Run($cmd, "/c ping -n 3 127.0.0.1 >nul & echo done>`"$marker.b`"", 300, $lines, $true)
+for ($i = 0; $i -lt 100 -and -not (Test-Path "$marker.a"); $i++) { Start-Sleep -Milliseconds 100 }
+Start-Sleep -Milliseconds 500
+Check ($code -eq -1 -and (Test-Path "$marker.a")) 'Proc.Run(killOnTimeout: false) leaves a slow child to finish'
+Check ($code2 -eq -1 -and -not (Test-Path "$marker.b")) 'Proc.Run(killOnTimeout: true) stops a slow child'
+Remove-Item "$marker.a", "$marker.b" -Force -ErrorAction SilentlyContinue
+
 # 12. The manifest has a hash for both DLLs, and they match the files.
 $manifest = Get-Content -Raw (Join-Path $root 'prebuilt\package.json') | ConvertFrom-Json
 foreach ($a in 'x64', 'arm64') {

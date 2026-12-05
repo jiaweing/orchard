@@ -232,6 +232,49 @@ size_t FnRemapGuardKeysUp(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, in
 size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Out,
                          size_t OutSize);
 
+/*
+ * Opt-in report trace for live troubleshooting (registry DWORD DiagTrace=1 under Parameters; the
+ * installer's -Diagnostics switch sets it and prints the result). Per event it keeps ONLY: the time,
+ * where the report came from, its report ID, its length, the Fn bit as it arrived and the Fn bit as it
+ * went up to Windows. Never key codes, modifiers or any other bit of the report.
+ */
+#define FNREMAP_TRACE_ENTRIES 48
+
+typedef enum FNREMAP_TRACE_SOURCE {
+    FnRemapTraceInterrupt = 0, /* report from the keyboard's interrupt pipe */
+    FnRemapTracePoll = 1,      /* GET_REPORT answer of the guard (FnOut: what was sent up, if anything) */
+    FnRemapTracePollFailed = 2,
+    FnRemapTraceKeysUp = 3,    /* all-keys-up report (stop, removal, reader failure) */
+    FnRemapTraceRemap = 4      /* resend after FnMapping changed */
+} FNREMAP_TRACE_SOURCE;
+
+#define FNREMAP_TRACE_NONE 2   /* Fn state for "not the Fn report" or "nothing sent" */
+
+typedef struct FNREMAP_TRACE_ENTRY {
+    uint32_t Ms;
+    uint8_t  Source;
+    uint8_t  ReportId;
+    uint16_t Length;
+    uint8_t  FnIn;   /* 0, 1 or FNREMAP_TRACE_NONE */
+    uint8_t  FnOut;  /* 0, 1 or FNREMAP_TRACE_NONE */
+    uint8_t  Mode;   /* FNREMAP_MODE in force */
+} FNREMAP_TRACE_ENTRY;
+
+typedef struct FNREMAP_TRACE {
+    uint32_t Total;  /* events since start (the ring keeps the last FNREMAP_TRACE_ENTRIES) */
+    FNREMAP_TRACE_ENTRY Entry[FNREMAP_TRACE_ENTRIES];
+} FNREMAP_TRACE;
+
+/* Fn bit of a report: 0 or 1, or FNREMAP_TRACE_NONE when it is not (a whole) Fn report. */
+int FnRemapTraceFn(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length);
+/* Report ID byte of a report (0 when the device uses no IDs or the report is empty). */
+uint8_t FnRemapTraceReportId(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length);
+void FnRemapTraceAdd(FNREMAP_TRACE* Trace, uint32_t Ms, FNREMAP_TRACE_SOURCE Source, uint8_t ReportId, size_t Length,
+                     int FnIn, int FnOut, FNREMAP_MODE Mode);
+/* "events=N; <ms> <source> id=<id> len=<n> fn=<in>><out> <mode>; ..." oldest first, NUL-terminated.
+   Returns the length written (0 if Size is 0). */
+size_t FnRemapTraceFormat(const FNREMAP_TRACE* Trace, char* Buffer, size_t Size);
+
 #ifdef __cplusplus
 }
 #endif

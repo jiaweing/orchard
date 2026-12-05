@@ -52,6 +52,12 @@
 .PARAMETER SkipWinUsb
     Do not bind the MI_00 battery interface to WinUSB.
 
+.PARAMETER Diagnostics
+    Turn on the driver's report trace for this install (registry DiagTrace=1) and print it, with the
+    key-state guard's counters, at the end of the check. The trace holds only times, report IDs, report
+    lengths and the Fn bit as it arrived and as it went to Windows: no key codes, no other key bits.
+    Turned off again after a confirmed install.
+
 .EXAMPLE
     Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1"'
 
@@ -70,6 +76,7 @@ param(
     [int] $ConfirmSeconds = 90,
     [switch] $Force,
     [switch] $SkipWinUsb,
+    [switch] $Diagnostics,
     [string] $StateDir = (Join-Path $env:ProgramData 'Orchard\keyboard-driver')
 )
 
@@ -134,10 +141,11 @@ function Test-IsAdmin {
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# Runs a program with a time limit and logs its output. Returns the exit code (-1 = stopped, too slow).
-function Invoke-Program([string] $Exe, [string] $Arguments, [int] $Seconds) {
+# Runs a program with a time limit and logs its output. Returns the exit code (-1 = too slow: stopped,
+# or with -LeaveRunning left to finish on its own).
+function Invoke-Program([string] $Exe, [string] $Arguments, [int] $Seconds, [switch] $LeaveRunning) {
     $lines = New-Object 'System.Collections.Generic.List[string]'
-    $code = [OrchardKeyboardSetup.Proc]::Run($Exe, $Arguments, $Seconds * 1000, $lines)
+    $code = [OrchardKeyboardSetup.Proc]::Run($Exe, $Arguments, $Seconds * 1000, $lines, -not $LeaveRunning)
     foreach ($l in $lines) { if ($l.Trim()) { Write-Log "  $l" } }
     $code
 }
@@ -299,6 +307,8 @@ $exitCode = 1
 $exitMessage = 'Install failed.'
 $certThumbprint = $null
 $state = $null
+$iface = $null
+$script:TaskArmed = $false
 
 # Emergency stop while the driver is still on the keyboard: FnMapping=None makes the driver re-send the
 # last report without its Left Ctrl at once, then every modifier gets a key-up.
@@ -321,14 +331,79 @@ function Get-DriverValue([string] $InstanceId, [string] $Name) {
     if ($item) { $item.$Name } else { $null }
 }
 
+# -Diagnostics: the driver's report trace (report IDs, lengths, Fn bit only) and guard counters, once.
+$script:DiagnosticsWritten = $false
+function Write-DriverDiagnostics([string] $InstanceId) {
+    if (-not $Diagnostics -or $script:DiagnosticsWritten -or -not $InstanceId) { return }
+    $script:DiagnosticsWritten = $true
+    Start-Sleep -Milliseconds 1500   # the driver writes both values once a second
+    foreach ($name in 'OrchardGuardStats', 'OrchardTrace') {
+        $value = Get-DriverValue $InstanceId $name
+        Write-Log ("Diagnostics {0}: {1}" -f $name, $(if ($value) { $value } else { '(not written)' }))
+    }
+}
+
+# New lines of a log file another process is still writing.
+function Read-NewLines([string] $Path, [ref] $Seen) {
+    try {
+        $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+        try { $all = (New-Object IO.StreamReader($fs)).ReadToEnd() -split "`r?`n" } finally { $fs.Dispose() }
+    }
+    catch { return @() }
+    $all = @($all | Where-Object { $_ })
+    $new = @(if ($all.Count -gt $Seen.Value) { $all[$Seen.Value..($all.Count - 1)] })
+    $Seen.Value = $all.Count
+    $new
+}
+
+# The removal itself runs as the SYSTEM safety task, so it goes on whatever happens to this window, and
+# this script only follows its log. Returns the uninstall script's exit code, -1 if it is still running
+# after the time limit (it carries on in the background), or $null if the task did not start.
+function Invoke-RevertThroughTask {
+    $since = (Get-Date).AddSeconds(-2)
+    $code = Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Run /TN "{0}"' -f $TaskName) 180 -LeaveRunning
+    if ($code -ne 0) { Write-Log "Could not start the safety task now (schtasks exit code $code)." 'warn'; return $null }
+    Write-Log 'The removal runs as the SYSTEM safety task now: closing this window does not stop it. On a busy PC it can take several minutes.' 'big'
+    $deadline = (Get-Date).AddMinutes(25)
+    $startDeadline = (Get-Date).AddMinutes(8)   # PowerShell took 3.5 minutes just to start on 5 December
+    $log = $null
+    $seen = 0
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 2
+        if (-not $log) {
+            $log = Get-ChildItem $logDir -Filter 'uninstall-*.log' -ErrorAction SilentlyContinue |
+                Where-Object { $_.CreationTime -ge $since } | Sort-Object CreationTime | Select-Object -First 1
+            if (-not $log) {
+                if ((Get-Date) -gt $startDeadline) { Write-Log 'The safety task has not started the removal after 8 minutes.' 'warn'; return $null }
+                continue
+            }
+        }
+        foreach ($line in Read-NewLines $log.FullName ([ref] $seen)) {
+            Write-Log "  [removal] $line"
+            if ($line -cmatch '^\d\d:\d\d:\d\d Exit code (-?\d+)\.$') { return [int]$Matches[1] }
+        }
+    }
+    Write-Log 'The removal is still running after 25 minutes; it carries on in the background (log in the same folder).' 'warn'
+    -1
+}
+
 function Invoke-Revert([string] $Why) {
     Start-Step 'Revert to Windows'' own keyboard driver'
     Write-Log "Reverting: $Why" 'warn'
+    # First what helps at once: FnMapping=None (the driver drops its Ctrl) and key-ups. Then the removal,
+    # which on a busy PC can take minutes.
     if ($installed) { Invoke-EmergencyStop 'before the revert' }
-    $revertScript = Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'
-    if (-not (Test-Path -LiteralPath $revertScript) -or -not (Test-Path -LiteralPath (Join-Path $StateDir 'OrchardKeyboardSetup.cs'))) { $revertScript = $uninstallScript }
-    $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir) 600
+    $code = $null
+    if ($script:TaskArmed) { $code = Invoke-RevertThroughTask }
+    if ($null -eq $code) {
+        # No task (failure before it was armed) or it did not start: run the uninstall script here. It is
+        # never killed for being slow, and a second removal waits for it (the uninstall script's mutex).
+        $revertScript = Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'
+        if (-not (Test-Path -LiteralPath $revertScript) -or -not (Test-Path -LiteralPath (Join-Path $StateDir 'OrchardKeyboardSetup.cs'))) { $revertScript = $uninstallScript }
+        $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir) 1500 -LeaveRunning
+    }
     if ($code -eq 0) { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
+    elseif ($code -eq -1) { Write-Log 'The removal is still running in the background. The safety task stays armed (in 10 minutes and at the next start-up) until it is done.' 'warn' }
     else { Write-Log "Revert script exit code $code. The safety task will try again at the next start-up." 'warn' }
     Invoke-ReleaseKeys 'after the revert'
     if ([OrchardKeyboardSetup.Keys]::IsDown([OrchardKeyboardSetup.Keys]::LeftCtrl)) { Write-Log 'Left Ctrl still reads as held after the revert. Press and release Ctrl on any keyboard.' 'warn' }
@@ -388,7 +463,7 @@ function Register-SafetyTask {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>true</StartWhenAvailable>
-    <ExecutionTimeLimit>PT15M</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="System"><Exec><Command>$(& $esc $command)</Command><Arguments>$(& $esc $arguments)</Arguments></Exec></Actions>
@@ -502,7 +577,13 @@ try {
     $exitCode = 1; $exitMessage = 'Install failed.'
     if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
     New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
+    if ($Diagnostics) {
+        New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null
+        Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.'
+    }
+    else { Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue }
     Register-SafetyTask
+    $script:TaskArmed = $true
     Write-Log "Safety net armed: task '$TaskName' removes the driver in 10 minutes or at the next start-up unless confirmed."
     Stop-Step
 
@@ -631,6 +712,11 @@ try {
         if ($stats -match 'corrections=([1-9]\d*)') { Write-Log "The driver had to correct $($Matches[1]) lost key report(s) during the check; it released the keys itself. Keep an eye on the log if Ctrl ever seems held." 'warn' }
         if ($stats -match 'readerfailures=([1-9]\d*)') { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
     }
+    if ($Diagnostics) {
+        Write-DriverDiagnostics $iface.InstanceId
+        Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue
+        Write-Log 'Diagnostics off again.'
+    }
 
     $confirmed = $true
     $state.confirmed = $true
@@ -648,6 +734,7 @@ catch {
 }
 finally {
     if (-not $confirmed) {
+        if ($installed -and $iface) { Write-DriverDiagnostics $iface.InstanceId }   # -Diagnostics only
         if ($installed -or $certThumbprint) { Invoke-Revert $exitMessage }
     }
     for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $stage); $i++) {

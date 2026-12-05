@@ -50,6 +50,7 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     ctx->Mode = FnRemapLeftCtrl;
     FnRemapRingInit(&ctx->Ring);
     FnRemapGuardInit(&ctx->Guard);
+    ctx->StartTick = GetTickCount64();
 
     WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
     attributes.ParentObject = device;
@@ -152,6 +153,7 @@ NTSTATUS OrchardEvtD0Exit(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE Tar
     WdfSpinLockRelease(ctx->Lock);
     OrchardSendKeysUp(ctx, TRUE);
     OrchardWriteGuardStats(ctx);
+    OrchardWriteTrace(ctx);
     return STATUS_SUCCESS;
 }
 
