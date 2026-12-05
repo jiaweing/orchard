@@ -1,9 +1,9 @@
 {
   "note": "Unsigned builds of src\\ (build.ps1 -UpdatePrebuilt). Install-OrchardKeyboardDriver.ps1 checks the hash for this PC's CPU, then signs the package with a per-PC certificate.",
-  "driverVer": "12/05/2026,1.4.0.0",
+  "driverVer": "12/05/2026,1.5.0.0",
   "umdfVersion": "2.15",
   "files": {
-    "x64/OrchardKeyboard.dll": "24F991CBB623C1485FE7D8F8BDA4C124CEA1B31B75964D24437F5C9B66D6D2E6",
-    "arm64/OrchardKeyboard.dll": "DC01F159DFB1E251AEE544D7974F62A58DDBD71F57AE075371373AD35185B91B"
+    "x64/OrchardKeyboard.dll": "8481E6E77923D9FB50DE9E7F65F72366D6AB1556BBD2ED075A2ABF384A40BC1A",
+    "arm64/OrchardKeyboard.dll": "3DF0C7E45173FBB190B8571D80CB0B46816AD6C4D8CD4C56A887759CC201449E"
   }
 }
