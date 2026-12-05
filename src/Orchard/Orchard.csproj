@@ -25,8 +25,15 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Never true: WPF bindings need real cultures. With InvariantGlobalization, 0.3.0 and 0.3.1 crashed with
+         "Cannot find non-neutral culture related to 'en-us'" on the first drop-down or button hover.
+         UI/WpfCulture.cs falls back if a culture still cannot be created; tests/Orchard.Tests checks both. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Orchard.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\orchard.ico" LogicalName="Orchard.Assets.orchard.ico" />

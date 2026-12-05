@@ -1,0 +1,71 @@
+using System.Globalization;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Orchard.UI;
+
+namespace Orchard.Tests;
+
+/// <summary>
+/// The crash of Orchard 0.3.0 and 0.3.1 (Application log, 4 and 5 December 2026): "Cannot find non-neutral
+/// culture related to 'en-us'" from XmlLanguage.GetSpecificCulture in a WPF binding, because the release was
+/// published with InvariantGlobalization. This test process runs with InvariantGlobalization too.
+/// </summary>
+public class WpfCultureTests
+{
+    // One test on purpose: WpfCulture.Ensure changes WPF's default language for the whole process, so the
+    // "before" and "after" checks must run in this order.
+    [Fact]
+    public void Bindings_crash_without_cultures_and_work_after_Ensure()
+    {
+        RunSta(() =>
+        {
+            Assert.Throws<CultureNotFoundException>(() => new CultureInfo("en-US")); // really no cultures here
+
+            string? before = WpfCulture.CheckBindings();
+            Assert.NotNull(before);
+            Assert.Contains("Cannot find non-neutral culture related to 'en-us'", before, StringComparison.Ordinal);
+
+            string note = WpfCulture.Ensure();
+            Assert.Contains("does not resolve", note, StringComparison.Ordinal);
+            Assert.Null(WpfCulture.CheckBindings());
+            Assert.Equal(note, WpfCulture.Ensure()); // a second call changes nothing
+        });
+    }
+
+    [Fact]
+    public void Release_build_keeps_cultures()
+    {
+        XDocument project = XDocument.Load(Path.Combine(RepoRoot(), "src", "Orchard", "Orchard.csproj"));
+        foreach (XElement e in project.Descendants("InvariantGlobalization"))
+        {
+            Assert.NotEqual("true", e.Value.Trim(), StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string RepoRoot([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+
+    private static void RunSta(Action body)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                body();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+}

@@ -33,7 +33,25 @@ internal sealed class Brightness
             running = true;
         }
 
-        ThreadPool.QueueUserWorkItem(_ => Worker());
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                Worker();
+            }
+            catch (Exception ex)
+            {
+                // A thread-pool exception would close Orchard; a failed brightness step is not worth that.
+                lock (gate)
+                {
+                    pendingSteps = 0;
+                    running = false;
+                }
+
+                AppLog.Error("brightness", ex);
+                Error?.Invoke("Brightness error: " + ex.Message);
+            }
+        });
     }
 
     private void Worker()

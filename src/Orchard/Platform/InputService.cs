@@ -109,7 +109,13 @@ internal sealed class InputService : IDisposable
         }
 
         devices.Dispose();
-        Marshal.FreeHGlobal(rawBuffer);
+        if (thread is not { IsAlive: true })
+        {
+            // Only once the input thread is gone: it reads Raw Input into this buffer. If it is still stuck, the
+            // process is exiting anyway and the memory goes with it; freeing it now could corrupt the heap.
+            Marshal.FreeHGlobal(rawBuffer);
+        }
+
         started.Dispose();
     }
 
@@ -176,7 +182,16 @@ internal sealed class InputService : IDisposable
     {
         while (commands.TryDequeue(out Action? a))
         {
-            a();
+            try
+            {
+                a();
+            }
+            catch (Exception ex)
+            {
+                // An exception here would end the input thread, and with it the whole app.
+                AppLog.Error("input command", ex);
+                Log("Input command error: " + ex.Message);
+            }
         }
     }
 
@@ -493,7 +508,7 @@ internal sealed class InputService : IDisposable
         }
         catch (Exception ex)
         {
-            Log("Hook error: " + ex.Message);
+            Log("Hook error: " + ex.Message); // no file write here: the hook must answer Windows fast
         }
 
         return User32.CallNextHookEx(hook, nCode, wParam, lParam);

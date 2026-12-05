@@ -7,5 +7,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Orchard.Core.Tests/Orchard.Core.Tests.csproj" />
     <Project Path="tests/Orchard.MagicMouse.Protocol.Tests/Orchard.MagicMouse.Protocol.Tests.csproj" />
+    <Project Path="tests/Orchard.Tests/Orchard.Tests.csproj" />
   </Folder>
 </Solution>

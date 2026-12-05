@@ -83,6 +83,18 @@ if (-not $NoBuild) {
     $exe = Join-Path $pub 'Orchard.exe'
     if (-not (Test-Path $exe)) { throw "Publish for $rid produced no Orchard.exe." }
 
+    # The published exe must run WPF bindings (0.3.0 and 0.3.1 crashed on the first drop-down or hover because
+    # they were published without cultures). Only the exe for this machine's CPU can run here.
+    $hostRid = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'win-arm64' } else { 'win-x64' }
+    if ($rid -eq $hostRid) {
+      Step "Self-check $rid"
+      $checkOut = Join-Path $artifacts "selfcheck-$rid.txt"
+      $check = Start-Process $exe -ArgumentList '--self-check' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $checkOut
+      $checkText = (Get-Content $checkOut -Raw -ErrorAction SilentlyContinue)
+      Write-Host "  $checkText"
+      if ($check.ExitCode -ne 0) { throw "Orchard.exe --self-check failed for $rid (exit $($check.ExitCode)): $checkText" }
+    }
+
     # Zip: the exe plus installer, uninstaller, licence and readme.
     $stage = Join-Path $artifacts "stage/$rid"
     New-Item -ItemType Directory -Force $stage | Out-Null

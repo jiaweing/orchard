@@ -43,9 +43,16 @@ internal static class Program
             return KeyboardDriverClient.ApplyMappingFromArgument(globeIndex + 1 < args.Length ? args[globeIndex + 1] : null);
         }
 
+        if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
+        {
+            // Release check: can this build run WPF bindings (the crash of 0.3.0 and 0.3.1)? Exit code 0 = yes.
+            return SelfCheck();
+        }
+
         if (args.Contains("--ui-preview", StringComparer.OrdinalIgnoreCase))
         {
             // Developer switch: only the settings window, no input engine, tray icon, autostart or real settings file.
+            WpfCulture.Ensure();
             return UiPreview.Run(args);
         }
 
@@ -84,6 +91,8 @@ internal static class Program
         bool restartElevated;
         using (mutex)
         {
+            InstallCrashHandlers();
+            CheckWpf();
             ApplicationConfiguration.Initialize();
             using EventWaitHandle showEvent = NamedObjects.CreateEvent(ShowEventName, sharedWith);
             using var app = new TrayApp(store, showEvent, openSettings: !background);
@@ -98,6 +107,69 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Orchard is a tray app that holds keys for you: if it dies while it holds an injected modifier, that key
+    /// stays down. So an exception in a window or a timer is logged and the app keeps running. This is a safety
+    /// net, not the fix for any known error.
+    /// </summary>
+    private static void InstallCrashHandlers()
+    {
+        // WinForms (tray icon, menu, timers): report the exception to ThreadException instead of closing.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => AppLog.Error("UI thread", e.Exception);
+
+        // WPF (settings window, battery panel) runs on this thread's dispatcher.
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.UnhandledException += (_, e) =>
+        {
+            AppLog.Error("WPF", e.Exception);
+            e.Handled = true;
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            AppLog.Error("background task", e.Exception);
+            e.SetObserved();
+        };
+
+        // Cannot be stopped from here (a background thread failed), but leave a trace.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            AppLog.Write($"FATAL (terminating={e.IsTerminating}): {e.ExceptionObject}");
+    }
+
+    private static void CheckWpf()
+    {
+        try
+        {
+            AppLog.Write($"Orchard {typeof(Program).Assembly.GetName().Version?.ToString(3)} starting; {WpfCulture.Ensure()}");
+            if (WpfCulture.CheckBindings() is { } problem)
+            {
+                AppLog.Write("WPF binding self-check FAILED: " + problem);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("WPF self-check", ex);
+        }
+    }
+
+    private static int SelfCheck()
+    {
+        string culture = WpfCulture.Ensure();
+        string? problem = WpfCulture.CheckBindings();
+        string line = problem is null ? $"OK: {culture}; WPF bindings work" : $"FAILED: {culture}; {problem}";
+        try
+        {
+            Console.Out.WriteLine(line);
+            Console.Out.Flush();
+        }
+        catch (IOException)
+        {
+            // No console (a GUI exe started without redirection): the exit code says it.
+        }
+
+        return problem is null ? 0 : 1;
     }
 
     // Already running: ask the running copy to show its settings window. Right after starting the task, the new
