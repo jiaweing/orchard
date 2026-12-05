@@ -5,6 +5,19 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-05
+
+Preview build. Fixes the crash in the settings window and the globe key driver's stuck Left Ctrl.
+
+- Fix: Orchard closed on the first drop-down click or button hover in the settings window or battery panel ("Cannot find non-neutral culture related to 'en-us'"). The release was built without culture data, which WPF needs for every binding. It is built with it again, Orchard checks at start-up that bindings work (and falls back to a culture that does if not), and `Orchard.exe --self-check` runs that check (the release build runs it too). An exception in a window or timer is now written to `%LOCALAPPDATA%\Orchard\logs\orchard.log` and Orchard keeps running, so keys it holds for you cannot be left down by a crash.
+- Globe key driver 1.4.0.0 (Magic Keyboard USB-C over the cable): globe works as Left Ctrl both ways, for any length of hold and with any keys. The real cause of the stuck Ctrl: Windows' keyboard driver (kbdhid) cannot translate the Apple Fn bit, and when a report carries it, kbdhid keeps its old key state, so the globe release looked like no change. The failed install of 5 December ran driver 1.2.0.0, which still let that bit through; 1.3.0.0 removed it but was never installed. 1.4.0.0 removes the bit in every mode (also with globe set to Nothing, so no key typed while globe is held can stick), and its key-state check can no longer release Ctrl during a real hold: it acts only on a keyboard whose answers have been proven, only to release keys, and only when two answers agree. Over Bluetooth globe still does nothing: that needs a signed kernel driver. See docs/keyboard-driver.md.
+- The stuck-key guard of 0.3.1 waits longer before it steps in (1 s after the key went up, 30 s for keys it cannot see at all). It never releases a key you are holding.
+- A switch row in the settings window (for example "Pause Orchard") flips only on a real click on the row, not on a mouse release that began somewhere else.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver, use the Keyboard tab, or see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.1] - 2026-12-05
 
 Preview build. Fixes keys that stayed held down on a busy PC.

@@ -18,11 +18,17 @@ scripts with their C# helper, tests).
   report **and clears the Fn bit itself**, because Windows cannot translate that bit and, when it is
   there, misses the next release (see "Stuck Ctrl: the cause, found on 5 December 2026"). When globe is
   released, the next report goes up untouched. Each report is a full snapshot of the keys held, and the
-  driver rewrites each one on its own. With `FnMapping=None` every report goes up untouched, exactly as
-  with Windows' own driver.
+  driver rewrites each one on its own, so Left Ctrl follows the physical globe key both ways, for as
+  long as it is held, with any other keys. With `FnMapping=None` the driver adds nothing, but since
+  1.4.0.0 it still takes the Fn bit out, so (unlike Windows' own driver) a key typed while globe is held
+  never stays down.
 - **A lost report cannot leave Ctrl held** (the key-state guard, added after the first live test; see
   "Stuck Ctrl on 4 December 2026" below). While globe is held, the driver asks the keyboard for its
-  current keys (HID GET_REPORT) every 250 ms and sends that state up if Windows was told something else.
+  current keys (HID GET_REPORT) every 250 ms. Since 1.4.0.0 an answer can only **release** keys the last
+  report had down (never press one), and it is used only when an earlier poll showed globe held (so this
+  keyboard's GET_REPORT is known to reflect globe) **and** the next poll gives the same answer with no
+  report in between. Until then answers are only probes. So a keyboard whose GET_REPORT lags or answers
+  zeros can never cut a real hold; a release that really got lost is put right in about half a second.
   Before it lets go of the keyboard (uninstall, revert, driver update, unplug, sleep) and after a USB read
   failure, it sends an all-keys-up report. A change of `FnMapping` re-sends the last report with the new
   mapping, so `FnMapping=None` releases an added Ctrl at once.
@@ -126,6 +132,35 @@ without the Fn bit too. The unit tests now model kbdhid as it really works (usag
 translation skips the state update) instead of "Windows holds the last report". They reproduce the
 1.2.0.0 failure (Ctrl and A/X stuck) and show the new reports release every key.
 
+### Which build failed, and driver 1.4.0.0 (5 December 2026, evening)
+
+The install log of 5 December 02:21 (`install-20261205-022138.log`: "Left Ctrl did not come back up
+within 5 s", revert, driver removed at 02:36) ran DLL SHA-256 `AA82072D...`, which is **driver
+1.2.0.0**, the build that still let the Fn bit through. Driver 1.3.0.0, with the fix above, was built at
+11:24 the same morning and shipped in the 0.3.1 zip, but was never installed. Orchard 0.3.1 itself only
+added an app-side guard for Orchard's own remapped keys; it does not touch Left Ctrl from this driver.
+
+The kbdhid cause was checked again independently on this PC's `kbdhid.sys` (disassembled with
+`dumpbin`): in the read completion, the break and make calls to
+`HidP_TranslateUsageAndPagesToI8042ScanCodes` (at 0x140003AFB and 0x140003B69) both jump on a failed
+status (`js 0x140003CE6`) past the code at 0x140003B7D that makes the current usage list the "previous"
+one. So a report that carries FF:0003 delivers what was translated before the vendor usage (Left Ctrl)
+and leaves kbdhid's state stale; the release that follows diffs as no change. The release is lost in
+Windows' keyboard class driver, above Orchard's driver, and the only fix a user-mode driver can make
+is the one it makes: never let the vendor usage reach kbdhid.
+
+What changed (driver 1.4.0.0):
+
+- The Fn bit is taken out in **every** mode, `None` included.
+- The key-state guard can no longer cut a real hold. In 1.3.0.0 the first GET_REPORT answer 20 ms
+  after a globe press was sent up even before the keyboard was known to report globe in GET_REPORT; on
+  a keyboard that answers zeros, that released Ctrl 20 ms into the first two holds. Now answers before
+  that are only probes, a trusted answer may only release keys, and only when two polls in a row agree
+  (see "What it does"). `OrchardGuardStats` shows the probes as `ignored=N`.
+- Tests: ten-minute globe holds with Ctrl+K against GET_REPORT answers that are always zero, one report
+  late, a stray "globe up" now and then, or invent a key: Ctrl is never released early and goes up exactly
+  at globe up.
+
 ## How the signing works
 
 Windows only installs a driver package whose catalog is signed by a certificate it trusts. Orchard
@@ -161,10 +196,12 @@ refuses one that does not match.
 Needs: Windows 11 (x64 or ARM64), administrator rights, and the keyboard **plugged in with a USB-C data
 cable**.
 
-From the repository (or Orchard's release folder), run:
+From the repository (or Orchard's release folder), run (`-Diagnostics` is optional; it logs the
+driver's Fn trace and guard counts, no key codes, and is recommended until a live install has been
+confirmed):
 
 ```powershell
-Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1"'
+Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Diagnostics'
 ```
 
 1. Click **Yes** on the Windows admin prompt.
@@ -261,7 +298,7 @@ The driver reads `FnMapping` under
 |---|---|
 | `LeftCtrl` (default; also missing or unknown values) | Left Ctrl |
 | `F24` | F24. Orchard's "Treat F24 as Fn" layer then gives Fn + arrows, Fn + Backspace and so on |
-| `None` | nothing (reports pass through unchanged) |
+| `None` | nothing (only the Fn bit is taken out, so no key sticks; before 1.4.0.0 reports passed through unchanged) |
 
 REG_DWORD 0 / 1 / 2 work too. The driver watches the key, so a change applies at once without
 replugging (it re-sends the last report with the new mapping). Writing the value needs admin rights. Orchard.Core has the same parser
@@ -308,8 +345,11 @@ through. These are all the places a driver could attach on the Bluetooth stack
 | Function driver on the keyboard collection in place of kbdhid, feeding a virtual keyboard | HIDClass refuses user-mode readers on keyboard collections. On this PC, opening any keyboard or mouse collection for reading fails with "access denied" (error 5), even when sharing everything. Other collections give "sharing violation" (error 32) at most. So this is a hard rule, not a share conflict. UMDF's I/O comes from a user-mode host. |
 
 The other Bluetooth collections are no way round either: COL02 is only the battery report (0x90), and
-Fn exists only in report 1. Making globe work over Bluetooth needs a kernel filter. Without
-Microsoft's signature, Windows only loads that with test signing on, which Orchard does not use. So
+Fn exists only in report 1. The app cannot help either: over Bluetooth Windows' own kbdhid gets the
+report with the Fn usage, a globe press alone produces no key event at all, and no user-mode program
+may read the keyboard collection. Making globe work over Bluetooth needs a kernel filter. Without
+Microsoft's signature (attestation signing needs a paid EV code-signing certificate), Windows only
+loads that with test signing on, which Orchard does not use and never asks users to pay for. So
 over Bluetooth the installer explains this and exits (code 8). With the cable plugged in, the keyboard
 switches to USB and globe works.
 
@@ -335,15 +375,17 @@ switches to USB and globe works.
 
 | Item | Status |
 |---|---|
-| kbdhid and the Fn bit (`tests/FnRemapTests.c`) | Windows modelled as kbdhid 10.0.26100.9818 works (usage diff; an untranslatable usage stops the translation and skips the state update): 1.2.0.0's reports reproduce the stuck Ctrl of 5 December and the stuck A/X of 4 December; the 1.3.0.0 reports release every key; 2 x 20,000 random globe/modifier/key sequences (Left Ctrl and F24) keep Windows equal to the keyboard with no failed translation; `FnMapping=None` is Windows' own behaviour; the opt-in trace holds no key codes |
-| Report-rewriting and descriptor parser (`src/FnRemap.c`) | 46 unit tests in all, 476,767 checks, built with AddressSanitizer: A3203 layout (published dump and the keyboard's own 207-byte descriptor), the real Bluetooth descriptor (Fn on 0xFF01, the constant FF00:0003 byte never taken as Fn, no F24 slot, battery report untouched), Fn alone, Fn+K, release orders (no stuck Ctrl), real Ctrl held, other reports untouched byte for byte, short reports, F24 array and bitmap, rollover, long reports, malformed descriptors, 20,000 fuzzed descriptors |
-| Key-state guard (`src/FnRemap.c`) | globe down then up leaves Ctrl up; a lost release is fixed by the next poll; a stale poll never undoes a newer report; a replayed globe report does not keep Ctrl down; all-keys-up on stop or removal; `FnMapping=None` releases an added Ctrl; keyboards whose GET_REPORT fails or ignores Fn; 3,000 random sequences with lost reports through the queue never end with Ctrl held |
+| kbdhid and the Fn bit (`tests/FnRemapTests.c`) | Windows modelled as kbdhid 10.0.26100.9818 works (usage diff; an untranslatable usage stops the translation and skips the state update): 1.2.0.0's reports reproduce the stuck Ctrl of 5 December and the stuck A/X of 4 December; the 1.3.0.0 and later reports release every key; 3 x 20,000 random globe/modifier/key sequences (Left Ctrl, F24 and None) keep Windows equal to the keyboard with no failed translation; `FnMapping=None` drops the Fn bit too, so no key sticks (Windows' own driver leaves keys typed with globe held down); the opt-in trace holds no key codes |
+| Report-rewriting and descriptor parser (`src/FnRemap.c`) | 48 unit tests in all, 571,952 checks, built with AddressSanitizer: A3203 layout (published dump and the keyboard's own 207-byte descriptor), the real Bluetooth descriptor (Fn on 0xFF01, the constant FF00:0003 byte never taken as Fn, no F24 slot, battery report untouched), Fn alone, Fn+K, release orders (no stuck Ctrl), real Ctrl held, other reports untouched byte for byte, short reports, F24 array and bitmap, rollover, long reports, malformed descriptors, 20,000 fuzzed descriptors |
+| Key-state guard (`src/FnRemap.c`) | globe down then up leaves Ctrl up; a lost release is fixed by two agreeing polls; polls never press a key and never act before GET_REPORT has shown globe; ten-minute holds against bad GET_REPORT answers are never cut; a stale poll never undoes a newer report; a replayed globe report does not keep Ctrl down; all-keys-up on stop or removal; `FnMapping=None` releases an added Ctrl; keyboards whose GET_REPORT fails or ignores Fn; 3,000 random sequences with lost reports through the queue never end with Ctrl held |
 | Install script's confirmation and key release (`tests/Test-SetupScripts.ps1`) | 53 checks in PowerShell 5.1 and 7: press and release confirms only after Ctrl stays up for 1.5 s; Ctrl still held after the release, or no release within 5 s, fails; only the cable keyboard counts; the list of key-ups; the 10-minute SYSTEM task and the pinned hash are still there; the revert goes through the safety task (1 hour limit), slow children are left to finish (checked with a real child process), the uninstall runs one at a time and exits 0 when nothing is left, `-Diagnostics` prints the trace |
 | Driver DLL | x64 and ARM64 build warning-free (`/W4 /WX`) against UMDF 2.15, export `FxDriverEntryUm`, right machine type, no CRT DLL dependency |
 | INF | InfVerif: valid (including hardware-submission rules) |
 | Install and uninstall scripts | parse in Windows PowerShell 5.1 and PowerShell 7; the helper compiles in both; without admin: device listing through cfgmgr32 (0.1 s), the first half of the install up to staging, catalog building, child-process capture with time limit, the safety task's XML format, QuickEdit switch-off |
-| Install on real hardware | 4 December 2026 (1.1) and 5 December 2026 (1.2.0.0, direct port): installs, loads, keyboard child starts, descriptor parsed (Fn bit 65 as expected), globe gives Left Ctrl down, never up (cause: see "Stuck Ctrl: the cause"). Driver 1.3.0.0 is the fix, **not yet run live**. |
-| GET_REPORT answer of a live keyboard, loading with Secure Boot on, the 1.3.0.0 trace of a globe tap | **not yet**: needs the user present (run the install with `-Diagnostics`). |
+| Install on real hardware | 4 December 2026 (1.1) and 5 December 2026 02:21 (1.2.0.0, DLL `AA82072D...`, direct port): installs, loads, keyboard child starts, descriptor parsed (Fn bit 65 as expected), globe gives Left Ctrl down, never up (cause: see "Stuck Ctrl: the cause"). 1.3.0.0 and 1.4.0.0 carry the fix, **not yet run live**. |
+| kbdhid skipping its state update on a failed translation | re-checked in this PC's `kbdhid.sys` with `dumpbin /disasm` (see "Which build failed") |
+| Driver 1.4.0.0 package | x64 and ARM64 build warning-free; 571,952 unit checks (ASan); setup-script tests 53/53 in PowerShell 5.1 and 7; InfVerif valid; per-PC signing dry run without admin (DLL and catalog signed, catalog holds both hashes, test certificate and key deleted) |
+| GET_REPORT answer of a live keyboard, loading with Secure Boot on, the 1.4.0.0 trace of a globe tap | **not yet**: needs the user present (run the install with `-Diagnostics`). |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard
 (report 1, 10 bytes, key array at data bit 16, Fn page 0x00FF usage 3 at data bit 65), the keyboard's
