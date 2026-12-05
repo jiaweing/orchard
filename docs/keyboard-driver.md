@@ -14,9 +14,12 @@ scripts with their C# helper, tests).
 ## What it does
 
 - Every ordinary key, media key and Apple vendor report reaches Windows exactly as the keyboard sends it.
-- When the globe key is down, the driver also sets the Left Ctrl bit (or adds F24) in the same keyboard
-  report. When globe is released, the next report goes up untouched. Each report is a full snapshot of
-  the keys held, and the driver rewrites each one on its own.
+- When the globe key is down, the driver sets the Left Ctrl bit (or adds F24) in the same keyboard
+  report **and clears the Fn bit itself**, because Windows cannot translate that bit and, when it is
+  there, misses the next release (see "Stuck Ctrl: the cause, found on 5 December 2026"). When globe is
+  released, the next report goes up untouched. Each report is a full snapshot of the keys held, and the
+  driver rewrites each one on its own. With `FnMapping=None` every report goes up untouched, exactly as
+  with Windows' own driver.
 - **A lost report cannot leave Ctrl held** (the key-state guard, added after the first live test; see
   "Stuck Ctrl on 4 December 2026" below). While globe is held, the driver asks the keyboard for its
   current keys (HID GET_REPORT) every 250 ms and sends that state up if Windows was told something else.
@@ -30,7 +33,10 @@ scripts with their C# helper, tests).
   `OrchardFnLayout`, `OrchardFnLayoutValid` under the device's hardware key), and, when they change, the
   guard's counters (`OrchardGuardStats`: polls, failed or stale polls, corrections of lost reports,
   all-keys-up reports, USB read failures, queue drops), for troubleshooting. The last keyboard report
-  is kept in memory only, to resend or release it.
+  is kept in memory only, to resend or release it. Only with the installer's `-Diagnostics` switch
+  (registry `DiagTrace=1`) does it also write `OrchardTrace`: the last 48 reports as time, source,
+  report ID, length and the Fn bit in and out. No key codes, no other bits. The switch is turned off
+  again after a confirmed install.
 
 ### How it sits in Windows
 
@@ -78,22 +84,47 @@ What the evidence shows:
   collection (checked on the Bluetooth one, the keyboard was no longer on USB) returns
   `7:E0, 7:E, FF01:3` for "Left Ctrl, a key and Fn", so the Ctrl break is not lost behind the
   untranslatable Fn usage.
-- **Ctrl coming back within 2 s is kbdhid's own auto-repeat.** kbdhid repeats the keys of the last report
-  it received until a newer report says otherwise. So the evidence means one thing: the report that said
-  "globe released" (and later the releases of A and X) never reached Windows. Windows' own driver ignores
-  the Fn bit, so with it the same loss goes unnoticed; with this driver it leaves Ctrl held for good. The
-  first driver had no way to recover: the keyboard sends reports only on change, and the driver sent
-  nothing on removal, so the keys stayed held even after it was gone.
-- **During the test a sibling USB hub was failing.** A Genesys hub (05E3:0610) on the same parent hub as
-  the keyboard (both on Hub_#0005, ports 4 and 1) was surprise-removed and re-added every 3 to 4 seconds
-  (Kernel-PnP event 1010, dozens of times up to 20:41). That is the most likely source of lost interrupt
-  transfers, but it could not be proved without a USB trace.
+- At the time this was read as lost reports (a failing Genesys hub next to the keyboard), and driver
+  1.2.0.0 added the key-state guard for that. **That theory was wrong**: see the next section.
 
 What changed (driver 1.2.0.0): the key-state guard above, an all-keys-up report on query-remove,
 query-stop, surprise removal, D0 exit and reader failure, and the `FnMapping` resend. The installer now
 confirms with globe pressed and released on its own (read from the cable keyboard by Raw Input, so no
 app such as Notion can take it as a shortcut), then checks for 1.5 s that Windows lets go of Left Ctrl,
 and reverts at once if not.
+
+### Stuck Ctrl: the cause, found on 5 December 2026
+
+The second live test (driver 1.2.0.0, keyboard plugged straight into the PC, no hub, Bluetooth unused)
+failed the same way: one globe press and release, Windows got Left Ctrl down and never up, and the
+guard's polls did not help. So no report was being lost. The cause is in how Windows' kbdhid handles
+the Fn bit, read in this PC's `kbdhid.sys` and `hidparse.sys` (10.0.26100.9818) with Microsoft's public
+symbols:
+
+1. For each report kbdhid gets the list of usages that are on (`HidP_GetUsagesEx`). The vendor Fn usage
+   FF:0003 sits in the keyboard collection's report 1, so it is in that list, after Left Ctrl.
+2. kbdhid diffs the list with the one it kept from the previous report and translates the breaks, then
+   the makes, with `HidP_TranslateUsageAndPagesToI8042ScanCodes`. hidparse translates only usage pages
+   0x07 (keyboard) and 0x0C (consumer). For any other page it stops at once with
+   `HIDP_STATUS_I8042_TRANS_UNKNOWN`, and by then the usages before it (Left Ctrl) are already queued.
+3. When that call fails, kbdhid skips the step that stores the new list as "previous".
+
+So the globe-down report (Ctrl + Fn) gave Windows a Ctrl press, but kbdhid kept "nothing held" as the
+previous state. The globe-up report ("nothing held") then diffed as no change, and no Ctrl release was
+ever made. That explains everything seen: Ctrl stuck after one tap; a hand-sent Ctrl key-up undone by
+the next report while globe was held (every such report diffs against the stale state and presses Ctrl
+again); A and X stuck on 4 December (typed with globe held, so their releases were lost the same way).
+The guard could not help, because the keyboard's true state was exactly what Windows had been sent.
+On 5 December it was not `FnMapping=None` that released Ctrl (the last report had globe up, so there was
+nothing to resend) but the installer's key-ups. Windows' own driver does the same with the Fn bit, but
+there a globe press alone queues nothing, so it goes unnoticed (a key released while globe is held
+stays "held" without auto-repeat).
+
+What changed (driver 1.3.0.0): whenever the driver maps globe, it **clears the Fn bit** in the report it
+sends up, so kbdhid sees only usages it can translate. The kill-switch resend for `FnMapping=None` goes
+without the Fn bit too. The unit tests now model kbdhid as it really works (usage diff, a failed
+translation skips the state update) instead of "Windows holds the last report". They reproduce the
+1.2.0.0 failure (Ctrl and A/X stuck) and show the new reports release every key.
 
 ## How the signing works
 
@@ -163,10 +194,20 @@ Two more safety nets:
 - Before installing, the script registers a SYSTEM scheduled task, **"Orchard keyboard driver safety
   revert"**, that removes the driver **10 minutes later and at the next start-up** unless the install was
   confirmed. If the PC restarts mid-install, the driver still comes off. Confirmation deletes the task.
-- Closing the script window while the install is unconfirmed sets `FnMapping=None`, releases the
-  modifiers and starts the safety task **at once**. Ctrl+C and Ctrl+Break are ignored meanwhile, so a
-  stray C typed while Ctrl is held cannot kill the script half-way (in the first live test the script
-  stopped logging 30 s into the confirmation and the driver stayed on for 10 minutes).
+- Closing the script window while the install is unconfirmed sets `FnMapping=None`, asks the safety task
+  to start **at once** (without waiting for `schtasks`, which on a busy PC can take longer than the few
+  seconds Windows gives a closing window), and releases the modifiers. The task's 10-minute and start-up
+  triggers stay armed whatever happens. Ctrl+C and Ctrl+Break are ignored meanwhile, so a stray C typed
+  while Ctrl is held cannot kill the script half-way.
+- A revert first sets `FnMapping=None` and sends key-ups, then **hands the removal to the SYSTEM safety
+  task** and follows its log in the window. Closing the window from then on does not stop the removal.
+  On 5 December the PC was so busy that the removal took 8 minutes (3.5 of them just starting
+  PowerShell), so the wait is up to 25 minutes, the task may run for an hour, and nothing in the removal
+  is killed for being slow. If the task cannot be started, the script runs the uninstall itself.
+- The uninstall script runs one copy at a time (a later run waits for the earlier one), and a run that
+  finds everything already removed exits 0. It also works when its helper file is already gone (it then
+  skips only the device check and the key-ups). On 5 December a second, late safety-task run failed for
+  exactly that reason.
 - Whenever the script reverts or fails, it sends key-ups for Ctrl, Shift, Alt and Win (and any other key
   Windows thinks is held). The uninstall script does the same in a user session, and sets
   `FnMapping=None` before it starts removing.
@@ -189,11 +230,22 @@ also stall on a busy PC. The script now:
   Secure Boot state from the registry, and creates the safety task with `schtasks.exe` instead of the
   WMI-based ScheduledTasks cmdlets;
 - puts a time limit on everything that can block: device queries (20 s), pnputil and driver binds
-  (5 min), the WinUSB bind (3 min), the uninstall or revert script (10 min), event-log reads (30 s);
+  (5 min), the WinUSB bind (3 min), event-log reads (30 s). The removal is the exception: it is never
+  cut short (the window follows it for up to 25 minutes, then leaves it running; `pnputil
+  /delete-driver` gets 15 minutes before the uninstall script stops waiting for it);
 - shows its window again (restores and flashes it) for the confirmation if it was minimised or hidden.
 
 Options: `-FnMapping F24` (or `None`) to start with another mapping; `-ConfirmSeconds 120`; `-Force` to
-install despite another keyboard driver (not recommended); `-SkipWinUsb` to leave MI_00 alone.
+install despite another keyboard driver (not recommended); `-SkipWinUsb` to leave MI_00 alone;
+`-Diagnostics` to log the driver's report trace (report IDs, lengths and the Fn bit only) and guard
+counters at the end of the check:
+
+```powershell
+Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Diagnostics'
+```
+
+In the trace, a globe tap with the fix in place reads `int id=01 len=10 fn=1>0 LeftCtrl` (Fn arrived,
+did not go up to Windows) followed by `int id=01 len=10 fn=0>0 LeftCtrl` (the release).
 
 Exit codes: 0 installed and confirmed; 1 failed (undone); 2 DLL hash mismatch; 3 signing failed;
 4 another keyboard driver found; 5 not Windows 11 or not x64/ARM64; 6 needs admin; 8 keyboard not on
@@ -232,7 +284,9 @@ keyboard if needed), checks the keyboard is back on Windows' own driver, removes
 of MI_00 if that binding carries Orchard's interface GUID: it deletes `DeviceInterfaceGUIDs` and
 removes the device node, so Windows detects MI_00 again with its normal driver (on the A3203 that is
 HidUsb, which fails on it with Code 10, as before). This also takes away Orchard's battery reading over
-USB. It only touches what Orchard created. Exit code 0 means everything is gone.
+USB. It only touches what Orchard created. Exit code 0 means everything is gone, including when an
+earlier run had already removed it all. Only one copy runs at a time; a second one waits (up to 30
+minutes) for the first.
 
 The install script's own revert and the safety task run the same script with `-KeepWinUsb`: they never
 bind MI_00 before a confirmed install, so they leave it as it was. It uses the same no-WMI, time-limited
@@ -281,14 +335,15 @@ switches to USB and globe works.
 
 | Item | Status |
 |---|---|
-| Report-rewriting and descriptor parser (`src/FnRemap.c`) | 40 unit tests, 371,181 checks, built with AddressSanitizer: A3203 layout (published dump and the keyboard's own 207-byte descriptor), the real Bluetooth descriptor (Fn on 0xFF01, the constant FF00:0003 byte never taken as Fn, no F24 slot, battery report untouched), Fn alone, Fn+K, release orders (no stuck Ctrl), real Ctrl held, other reports untouched byte for byte, short reports, F24 array and bitmap, rollover, long reports, malformed descriptors, 20,000 fuzzed descriptors |
+| kbdhid and the Fn bit (`tests/FnRemapTests.c`) | Windows modelled as kbdhid 10.0.26100.9818 works (usage diff; an untranslatable usage stops the translation and skips the state update): 1.2.0.0's reports reproduce the stuck Ctrl of 5 December and the stuck A/X of 4 December; the 1.3.0.0 reports release every key; 2 x 20,000 random globe/modifier/key sequences (Left Ctrl and F24) keep Windows equal to the keyboard with no failed translation; `FnMapping=None` is Windows' own behaviour; the opt-in trace holds no key codes |
+| Report-rewriting and descriptor parser (`src/FnRemap.c`) | 46 unit tests in all, 476,767 checks, built with AddressSanitizer: A3203 layout (published dump and the keyboard's own 207-byte descriptor), the real Bluetooth descriptor (Fn on 0xFF01, the constant FF00:0003 byte never taken as Fn, no F24 slot, battery report untouched), Fn alone, Fn+K, release orders (no stuck Ctrl), real Ctrl held, other reports untouched byte for byte, short reports, F24 array and bitmap, rollover, long reports, malformed descriptors, 20,000 fuzzed descriptors |
 | Key-state guard (`src/FnRemap.c`) | globe down then up leaves Ctrl up; a lost release is fixed by the next poll; a stale poll never undoes a newer report; a replayed globe report does not keep Ctrl down; all-keys-up on stop or removal; `FnMapping=None` releases an added Ctrl; keyboards whose GET_REPORT fails or ignores Fn; 3,000 random sequences with lost reports through the queue never end with Ctrl held |
-| Install script's confirmation and key release (`tests/Test-SetupScripts.ps1`) | 43 checks in PowerShell 5.1 and 7: press and release confirms only after Ctrl stays up for 1.5 s; Ctrl still held after the release, or no release within 5 s, fails; only the cable keyboard counts; the list of key-ups; the 10-minute SYSTEM task and the pinned hash are still there |
+| Install script's confirmation and key release (`tests/Test-SetupScripts.ps1`) | 53 checks in PowerShell 5.1 and 7: press and release confirms only after Ctrl stays up for 1.5 s; Ctrl still held after the release, or no release within 5 s, fails; only the cable keyboard counts; the list of key-ups; the 10-minute SYSTEM task and the pinned hash are still there; the revert goes through the safety task (1 hour limit), slow children are left to finish (checked with a real child process), the uninstall runs one at a time and exits 0 when nothing is left, `-Diagnostics` prints the trace |
 | Driver DLL | x64 and ARM64 build warning-free (`/W4 /WX`) against UMDF 2.15, export `FxDriverEntryUm`, right machine type, no CRT DLL dependency |
 | INF | InfVerif: valid (including hardware-submission rules) |
 | Install and uninstall scripts | parse in Windows PowerShell 5.1 and PowerShell 7; the helper compiles in both; without admin: device listing through cfgmgr32 (0.1 s), the first half of the install up to staging, catalog building, child-process capture with time limit, the safety task's XML format, QuickEdit switch-off |
-| Install on real hardware | 4 December 2026: installs, loads, keyboard child starts, descriptor parsed (Fn bit 65 as expected). Ctrl then stuck (see "Stuck Ctrl on 4 December 2026"); driver 1.2.0.0 is the fix, not yet run live. |
-| GET_REPORT answer of a live keyboard, globe press and release reports on the wire, loading with Secure Boot on | **not yet**: needs the user present. |
+| Install on real hardware | 4 December 2026 (1.1) and 5 December 2026 (1.2.0.0, direct port): installs, loads, keyboard child starts, descriptor parsed (Fn bit 65 as expected), globe gives Left Ctrl down, never up (cause: see "Stuck Ctrl: the cause"). Driver 1.3.0.0 is the fix, **not yet run live**. |
+| GET_REPORT answer of a live keyboard, loading with Secure Boot on, the 1.3.0.0 trace of a globe tap | **not yet**: needs the user present (run the install with `-Diagnostics`). |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard
 (report 1, 10 bytes, key array at data bit 16, Fn page 0x00FF usage 3 at data bit 65), the keyboard's
