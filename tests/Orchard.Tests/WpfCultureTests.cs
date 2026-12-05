@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Orchard.UI;
 
@@ -43,8 +42,20 @@ public class WpfCultureTests
         }
     }
 
-    private static string RepoRoot([CallerFilePath] string here = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+    // From the test's output folder up to the folder with Orchard.slnx (CI builds map source paths to /_/,
+    // so the caller's file path cannot be used).
+    private static string RepoRoot()
+    {
+        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            if (File.Exists(Path.Combine(d.FullName, "Orchard.slnx")))
+            {
+                return d.FullName;
+            }
+        }
+
+        throw new DirectoryNotFoundException("Orchard.slnx not found above " + AppContext.BaseDirectory);
+    }
 
     private static void RunSta(Action body)
     {
