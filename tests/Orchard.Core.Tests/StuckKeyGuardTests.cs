@@ -322,4 +322,55 @@ public class StuckKeyGuardTests
         engine.ReleaseAll();
         Assert.Equal("pass", Hook(LWin, true, 2000));
     }
+
+    [Fact]
+    public void Defaults_GiveTheHookASecond_AndUnvouchedKeysHalfAMinute()
+    {
+        var defaults = new StuckKeyGuard();
+        Assert.Equal(1_000, defaults.ReleaseDelayMs);
+        Assert.Equal(30_000, defaults.IdleReleaseMs);
+    }
+
+    /// <summary>
+    /// Jia Wei's set-up: Option = Windows key, Command = Alt (SwapCommandOption), Right Option = Fn, globe = Left
+    /// Ctrl from the keyboard driver. Globe held for ten minutes with Command chords in between, guard timer
+    /// every 250 ms with the shipped timings: the guard never lets go of anything that is held, and Left Ctrl
+    /// passes through untouched (Orchard does not remap it, so the guard never holds it).
+    /// </summary>
+    [Fact]
+    public void GlobeAsLeftCtrl_HeldForTenMinutes_IsNeverCut()
+    {
+        var settings = new KeyboardSettings { ModifierLayout = ModifierLayout.SwapCommandOption, FnSubstitute = FnSubstitute.RightOption };
+        var e = new KeyRemapEngine(settings);
+        var g = new StuckKeyGuard();
+        var c = new KeyDeviceCorrelator();
+        string Key(ushort vk, bool up, long t)
+        {
+            var raw = new RawKeyEvent(Apple, Make(vk), RawVk(vk), up, t) { E0 = vk is LWin or RWin or RControl or RMenu };
+            c.AddRaw(raw with { Sequence = g.OnRawKey(raw) });
+            var input = new KeyInput(vk, Make(vk), up);
+            c.Resolve(Make(vk), vk, up, t);
+            g.OnHookKey(input, t);
+            IReadOnlyList<KeyOutput> missed = g.CheckBeforeEvent(e, c.LastMatchSequence);
+            return (missed.Count > 0 ? "guard [" + string.Join(" ", missed) + "] " : string.Empty) + e.Process(input, KeySource.Apple);
+        }
+
+        Assert.Equal("pass", Key(LControl, false, 1000)); // globe down: the driver sends Left Ctrl
+        for (long t = 1250; t < 601_000; t += 250)
+        {
+            if (t % 60_000 == 0)
+            {
+                // Ctrl + Command + C now and then: Command is Alt here, and nothing the guard does on the way.
+                Assert.DoesNotContain("guard", Key(LWin, false, t), StringComparison.Ordinal);
+                Assert.DoesNotContain("guard", Key('C', false, t + 50), StringComparison.Ordinal);
+                Assert.DoesNotContain("guard", Key('C', true, t + 100), StringComparison.Ordinal);
+                Assert.DoesNotContain("guard", Key(LWin, true, t + 150), StringComparison.Ordinal);
+            }
+
+            Assert.Empty(g.CheckOnTimer(e, t));
+        }
+
+        Assert.True(g.IsPhysicallyDown(LControl));
+        Assert.Equal("pass", Key(LControl, true, 601_000)); // globe up
+    }
 }

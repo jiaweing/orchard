@@ -38,7 +38,10 @@ public sealed class StuckKeyGuard
     private long reinstallBackoffMs = InitialReinstallBackoffMs;
     private long nextReinstallAllowed;
 
-    public StuckKeyGuard(long releaseDelayMs = 300, long idleReleaseMs = 5_000, long hookSilenceMs = 1_500)
+    // A safety net only: a key is released by the timer only after Raw Input saw it go up (plus the delay for the
+    // hook's own key-up), or, for keys Raw Input never saw at all, after half a minute without any keyboard
+    // input. A key Raw Input shows as held is never released, however long it is held.
+    public StuckKeyGuard(long releaseDelayMs = 1_000, long idleReleaseMs = 30_000, long hookSilenceMs = 1_500)
     {
         ReleaseDelayMs = releaseDelayMs;
         IdleReleaseMs = idleReleaseMs;
