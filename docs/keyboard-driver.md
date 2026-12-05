@@ -5,8 +5,10 @@ it. This small driver fixes that for the **Magic Keyboard USB-C (2024) connected
 (PID 0x0320), and the Touch ID models (PID 0x0321, and 0x0322 with numeric keypad). The globe key works
 as **Left Ctrl** by default, or as **F24** so Orchard's Fn layer ("treat F24 as Fn") can use it.
 
-Over **Bluetooth** the globe key keeps doing nothing. A user-mode driver cannot reach it there; see
-"Bluetooth" below for why.
+Over **Bluetooth**, driver **1.5.0.0** (not yet run live) puts the same user-mode DLL on the keyboard's
+Bluetooth HID collection in place of Windows' kbdhid, with the same Fn rewriting and guard. It is
+installed separately, with the cable unplugged (`-Transport Bluetooth`); see "Bluetooth" below. The
+cable path is unchanged from 1.4.0.0.
 
 Files: `drivers/keyboard/` (driver source, INF, prebuilt x64 and ARM64 DLLs, install and uninstall
 scripts with their C# helper, tests).
@@ -285,9 +287,36 @@ In the trace, a globe tap with the fix in place reads `int id=01 len=10 fn=1>0 L
 did not go up to Windows) followed by `int id=01 len=10 fn=0>0 LeftCtrl` (the release).
 
 Exit codes: 0 installed and confirmed; 1 failed (undone); 2 DLL hash mismatch; 3 signing failed;
-4 another keyboard driver found; 5 not Windows 11 or not x64/ARM64; 6 needs admin; 8 keyboard not on
-USB (also when it is on Bluetooth only); 9 Windows did not start the driver (undone); 10 not confirmed
-in time (undone); 11 Left Ctrl stayed held after the release (driver removed at once, keys released).
+4 another keyboard driver found; 5 not Windows 11 or not x64/ARM64; 6 needs admin; 8 keyboard not found
+(on the cable, or over Bluetooth for `-Transport Bluetooth`); 9 Windows did not start the driver
+(undone); 10 not confirmed in time (undone); 11 Left Ctrl stayed held after the release (driver removed
+at once, keys released).
+
+`-Transport`: `Auto` (default, also what the app's Keyboard tab runs) and `Usb` install for the cable,
+exactly as 1.4.0.0; with the keyboard on Bluetooth only they exit with code 8 and point to the
+Bluetooth preview. `Bluetooth` installs the Bluetooth driver and must be asked for by name. The
+package signed on the PC covers **one transport**: the installer drops the other transport's model lines
+from the INF before it builds the catalog, so a cable install never touches the Bluetooth keyboard and
+the reverse. A new install replaces the previous one, so switching between cable and Bluetooth means
+running the installer again.
+
+### Install for Bluetooth (driver 1.5.0.0, not yet run live)
+
+1. Unplug the keyboard's cable, switch it on, and check it types over Bluetooth.
+2. Run (one line):
+
+   ```powershell
+   Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Transport Bluetooth -Diagnostics'
+   ```
+
+3. When it says **CONFIRM ON THE APPLE KEYBOARD**, press the **globe key once and let go** on its own,
+   within 90 seconds, then leave the keyboards alone for 2 seconds. The check reads the key from the
+   keyboard device the driver creates (`...&Col01&Col01`), so it proves the key went through the driver.
+4. If the Apple keyboard stops typing at any point, **plug in its USB-C cable**: the keyboard switches
+   to USB and types at once on Windows' own driver (the Bluetooth package has no USB lines). The install
+   undoes itself if it is not confirmed within 90 seconds; the safety task also removes it after 10
+   minutes or at the next start-up. A Bluetooth collection that is not connected at removal time is
+   reset by the uninstall script, so the next connection gets Windows' own driver.
 
 ## Choosing what globe does
 
@@ -333,29 +362,63 @@ helpers as the installer.
 
 Over Bluetooth the keyboard's report 1 has the same layout as over USB (Fn at byte 9, mask 0x02, on
 page 0xFF01 instead of 0x00FF). The keyboard's real Bluetooth descriptor is in the tests, and the
-driver's rewriter handles it. The problem is that no user-mode driver can sit where that report passes
-through. These are all the places a driver could attach on the Bluetooth stack
-(BthEnum, then HidBth + HIDClass, then a keyboard collection per HID collection, then kbdhid):
+driver's rewriter handles it. The Bluetooth stack is BthEnum, then HidBth + HIDClass, then one HID
+collection per top-level collection (`...&Col01` keyboard, `...&Col02` battery), then kbdhid on Col01.
+
+**Driver 1.5.0.0** sits on the keyboard collection Col01 in place of kbdhid, with the same stack as on
+USB (HIDClass + mshidumdf, WUDFRd + OrchardKeyboard.dll) but no USB dispatcher:
+
+| Layer on `HID\{00001124...}_VID&0001004c_PID&0320&Col01` (top to bottom) | Whose | Job |
+|---|---|---|
+| kbdhid, kbdclass (on the child `...&Col01&Col01`) | Microsoft | turn keyboard reports into key strokes |
+| HIDClass + mshidumdf | Microsoft (in-box) | the driver's own HID device, one keyboard collection plus a small guard collection |
+| WUDFRd + **OrchardKeyboard.dll** | Microsoft (in-box) + Orchard | opens the collection below (`WdfIoTargetOpenLocalTargetByFile`), reads one report at a time, rewrites Fn with the same code and guard as on USB, answers HIDClass |
+| HIDClass collection, HidBth | Microsoft | the keyboard over Bluetooth |
+
+- **Descriptor:** HIDClass hands a collection only that collection's reports, so the driver needs the
+  keyboard collection's own descriptor. It takes the keyboard's descriptor from the SDP record Windows
+  caches (`BTHPORT\Parameters\Devices\<address>\CachedServices`, attribute 0x0206; the address comes
+  from the parent device), keeps the keyboard collection (with the global items in force before it) and
+  adds a vendor feature collection (page 0xFF00, report ID 0xFE or the next free one) answered by the
+  driver itself. For the A3203 there is a built-in copy if the record cannot be read. Because the
+  descriptor has two collections, HIDClass names the keyboard child `...&Col01&Col01`, which never
+  matches the INF's `...&Col01` lines, so the driver never loads on its own child.
+- **Why this place works when a user-mode reader does not:** opening the keyboard collection from an
+  app fails with "access denied", but that refusal comes from kbdhid and kbdclass (checked in this
+  PC's `kbdhid.sys` and `kbdclass.sys`); HIDClass itself checks only sharing (and SeTcb for user-mode
+  callers). With this driver in place of kbdhid, nothing above HIDClass refuses the open, and the
+  driver opens it through its own device stack with a file object, as HIDClass requires for collection
+  devices.
+- **Reads:** one read pending at a time, so a release can never overtake its press. A failed read sends
+  all-keys-up and retries after 50 ms, 250 ms, then 1 s. The guard's GET_REPORT polls go to the
+  collection below as `IOCTL_HID_GET_INPUT_REPORT`. Feature, output and string requests from above are
+  passed down; the guard collection's feature report is answered locally.
+- **Diagnostics:** `OrchardTransport` (next to `OrchardFnLayout`) reads, for example,
+  `bluetooth descriptor=sdp guardreport=0xFE open=0x00000000 vid=0x004C pid=0x0320`. `open` is the
+  status of opening the collection below; the installer prints it when the device does not start.
+
+What is proven and what is not: the descriptor handling, the SDP parser and the Bluetooth report
+pipeline are unit-tested (`tests/BtHidTests.c`, with the keyboard's real SDP record, 46,538 checks under
+AddressSanitizer, 40,000 fuzz rounds). **Not yet run live:** whether HIDClass starts mshidumdf on top of
+its own collection device, and whether the open and reads through the UMDF reflector succeed. If either
+fails, the install stops at "Windows did not start the keyboard on the new driver" and undoes itself.
+
+Places that remain closed to a user-mode driver (Orchard adds no kernel code and does not use test
+signing):
 
 | Where | Why UMDF cannot do it |
 |---|---|
 | Replace HidBth (function driver on `BTHENUM\{00001124...}_VID&0001004C_PID&0320`) | It would have to talk L2CAP to the keyboard. That is done with Bluetooth request blocks: internal IOCTLs (`IOCTL_INTERNAL_BTH_SUBMIT_BRB`) whose data is a kernel pointer. UMDF can only send internal IOCTLs that carry plain buffers (the "Others" style is KMDF-only), and Windows offers no user-mode L2CAP (its Bluetooth sockets do RFCOMM only). |
 | Lower filter between HidBth and BthEnum (where Sager1145/magic-keyboard-windows and mtoof/OpenMagicKeyboard sit) | It would receive those same request blocks, sent from HidBth's completion routines. The UMDF reflector cannot take pointer-carrying internal IOCTLs. Both projects use test-signed **kernel** filters here. |
 | Filter between kbdhid and HIDClass on the keyboard collection | MagicFn tried it: UMDF cannot return data into a read that kbdhid issues from the kernel. |
-| Function driver on the keyboard collection in place of kbdhid, feeding a virtual keyboard | HIDClass refuses user-mode readers on keyboard collections. On this PC, opening any keyboard or mouse collection for reading fails with "access denied" (error 5), even when sharing everything. Other collections give "sharing violation" (error 32) at most. So this is a hard rule, not a share conflict. UMDF's I/O comes from a user-mode host. |
 
-The other Bluetooth collections are no way round either: COL02 is only the battery report (0x90), and
-Fn exists only in report 1. The app cannot help either: over Bluetooth Windows' own kbdhid gets the
-report with the Fn usage, a globe press alone produces no key event at all, and no user-mode program
-may read the keyboard collection. Making globe work over Bluetooth needs a kernel filter. Without
-Microsoft's signature (attestation signing needs a paid EV code-signing certificate), Windows only
-loads that with test signing on, which Orchard does not use and never asks users to pay for. So
-over Bluetooth the installer explains this and exits (code 8). With the cable plugged in, the keyboard
-switches to USB and globe works.
+The app alone cannot do it either: over Bluetooth Windows' own kbdhid gets the report with the Fn
+usage, a globe press alone produces no key event at all, and kbdhid refuses apps that try to read the
+keyboard collection. COL02 is only the battery report (0x90).
 
 ## Limits
 
-- **USB only** (see "Bluetooth").
+- **Bluetooth is new in 1.5.0.0 and not yet run live** (see "Bluetooth"). One transport per install.
 - **Touch ID models untested.** PIDs 0x0321 and 0x0322 are in the INF (MI_01, the keyboard interface,
   as MagicFn uses for 0x0321). The driver reads each keyboard's own descriptor, and the confirmation
   step reverts the install if the keyboard does not type, but no Touch ID keyboard has been tried yet.
@@ -386,6 +449,9 @@ switches to USB and globe works.
 | kbdhid skipping its state update on a failed translation | re-checked in this PC's `kbdhid.sys` with `dumpbin /disasm` (see "Which build failed") |
 | Driver 1.4.0.0 package | x64 and ARM64 build warning-free; 571,952 unit checks (ASan); setup-script tests 53/53 in PowerShell 5.1 and 7; InfVerif valid; per-PC signing dry run without admin (DLL and catalog signed, catalog holds both hashes, test certificate and key deleted) |
 | GET_REPORT answer of a live keyboard, loading with Secure Boot on, the 1.4.0.0 trace of a globe tap | **not yet**: needs the user present (run the install with `-Diagnostics`). |
+| Driver 1.5.0.0 Bluetooth path (`tests/BtHidTests.c`) | 11 tests, 46,538 checks (ASan): transport from the hardware ID (USB IDs keep the USB path; the driver's own `&Col01&Col01` child is not Bluetooth), the keyboard's real 416-byte SDP record (descriptor 189 bytes, country 0x21, HID 1.11), the keyboard-plus-guard descriptor gives the same Fn layout as the whole-device descriptor (Fn bit 65, 10-byte report), free guard report ID, malformed and fuzzed records and descriptors, globe as Left Ctrl both ways and long holds through the Bluetooth descriptor |
+| Driver 1.5.0.0 package | x64 and ARM64 warning-free; INF valid (InfVerif) in full and as the one-transport INFs the installer makes; setup-script tests 97/97 in PowerShell 5.1 and 7, including: the USB install sections, model lines and WDF settings identical to 1.4.0.0, the cable package keeps only USB lines, Raw Input patterns for both transports |
+| Driver 1.5.0.0 over Bluetooth on real hardware | **not yet** |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard
 (report 1, 10 bytes, key array at data bit 16, Fn page 0x00FF usage 3 at data bit 65), the keyboard's

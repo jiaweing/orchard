@@ -5,6 +5,8 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+- Globe key driver 1.5.0.0 (preview, not yet run live): globe as Left Ctrl over **Bluetooth** too, still with no kernel code and no test signing. The same user-mode driver goes on the keyboard's Bluetooth HID collection in place of Windows' keyboard driver, reads the keyboard's reports from the collection below, takes the Fn bit out and sets Left Ctrl, with the same key-state guard as over the cable. Install it with the cable unplugged: `Install-OrchardKeyboardDriver.ps1 -Transport Bluetooth`. If the keyboard stops typing, plug in the cable; an unconfirmed install undoes itself. Over the cable the driver works exactly as 1.4.0.0; each install covers one transport. See docs/keyboard-driver.md, "Bluetooth".
+
 ## [0.3.2] - 2026-12-05
 
 Preview build. Fixes the crash in the settings window and the globe key driver's stuck Left Ctrl.
