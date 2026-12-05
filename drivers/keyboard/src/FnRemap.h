@@ -76,9 +76,21 @@ int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAY
 
 /*
  * Rewrites one input report in place (Report includes the report ID byte when the device uses IDs).
- * Pure function of the report and the mode: Fn pressed adds the mapped key, Fn released leaves the
- * report as the keyboard sent it, so no key can stay stuck. Reports with another ID, short reports and
+ * Pure function of the report and the mode: Fn pressed CLEARS the Fn bit and adds the mapped key, Fn
+ * released leaves the report as the keyboard sent it. Reports with another ID, short reports and
  * Mode == FnRemapNone are left alone. Returns 1 if the report changed.
+ *
+ * Why the Fn bit is cleared (the stuck Ctrl of 4 and 5 December 2026). Windows' kbdhid turns each report
+ * into a usage list (HidP_GetUsagesEx), diffs it against the list it kept from the last report, and
+ * translates the breaks, then the makes, to scan codes (HidP_TranslateUsageAndPagesToI8042ScanCodes).
+ * hidparse translates only usage pages 0x07 and 0x0C; any other page fails at once with
+ * HIDP_STATUS_I8042_TRANS_UNKNOWN, after the usages before it (Left Ctrl comes first) were already
+ * queued. On that failure kbdhid skips storing the new list as "previous". So with the Fn usage
+ * (FF:0003) in the report, Windows got Ctrl down but kept "nothing held" as the previous state, and the
+ * globe-up report (also "nothing held") looked like no change: no Ctrl break, ever. Keys pressed while
+ * globe was held lost their breaks the same way (A and X on 4 December). Checked in kbdhid.sys and
+ * hidparse.sys 10.0.26100.9818 with Microsoft's public symbols. Windows' own driver behaves the same,
+ * but there a globe press alone queues nothing, so it goes unnoticed.
  */
 int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length);
 

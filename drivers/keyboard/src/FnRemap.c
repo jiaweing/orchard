@@ -458,19 +458,18 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
         return 0; /* Fn up: the report goes up exactly as the keyboard sent it */
     }
 
+    /* The Fn bit itself never goes up while a mapping is active (see FnRemap.h, "Why the Fn bit is
+       cleared"): kbdhid cannot translate the vendor usage, and a report that carries it makes kbdhid
+       keep its old key state, so the releases in the next report are lost. */
+    SetBits(data, Layout->FnBit, Layout->FnSize, 0);
+
     if (Mode == FnRemapLeftCtrl) {
-        if (GetBits(data, Layout->LeftCtrlBit, 1)) {
-            return 0; /* the real Left Ctrl is down as well */
-        }
-        SetBits(data, Layout->LeftCtrlBit, 1, 1);
+        SetBits(data, Layout->LeftCtrlBit, 1, 1); /* no-op when the real Left Ctrl is down as well */
         return 1;
     }
 
     if (Mode == FnRemapF24) {
         if (Layout->F24Kind == FnRemapF24Bitmap) {
-            if (GetBits(data, Layout->F24Bit, 1)) {
-                return 0;
-            }
             SetBits(data, Layout->F24Bit, 1, 1);
             return 1;
         }
@@ -480,23 +479,22 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
             for (i = 0; i < Layout->ArrayCount; i++) {
                 uint32_t v = GetBits(data, Layout->ArrayBit + i * bits, bits);
                 if (v == Layout->ArrayF24Value) {
-                    return 0; /* already there */
+                    return 1; /* already there */
                 }
                 if (Layout->ArrayHasRollover && v == Layout->ArrayRolloverValue) {
-                    return 0; /* too many keys: the keyboard reports rollover, keep it */
+                    return 1; /* too many keys: the keyboard reports rollover, keep it */
                 }
                 if (v == Layout->ArrayEmptyValue && freeSlot == 0xFFFFFFFFu) {
                     freeSlot = i;
                 }
             }
-            if (freeSlot == 0xFFFFFFFFu) {
-                return 0; /* every slot taken: F24 waits until a key is released */
+            if (freeSlot != 0xFFFFFFFFu) {
+                SetBits(data, Layout->ArrayBit + freeSlot * bits, bits, Layout->ArrayF24Value);
             }
-            SetBits(data, Layout->ArrayBit + freeSlot * bits, bits, Layout->ArrayF24Value);
-            return 1;
+            return 1; /* every slot taken: F24 waits until a key is released */
         }
     }
-    return 0;
+    return 1; /* F24 mode without an F24 field: globe does nothing, as with Windows' own driver */
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -811,6 +809,11 @@ size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNR
     memcpy(raw, Guard->LastRaw, bytes);
     memcpy(Out, raw, bytes);
     FnRemapApply(Layout, Mode, Out, bytes);
+    if (Mode == FnRemapNone) {
+        /* The kill switch releases the added key with a report Windows can translate in full, so
+           kbdhid takes the new state at once (with the Fn bit in it, kbdhid would keep a stale state). */
+        SetBits(Out + (Layout->UsesReportIds ? 1 : 0), Layout->FnBit, Layout->FnSize, 0);
+    }
     if (memcmp(Out, Guard->LastSent, bytes) == 0) {
         Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, raw, bytes));
         memset(raw, 0, sizeof(raw));

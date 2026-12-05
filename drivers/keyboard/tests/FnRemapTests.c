@@ -276,7 +276,7 @@ TEST(LeftCtrl_FnAlone_SetsLeftCtrl)
     MakeReport(r, 0, NULL, 0, 1);
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
     CHECK_EQ(r[1], 0x01);
-    CHECK_EQ(r[9], 0x02); /* the vendor Fn bit stays; Windows ignores it */
+    CHECK_EQ(r[9], 0x00); /* the vendor Fn bit is cleared: kbdhid cannot translate it (see FnRemap.h) */
 }
 
 TEST(LeftCtrl_FnPlusK_IsCtrlK)
@@ -301,13 +301,14 @@ TEST(LeftCtrl_FnUp_ReportUnchanged)
     CHECK(memcmp(r, copy, sizeof(r)) == 0);
 }
 
-TEST(LeftCtrl_RealLeftCtrlHeld_NoChange)
+TEST(LeftCtrl_RealLeftCtrlHeld_OnlyFnCleared)
 {
     FNREMAP_LAYOUT l = Parse0320();
     uint8_t r[10];
     MakeReport(r, 0x01, NULL, 0, 1);
-    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
     CHECK_EQ(r[1], 0x01);
+    CHECK_EQ(r[9], 0x00);
 }
 
 TEST(LeftCtrl_OtherModifiersKept)
@@ -408,7 +409,7 @@ TEST(F24_UsesFirstFreeSlot_AndKeepsKeys)
     CHECK_EQ(r[7], 0x00);
 }
 
-TEST(F24_FullArrayOrRollover_Unchanged)
+TEST(F24_FullArrayOrRollover_OnlyFnCleared)
 {
     FNREMAP_LAYOUT l = Parse0320();
     uint8_t six[6] = { 4, 5, 6, 7, 8, 9 };
@@ -416,11 +417,13 @@ TEST(F24_FullArrayOrRollover_Unchanged)
     uint8_t r[10], copy[10];
     MakeReport(r, 0, six, 6, 1);
     memcpy(copy, r, 10);
-    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 0);
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 1);
     CHECK(memcmp(r, copy, 10) == 0);
     MakeReport(r, 0, roll, 6, 1);
     memcpy(copy, r, 10);
-    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 0);
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, 10), 1);
     CHECK(memcmp(r, copy, 10) == 0);
 }
 
@@ -434,7 +437,7 @@ TEST(F24_Release_RemovesF24)
     CHECK_EQ(r[3], 0); CHECK_EQ(r[4], 0);
 }
 
-/* Every modifier/button byte pair and random key arrays: only the mapped key may change. */
+/* Every modifier/button byte pair and random key arrays: only the mapped key and the Fn bit may change. */
 TEST(Property_OnlyMappedBitChanges)
 {
     FNREMAP_LAYOUT l = Parse0320();
@@ -456,12 +459,13 @@ TEST(Property_OnlyMappedBitChanges)
 
             FnRemapApply(&l, FnRemapLeftCtrl, r, 10);
             CHECK(r[1] == (uint8_t)(before[1] | (fn ? 1 : 0)));
-            CHECK(memcmp(r + 2, before + 2, 8) == 0);
+            CHECK(memcmp(r + 2, before + 2, 7) == 0);
+            CHECK(r[9] == (uint8_t)(before[9] & ~0x02)); /* Fn never goes up; other buttons untouched */
             CHECK(r[0] == 1);
 
             memcpy(r, before, 10);
             FnRemapApply(&l, FnRemapF24, r, 10);
-            CHECK(r[1] == before[1] && r[2] == before[2] && r[9] == before[9]);
+            CHECK(r[1] == before[1] && r[2] == before[2] && r[9] == (uint8_t)(before[9] & ~0x02));
             if (!fn) {
                 CHECK(memcmp(r, before, 10) == 0);
             } else {
@@ -717,7 +721,7 @@ TEST(Bluetooth_LeftCtrl_FnPlusK_AndRelease)
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
     CHECK_EQ(r[1], 0x01);
     CHECK_EQ(r[3], 0x0E);
-    CHECK_EQ(r[9], 0x0A);
+    CHECK_EQ(r[9], 0x08); /* Fn cleared, Lock kept */
     MakeReport(r, 0, &k, 1, 0);
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
     CHECK_EQ(r[1], 0x00);
@@ -730,7 +734,8 @@ TEST(Bluetooth_F24Mode_And_BatteryReport_Untouched)
     uint8_t battery[3] = { 0x90, 0x03, 0x5D };
     MakeReport(r, 0, NULL, 0, 1);
     memcpy(copy, r, sizeof(r));
-    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, sizeof(r)), 0); /* no F24 slot on Bluetooth: report unchanged */
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapF24, r, sizeof(r)), 1); /* no F24 slot on Bluetooth: only Fn cleared */
     CHECK(memcmp(r, copy, sizeof(r)) == 0);
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, battery, sizeof(battery)), 0);
     CHECK_EQ(battery[1], 0x03);
@@ -762,25 +767,103 @@ static FNREMAP_LAYOUT ParseReal0320(void)
     return layout;
 }
 
-/* What Windows (kbdhid) holds: the last keyboard report it was given. */
+/*
+ * What Windows does with report 1: a model of kbdhid's read completion (KbdHid_ReadComplete in
+ * kbdhid.sys 10.0.26100.9818, read with Microsoft's public symbols), not just "the last report":
+ *   1. usages = HidP_GetUsagesEx(report), in descriptor order: modifiers, key array, then the bits of
+ *      byte 9 (Eject 0C:B8, Fn FF:0003, Menu 0C:40, AL 0C:19E). ErrorRollOver: the report is ignored.
+ *   2. breaks = previous - usages, makes = usages - previous; nothing changed: done.
+ *   3. HidP_TranslateUsageAndPagesToI8042ScanCodes(breaks, Break), then (makes, Make). Each usage is
+ *      delivered as it is translated; an untranslatable usage (any page but 0x07 and 0x0C) stops the
+ *      call with HIDP_STATUS_I8042_TRANS_UNKNOWN, and then kbdhid does NOT store usages as previous.
+ *   4. previous = usages.
+ * Consumer usages are treated as untranslatable here too (the strict side); no test presses them.
+ * Report keeps the last report bytes, for checks of what was sent.
+ */
+#define KBD_MAX_USAGES 24
 typedef struct WINDOWS_VIEW {
-    uint8_t Report[10];
+    uint8_t  Report[10];
+    uint32_t Prev[KBD_MAX_USAGES]; /* page << 16 | usage */
+    int      PrevCount;
+    uint8_t  Down[256];            /* keyboard-page keys Windows holds (what GetAsyncKeyState shows) */
+    uint32_t TranslateFailures;
 } WINDOWS_VIEW;
+
+static int UsagesOf(const uint8_t* r, uint32_t* u)
+{
+    static const uint32_t byte9[8] = { 0x000C00B8u, 0x00FF0003u, 0x000C0040u, 0x000C019Eu, 0, 0, 0, 0 };
+    int n = 0, i;
+    for (i = 0; i < 8; i++) {
+        if (r[1] & (1u << i)) u[n++] = 0x000700E0u + (uint32_t)i;
+    }
+    for (i = 3; i < 9; i++) {
+        if (r[i] == 0x01) return -1; /* ErrorRollOver */
+        if (r[i] >= 0x02) u[n++] = 0x00070000u | r[i];
+    }
+    for (i = 0; i < 8; i++) {
+        if ((r[9] & (1u << i)) && byte9[i] != 0) u[n++] = byte9[i];
+    }
+    return n;
+}
+
+static int ListHas(const uint32_t* list, int n, uint32_t usage)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (list[i] == usage) return 1;
+    }
+    return 0;
+}
+
+/* One HidP_TranslateUsageAndPagesToI8042ScanCodes call: 0 when it fails part way. */
+static int Translate(WINDOWS_VIEW* w, const uint32_t* list, int n, int make)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if ((list[i] >> 16) != 0x0007) {
+            w->TranslateFailures++;
+            return 0; /* HIDP_STATUS_I8042_TRANS_UNKNOWN; what came before is already delivered */
+        }
+        w->Down[list[i] & 0xFF] = (uint8_t)make;
+    }
+    return 1;
+}
 
 static void WindowsGets(WINDOWS_VIEW* w, const uint8_t* r, size_t n)
 {
-    if (n >= 10 && r[0] == 0x01) {
-        memcpy(w->Report, r, 10);
+    uint32_t cur[KBD_MAX_USAGES], brk[KBD_MAX_USAGES], mk[KBD_MAX_USAGES];
+    int count, nb = 0, nm = 0, i;
+    if (n < 10 || r[0] != 0x01) {
+        return;
     }
+    memcpy(w->Report, r, 10);
+    count = UsagesOf(r, cur);
+    if (count < 0) {
+        return;
+    }
+    for (i = 0; i < w->PrevCount; i++) {
+        if (!ListHas(cur, count, w->Prev[i])) brk[nb++] = w->Prev[i];
+    }
+    for (i = 0; i < count; i++) {
+        if (!ListHas(w->Prev, w->PrevCount, cur[i])) mk[nm++] = cur[i];
+    }
+    if (nb == 0 && nm == 0) {
+        return;
+    }
+    if (!Translate(w, brk, nb, 0) || !Translate(w, mk, nm, 1)) {
+        return; /* kbdhid skips "previous = usages" */
+    }
+    memcpy(w->Prev, cur, sizeof(uint32_t) * (size_t)count);
+    w->PrevCount = count;
 }
 
-static int WindowsCtrlDown(const WINDOWS_VIEW* w) { return w->Report[1] & 0x01; }
+static int WindowsCtrlDown(const WINDOWS_VIEW* w) { return w->Down[0xE0]; }
 
 static int WindowsAnyDown(const WINDOWS_VIEW* w)
 {
     int i;
-    for (i = 1; i < 10; i++) {
-        if (w->Report[i] != 0) {
+    for (i = 0; i < 256; i++) {
+        if (w->Down[i]) {
             return 1;
         }
     }
@@ -1155,7 +1238,8 @@ TEST(Guard_ModeChange_ResendsLastReport)
     CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)), 10);
     WindowsGets(&w, out, 10);
     CHECK_EQ(WindowsCtrlDown(&w), 0);
-    CHECK_EQ(out[9], 0x02); /* the report as the keyboard sent it */
+    CHECK_EQ(out[1], 0x00);
+    CHECK_EQ(out[9], 0x00); /* no Fn bit either, so kbdhid takes this state in full */
     CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapNone), 0);
     CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)), 0); /* no change, nothing sent */
     CHECK_EQ(FnRemapGuardRemap(&g, &l, FnRemapF24, out, sizeof(out)), 10);  /* globe still held: F24 */
@@ -1298,13 +1382,176 @@ TEST(Pipeline_LostReports_NeverLeaveCtrlDown)
     CHECK(trusted > 0);
 }
 
+/* --- kbdhid and the Fn bit (the stuck Ctrl of 4 and 5 December 2026) ---------------------------- */
+
+/* Exactly what driver 1.2.0.0 sent: Ctrl added, Fn bit left in. Windows never releases Ctrl. */
+TEST(Kbdhid_Repro_FnBitLeftIn_CtrlNeverReleased)
+{
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10], k = 0x0E;
+    uint8_t a = 0x04, ax[2] = { 0x04, 0x1B }, r[10];
+
+    /* 5 December: globe pressed and released once (the 20 ms poll matched, so it sent nothing). */
+    memset(&w, 0, sizeof(w));
+    MakeReport(down, 0x01, NULL, 0, 1); /* 1.2.0.0's rewrite of "globe down" */
+    MakeReport(up, 0, NULL, 0, 0);      /* "globe up", passed through */
+    WindowsGets(&w, down, 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);   /* Ctrl make delivered before FF:0003 failed */
+    CHECK_EQ(w.TranslateFailures, 1);
+    CHECK_EQ(w.PrevCount, 0);           /* ... and kbdhid kept "nothing held" as previous */
+    WindowsGets(&w, up, 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);   /* the release diffs as "no change": Ctrl stays held */
+
+    /* 4 December: a Ctrl key-up sent by hand is undone by the next report while globe is held. */
+    memset(&w, 0, sizeof(w));
+    WindowsGets(&w, down, 10);
+    w.Down[0xE0] = 0;                   /* SendInput key-up */
+    MakeReport(r, 0x01, &k, 1, 1);
+    WindowsGets(&w, r, 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+
+    /* 4 December: A and X typed with globe held stay held after everything is released. */
+    memset(&w, 0, sizeof(w));
+    WindowsGets(&w, down, 10);
+    MakeReport(r, 0x01, &a, 1, 1); WindowsGets(&w, r, 10);
+    MakeReport(r, 0x01, ax, 2, 1); WindowsGets(&w, r, 10);
+    WindowsGets(&w, down, 10);
+    WindowsGets(&w, up, 10);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK_EQ(w.Down[0x1B], 1);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+}
+
+/* The same sequences through the driver now: every release reaches Windows. */
+TEST(Kbdhid_GlobeRelease_AlwaysReleasesCtrl)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10], r[10], out[FNREMAP_GUARD_REPORT_BYTES];
+    uint8_t a = 0x04, ax[2] = { 0x04, 0x1B };
+    uint32_t next;
+
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(down, 0, NULL, 0, 1);
+    MakeReport(up, 0, NULL, 0, 0);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(w.Report[9] & 0x02, 0);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next), 0); /* the 20 ms poll */
+    Send(&g, &l, FnRemapLeftCtrl, &w, up);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    MakeReport(r, 0, &a, 1, 1); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    CHECK_EQ(WindowsCtrlDown(&w), 1); CHECK_EQ(w.Down[0x04], 1);
+    MakeReport(r, 0, ax, 2, 1); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    CHECK_EQ(w.Down[0x04], 0); CHECK_EQ(w.Down[0x1B], 0); CHECK_EQ(WindowsCtrlDown(&w), 1);
+    Send(&g, &l, FnRemapLeftCtrl, &w, up);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+
+    /* F24 mode, and the keys-up report on stop */
+    Send(&g, &l, FnRemapF24, &w, down);
+    CHECK_EQ(w.Down[0x73], 1);
+    Send(&g, &l, FnRemapF24, &w, up);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    WindowsGets(&w, out, FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out)));
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(w.TranslateFailures, 0);
+}
+
+/* Random globe/modifier/key sequences, no losses: after every report Windows holds exactly the keys the
+   keyboard holds, plus the mapped key while globe is down, and kbdhid never fails a translation. */
+TEST(Kbdhid_RandomSequences_WindowsMatchesKeyboard)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    int modeIndex, step, i;
+    for (modeIndex = 0; modeIndex < 2; modeIndex++) {
+        FNREMAP_MODE m = modeIndex == 0 ? FnRemapLeftCtrl : FnRemapF24;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        for (step = 0; step < 20000; step++) {
+            uint8_t keys[5], r[10], expect[256];
+            int nkeys = (int)(NextRand() % 6), fn = (NextRand() % 3) == 0, ok = 1;
+            uint8_t mods = (uint8_t)(NextRand() & 0xFF);
+            for (i = 0; i < nkeys; i++) {
+                keys[i] = (uint8_t)(4 + NextRand() % 0x60); /* 0x04-0x63, never F24 itself */
+            }
+            if (step % 7 == 6) { nkeys = 0; mods = 0; fn = 0; } /* everything up now and then */
+            MakeReport(r, mods, keys, nkeys, fn);
+            Send(&g, &l, m, &w, r);
+            memset(expect, 0, sizeof(expect));
+            for (i = 0; i < 8; i++) {
+                if (mods & (1u << i)) expect[0xE0 + i] = 1;
+            }
+            for (i = 0; i < nkeys; i++) {
+                expect[keys[i]] = 1;
+            }
+            if (fn) {
+                expect[m == FnRemapLeftCtrl ? 0xE0 : 0x73] = 1;
+            }
+            for (i = 0; i < 256; i++) {
+                if (expect[i] != w.Down[i]) ok = 0;
+            }
+            CHECK(ok);
+        }
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* FnMapping=None is Windows' own behaviour, bit for bit: a key released while globe is held stays held
+   in Windows (it has no auto-repeat then, so it goes unnoticed). Documented, not changed. */
+TEST(ModeNone_IsWindowsOwnBehaviour)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t r[10], a = 0x04;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(r, 0, NULL, 0, 1); Send(&g, &l, FnRemapNone, &w, r);
+    CHECK_EQ(WindowsAnyDown(&w), 0); /* globe alone: nothing at all */
+    MakeReport(r, 0, &a, 1, 1); Send(&g, &l, FnRemapNone, &w, r);
+    MakeReport(r, 0, NULL, 0, 1); Send(&g, &l, FnRemapNone, &w, r);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK(w.TranslateFailures > 0);
+}
+
+/* The kill switch while globe and A are held: Ctrl goes up at once, A stays (it is held), and the
+   keyboard's next report is taken in full. */
+TEST(Guard_KillSwitch_WhileGlobeAndKeyHeld)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t r[10], out[FNREMAP_GUARD_REPORT_BYTES], a = 0x04;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(r, 0, &a, 1, 1);
+    Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    WindowsGets(&w, out, FnRemapGuardRemap(&g, &l, FnRemapNone, out, sizeof(out)));
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(w.Down[0x04], 1);
+    MakeReport(r, 0, NULL, 0, 0);
+    Send(&g, &l, FnRemapNone, &w, r);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(w.TranslateFailures, 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
     RUN(LeftCtrl_FnAlone_SetsLeftCtrl);
     RUN(LeftCtrl_FnPlusK_IsCtrlK);
     RUN(LeftCtrl_FnUp_ReportUnchanged);
-    RUN(LeftCtrl_RealLeftCtrlHeld_NoChange);
+    RUN(LeftCtrl_RealLeftCtrlHeld_OnlyFnCleared);
     RUN(LeftCtrl_OtherModifiersKept);
     RUN(LeftCtrl_ReleaseSequences_NoStuckCtrl);
     RUN(OtherReports_PassThroughByteForByte);
@@ -1312,7 +1559,7 @@ int main(void)
     RUN(ModeNone_NeverChanges);
     RUN(F24_FnAlone_AddsF24ToArray);
     RUN(F24_UsesFirstFreeSlot_AndKeepsKeys);
-    RUN(F24_FullArrayOrRollover_Unchanged);
+    RUN(F24_FullArrayOrRollover_OnlyFnCleared);
     RUN(F24_Release_RemovesF24);
     RUN(Property_OnlyMappedBitChanges);
     RUN(Parse_FF01FourByteUsage_PushPop_NoF24);
@@ -1340,6 +1587,11 @@ int main(void)
     RUN(Guard_ModeChange_ResendsLastReport);
     RUN(Guard_OtherReports_PassThrough_NotRemembered);
     RUN(Pipeline_LostReports_NeverLeaveCtrlDown);
+    RUN(Kbdhid_Repro_FnBitLeftIn_CtrlNeverReleased);
+    RUN(Kbdhid_GlobeRelease_AlwaysReleasesCtrl);
+    RUN(Kbdhid_RandomSequences_WindowsMatchesKeyboard);
+    RUN(ModeNone_IsWindowsOwnBehaviour);
+    RUN(Guard_KillSwitch_WhileGlobeAndKeyHeld);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
