@@ -31,6 +31,11 @@ public sealed class KeyRemapEngine
     private bool hidFnDown;
     private readonly HashSet<ushort> fnStandIns = [];
 
+    // Physical keys whose release Orchard already sent on its own (the hook missed their key-up);
+    // a late key-up from the hook for one of them is swallowed, a new key-down clears it.
+    private readonly HashSet<ushort> releasedEarly = [];
+    private bool releasingMissed;
+
     public KeyRemapEngine(KeyboardSettings settings)
     {
         this.settings = settings.Clone();
@@ -91,10 +96,123 @@ public sealed class KeyRemapEngine
         return outputs.Count == 0 ? RemapResult.PassThrough : new RemapResult(false, outputs, []);
     }
 
-    /// <summary>Release everything Orchard is holding down (used when pausing or exiting).</summary>
-    public IReadOnlyList<KeyOutput> ReleaseAll()
+    /// <summary>True when Orchard holds anything down or tracks any physical key as held.</summary>
+    public bool HoldsAnything =>
+        modifierMap.Count > 0 || heldKeys.Count > 0 || fnStandIns.Count > 0 || emitted.Count > 0 || ejectDown;
+
+    /// <summary>
+    /// Physical keys (hook virtual-key codes) Orchard believes are held on the keyboard: modifiers it
+    /// remapped, keys it substituted or let through, and Fn stand-ins. Non-modifier keys come first.
+    /// </summary>
+    public IReadOnlyList<ushort> HeldPhysicalKeys
+    {
+        get
+        {
+            var keys = new List<ushort>(heldKeys.Count + fnStandIns.Count + modifierMap.Count);
+            keys.AddRange(heldKeys.Keys.Order());
+            keys.AddRange(fnStandIns.Where(k => !heldKeys.ContainsKey(k)).Order());
+            keys.AddRange(modifierMap.Keys.Where(k => !heldKeys.ContainsKey(k) && !fnStandIns.Contains(k)).Order());
+            return keys;
+        }
+    }
+
+    /// <summary>
+    /// Physical keys held now whose key-down Orchard swallowed (it sent something else instead), so
+    /// Windows should not hold them, unless Orchard itself sent them down.
+    /// </summary>
+    public IReadOnlyList<ushort> SwallowedHeldKeys
+    {
+        get
+        {
+            var keys = new List<ushort>();
+            foreach ((ushort vk, Binding b) in heldKeys)
+            {
+                if (b.Kind == BindingKind.Consumed || (b.Kind == BindingKind.Substitute && b.OutputKey != vk))
+                {
+                    keys.Add(vk);
+                }
+            }
+
+            keys.AddRange(fnStandIns.Where(vk => !emitted.ContainsKey(vk)));
+            keys.AddRange(modifierMap.Where(m => m.Key != m.Value && !emitted.ContainsKey(m.Key)).Select(m => m.Key));
+            return keys;
+        }
+    }
+
+    /// <summary>
+    /// The stuck-key guard found that these physical keys are no longer down, although the hook never
+    /// reported their release (Windows skipped or removed the hook). Releases them exactly as a key-up
+    /// from the hook would (app switcher, restored modifiers), and also injects the key-up the hook would
+    /// have let through. A late key-up from the hook for these keys is then swallowed.
+    /// </summary>
+    /// <param name="physicalKeys">Keys from <see cref="HeldPhysicalKeys"/>.</param>
+    /// <param name="includeEject">Also let go of Delete held for the Eject key (no key input for a long time).</param>
+    public IReadOnlyList<KeyOutput> ReleaseMissed(IEnumerable<ushort> physicalKeys, bool includeEject = false)
     {
         var outputs = new List<KeyOutput>();
+        bool any = false;
+        releasingMissed = true;
+        try
+        {
+            foreach (ushort vk in physicalKeys.Distinct().OrderBy(k => VirtualKeys.IsModifier(k) ? 1 : 0).ToList())
+            {
+                if (!heldKeys.ContainsKey(vk) && !modifierMap.ContainsKey(vk) && !fnStandIns.Contains(vk))
+                {
+                    continue;
+                }
+
+                any = true;
+                releasedEarly.Remove(vk);
+                RemapResult r = Process(KeyInput.Up(vk), KeySource.Apple);
+                outputs.AddRange(r.Keys);
+                if (!r.Suppress)
+                {
+                    // The hook would have let the original key-up through.
+                    outputs.Add(KeyOutput.Up(vk));
+                }
+
+                releasedEarly.Add(vk);
+            }
+        }
+        finally
+        {
+            releasingMissed = false;
+        }
+
+        if (includeEject && ejectDown)
+        {
+            any = true;
+            ejectDown = false;
+            outputs.Add(KeyOutput.Up(VirtualKeys.Delete));
+        }
+
+        // Nothing physical is held any more: nothing should stay down.
+        if (any && modifierMap.Count == 0 && !ejectDown && !heldKeys.Values.Any(b => b.Kind == BindingKind.Substitute))
+        {
+            stickyActive = false;
+            Sync(outputs, []);
+        }
+
+        return outputs;
+    }
+
+    /// <summary>Release everything Orchard is holding down (used when pausing or exiting).</summary>
+    /// <param name="hookMissedEvents">
+    /// The hook was dead and is being reinstalled: swallow the hook's late key-ups for the keys that were
+    /// held (Windows never saw their remapped key-downs).
+    /// </param>
+    public IReadOnlyList<KeyOutput> ReleaseAll(bool hookMissedEvents = false)
+    {
+        var outputs = new List<KeyOutput>();
+        if (hookMissedEvents)
+        {
+            releasedEarly.UnionWith(HeldPhysicalKeys);
+        }
+        else
+        {
+            releasedEarly.Clear();
+        }
+
         foreach (Binding b in heldKeys.Values)
         {
             if (b.Kind == BindingKind.Substitute)
@@ -106,6 +224,13 @@ public sealed class KeyRemapEngine
         if (ejectDown)
         {
             outputs.Add(KeyOutput.Up(VirtualKeys.Delete));
+        }
+
+        if (emitted.Any(m => m.Key is VirtualKeys.LMenu or VirtualKeys.RMenu or VirtualKeys.LWin or VirtualKeys.RWin && !m.Value.KeySinceDown))
+        {
+            // A lone Alt/Win release would open the menu bar or Start.
+            outputs.Add(KeyOutput.Down(VirtualKeys.MenuMask));
+            outputs.Add(KeyOutput.Up(VirtualKeys.MenuMask));
         }
 
         foreach (ushort vk in emitted.Keys.Order())
@@ -137,6 +262,17 @@ public sealed class KeyRemapEngine
             }
 
             return RemapResult.PassThrough;
+        }
+
+        if (releasedEarly.Count > 0 && !releasingMissed)
+        {
+            if (input.IsUp && releasedEarly.Remove(input.Vk))
+            {
+                // Orchard already released this key when the hook missed its key-up; this is the late one.
+                return Suppressed([]);
+            }
+
+            releasedEarly.Remove(input.Vk);
         }
 
         if (input.ScanCode == KeyInput.AltGrFakeControlScanCode)
@@ -207,7 +343,8 @@ public sealed class KeyRemapEngine
         }
 
         // While the app switcher is open, keep its modifiers (plus Shift if still held) down.
-        Sync(outputs, stickyActive ? StickyTarget() : DesiredModifiers(), naturalRelease: releasedMapped);
+        // A release Orchard makes up for a missed key-up is never a deliberate lone tap (no Start menu).
+        Sync(outputs, stickyActive ? StickyTarget() : DesiredModifiers(), naturalRelease: releasingMissed ? (ushort)0 : releasedMapped);
         return Finish(outputs, input);
     }
 

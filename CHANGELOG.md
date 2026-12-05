@@ -5,12 +5,22 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+Preview build. Fixes keys that stayed held down on a busy PC.
+
+- Fix: on a busy PC a modifier Orchard sends for you (Ctrl for Command, Windows for Control, Alt for the Command+Tab app switcher) could stay held down, so keys stuck or doubled until Orchard was closed. Windows skips a keyboard hook that answers too slowly and can remove it without notice, so Orchard missed the key-up. Orchard now follows the real key state through Raw Input: a key whose key-up the hook missed is released within about half a second (or at once, before the next key is remapped), a key you are really holding is never released, and keys Raw Input cannot vouch for are released after 5 seconds without keyboard input. When Windows got a key-down Orchard meant to swallow, Orchard releases that too. A hook that stops getting events is reinstalled, after releasing every key Orchard holds.
+- The keyboard hook thread runs at high priority, reads device details at start-up instead of on the first key press, and warms up its code, so it answers Windows faster.
 - "Also work in admin windows" on the Devices tab: a Task Scheduler logon task starts Orchard as administrator in place of the normal autostart, so keys remap in apps run as administrator. Turning it on or off asks for admin once; a normal start hands over to the task, so only one copy runs.
 - Keyboard tab: a Globe key section shows whether the globe key driver is installed and running, installs or removes it (elevated, from `drivers\keyboard` next to Orchard.exe), and sets globe to Ctrl, Fn layer (F24) or Nothing.
 - The uninstaller also removes the admin logon task.
 - Magic Keyboard (USB-C, 2024) battery over USB, read from its WinUSB-bound MI_00 interface; shows on the Devices tab, in the battery panel and in the tooltip. Read-only, and skipped quietly when the interface is not bound.
 
 - Keyboard driver (experimental, USB only): a small user-mode (UMDF 2) driver for the Magic Keyboard USB-C (A3203, PID 0x0320) that makes the globe/Fn key reach Windows as Left Ctrl (or F24 for Orchard's Fn layer, or nothing), switchable without a restart. Every other key passes through unchanged and no key is logged. The install script signs the driver on your PC with a per-PC certificate and deletes its private key; no test signing, Secure Boot untouched. It undoes itself unless you hold globe and press K on the Apple keyboard within 90 seconds, and a safety task removes it after 10 minutes or at the next start-up if the install was never confirmed. See docs/keyboard-driver.md. The win-x64 zip carries it in `drivers/keyboard`.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
 
 ## [0.3.0] - 2026-12-04
 

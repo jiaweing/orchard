@@ -14,14 +14,22 @@ namespace Orchard.Platform;
 /// (Raw Input target) and the WH_KEYBOARD_LL hook, so a busy UI thread never delays typing.
 /// Keys are attributed to a device by matching hook events with Raw Input events, remapped by
 /// <see cref="KeyRemapEngine"/> and re-injected with SendInput tagged with <see cref="KeyInput.OrchardSignature"/>.
+/// <para>
+/// Windows skips a low-level hook that is slow to answer and may remove it without notice, so the hook
+/// does as little as possible, the thread runs at high priority, and <see cref="StuckKeyGuard"/> (fed from
+/// Raw Input and a 250 ms timer) releases keys whose key-up the hook missed and reinstalls a dead hook.
+/// </para>
 /// </summary>
 internal sealed class InputService : IDisposable
 {
     private const int WM_RUN_COMMANDS = User32.WM_APP + 1;
     private const int RawBufferSize = 16 * 1024;
+    private const nuint GuardTimerId = 1;
+    private const uint GuardTimerMs = 250;
 
     private readonly ConcurrentQueue<Action> commands = new();
     private readonly KeyDeviceCorrelator correlator = new();
+    private readonly StuckKeyGuard guard = new();
     private readonly RawDeviceRegistry devices = new();
     private readonly User32.LowLevelKeyboardProc hookProc;
     private readonly User32.WndProc wndProc;
@@ -66,7 +74,8 @@ internal sealed class InputService : IDisposable
 
     public void Start()
     {
-        thread = new Thread(Run) { IsBackground = true, Name = "Orchard input" };
+        // Above normal so a busy PC (builds at normal priority) does not delay the hook past Windows' timeout.
+        thread = new Thread(Run) { IsBackground = true, Name = "Orchard input", Priority = ThreadPriority.Highest };
         thread.Start();
         started.Wait(TimeSpan.FromSeconds(5));
     }
@@ -129,7 +138,15 @@ internal sealed class InputService : IDisposable
         hwnd = User32.CreateWindowEx(0, className, "Orchard", 0, 0, 0, 0, 0, User32.HWND_MESSAGE, 0, instance, 0);
 
         RegisterRawInput();
+        PrepareDevices();
+        WarmUp();
         hook = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, hookProc, instance, 0);
+        if (hook == 0)
+        {
+            Log($"Keyboard hook failed to install (error {Marshal.GetLastWin32Error()})");
+        }
+
+        User32.SetTimer(hwnd, GuardTimerId, GuardTimerMs, 0);
         started.Set();
 
         while (User32.GetMessage(out User32.MSG msg, 0, 0, 0) > 0)
@@ -145,6 +162,7 @@ internal sealed class InputService : IDisposable
         }
 
         RunCommands();
+        User32.KillTimer(hwnd, GuardTimerId);
         if (hook != 0)
         {
             User32.UnhookWindowsHookEx(hook);
@@ -184,6 +202,59 @@ internal sealed class InputService : IDisposable
         }
     }
 
+    /// <summary>Read every device's details now, so the hook never has to on a first key press.</summary>
+    private void PrepareDevices()
+    {
+        try
+        {
+            uint count = 0;
+            uint size = (uint)Marshal.SizeOf<User32.RAWINPUTDEVICELIST>();
+            if (User32.GetRawInputDeviceList(null, ref count, size) == uint.MaxValue || count == 0)
+            {
+                return;
+            }
+
+            var list = new User32.RAWINPUTDEVICELIST[count];
+            uint got = User32.GetRawInputDeviceList(list, ref count, size);
+            if (got == uint.MaxValue)
+            {
+                return;
+            }
+
+            for (int i = 0; i < got; i++)
+            {
+                devices.Get(list[i].hDevice);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("Device list error: " + ex.Message);
+        }
+    }
+
+    /// <summary>Run the remap and guard code once on throwaway objects, so the first real key press does not wait for the JIT.</summary>
+    private void WarmUp()
+    {
+        try
+        {
+            var e = new KeyRemapEngine(engine.Settings);
+            var g = new StuckKeyGuard();
+            g.OnRawKey(new RawKeyEvent(1, 0x5B, VirtualKeys.LWin, false, 1) { E0 = true });
+            g.OnHookKey(KeyInput.Down(VirtualKeys.LWin), 1);
+            e.Process(KeyInput.Down(VirtualKeys.LWin), KeySource.Apple);
+            e.Process(KeyInput.Down(VirtualKeys.Tab), KeySource.Apple);
+            g.OnRawKey(new RawKeyEvent(1, 0x5B, VirtualKeys.LWin, true, 2) { E0 = true });
+            g.CheckBeforeEvent(e, g.LastSequence + 1);
+            g.CheckOnTimer(e, 10_000);
+            e.ReleaseAll();
+            new KeyDeviceCorrelator().Resolve(0x5B, VirtualKeys.LWin, false, 0);
+        }
+        catch (Exception ex)
+        {
+            Log("Warm-up error: " + ex.Message);
+        }
+    }
+
     private nint WindowProc(nint h, uint msg, nint wParam, nint lParam)
     {
         try
@@ -193,9 +264,21 @@ internal sealed class InputService : IDisposable
                 case User32.WM_INPUT:
                     ReadRawInput(lParam);
                     break;
+                case User32.WM_TIMER when wParam == (nint)GuardTimerId:
+                    OnGuardTimer();
+                    return 0;
                 case User32.WM_INPUT_DEVICE_CHANGE:
                     devices.Invalidate(lParam);
                     lastHidState.Remove(lParam);
+                    if (wParam == User32.GIDC_REMOVAL)
+                    {
+                        guard.OnDeviceRemoved(lParam, Environment.TickCount64);
+                    }
+                    else
+                    {
+                        devices.Get(lParam); // read it now, not in the hook
+                    }
+
                     DevicesChanged?.Invoke();
                     return 0;
             }
@@ -249,7 +332,11 @@ internal sealed class InputService : IDisposable
         if (header.dwType == User32.RIM_TYPEKEYBOARD)
         {
             var kb = Marshal.PtrToStructure<User32.RAWKEYBOARD>(data);
-            correlator.AddRaw(new RawKeyEvent(header.hDevice, kb.MakeCode, kb.VKey, (kb.Flags & User32.RI_KEY_BREAK) != 0, Environment.TickCount64));
+            var raw = new RawKeyEvent(header.hDevice, kb.MakeCode, kb.VKey, (kb.Flags & User32.RI_KEY_BREAK) != 0, Environment.TickCount64)
+            {
+                E0 = (kb.Flags & User32.RI_KEY_E0) != 0,
+            };
+            correlator.AddRaw(raw with { Sequence = guard.OnRawKey(raw) });
         }
         else if (header.dwType == User32.RIM_TYPEHID)
         {
@@ -347,18 +434,34 @@ internal sealed class InputService : IDisposable
             bool up = (k.flags & User32.LLKHF_UP) != 0;
             bool injected = (k.flags & User32.LLKHF_INJECTED) != 0;
             var input = new KeyInput((ushort)k.vkCode, (ushort)k.scanCode, up, injected, k.dwExtraInfo);
+            long now = Environment.TickCount64;
 
             if (paused)
             {
+                guard.OnHookKey(input, now);
                 return User32.CallNextHookEx(hook, nCode, wParam, lParam);
             }
 
             KeySource source = KeySource.Other;
             RawDeviceInfo? info = null;
-            if (!injected)
+            if (injected)
+            {
+                guard.OnHookKey(input, now);
+            }
+            else
             {
                 DrainRawInputBuffer();
-                nint device = correlator.Resolve((ushort)k.scanCode, (ushort)k.vkCode, up, Environment.TickCount64);
+                nint device = correlator.Resolve((ushort)k.scanCode, (ushort)k.vkCode, up, now);
+                guard.OnHookKey(input, now);
+
+                // A key-up Windows skipped before this event: let go of it before this key is remapped.
+                IReadOnlyList<KeyOutput> missed = guard.CheckBeforeEvent(engine, correlator.LastMatchSequence);
+                if (missed.Count > 0)
+                {
+                    Inject(missed);
+                    Log("Stuck-key guard: the hook missed a key-up, released " + string.Join(" ", missed));
+                }
+
                 info = devices.Get(device);
                 if (info?.IsAppleKeyboard == true)
                 {
@@ -394,6 +497,51 @@ internal sealed class InputService : IDisposable
         }
 
         return User32.CallNextHookEx(hook, nCode, wParam, lParam);
+    }
+
+    private void OnGuardTimer()
+    {
+        long now = Environment.TickCount64;
+        if (!paused)
+        {
+            IReadOnlyList<KeyOutput> missed = guard.CheckOnTimer(engine, now);
+            if (missed.Count > 0)
+            {
+                Inject(missed);
+                Log("Stuck-key guard: the hook missed a key-up, released " + string.Join(" ", missed));
+            }
+
+            IReadOnlyList<KeyOutput> stray = StuckKeyGuard.ReleaseStrayDowns(engine, vk => (User32.GetAsyncKeyState(vk) & 0x8000) != 0);
+            if (stray.Count > 0)
+            {
+                Inject(stray);
+                Log("Stuck-key guard: Windows got a key-down Orchard meant to swallow (hook too slow), released " + string.Join(" ", stray));
+            }
+        }
+
+        if (guard.HookLooksDead(now))
+        {
+            ReinstallHook(now);
+        }
+    }
+
+    /// <summary>
+    /// Key events reach Raw Input but not the hook: Windows removed it (it does that, without notice, to
+    /// a hook that answers too slowly) or it never installed. Let go of everything Orchard holds, then hook again.
+    /// </summary>
+    private void ReinstallHook(long now)
+    {
+        Inject(engine.ReleaseAll(hookMissedEvents: true));
+        if (hook != 0)
+        {
+            User32.UnhookWindowsHookEx(hook); // fails quietly if Windows already removed it
+        }
+
+        hook = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, hookProc, User32.GetModuleHandle(null), 0);
+        guard.OnHookReinstalled(now);
+        Log(hook != 0
+            ? "Keyboard hook got no events while keys were typed (Windows may have removed it); released all keys and reinstalled it"
+            : $"Keyboard hook reinstall failed (error {Marshal.GetLastWin32Error()})");
     }
 
     private void Inject(IReadOnlyList<KeyOutput> keys)

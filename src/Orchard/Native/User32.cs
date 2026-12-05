@@ -13,6 +13,7 @@ internal static class User32
     public const int WM_INPUT_DEVICE_CHANGE = 0x00FE;
     public const int WM_INPUT = 0x00FF;
     public const int WM_QUIT = 0x0012;
+    public const int WM_TIMER = 0x0113;
     public const int WM_APP = 0x8000;
 
     public const uint LLKHF_EXTENDED = 0x01;
@@ -34,6 +35,9 @@ internal static class User32
     public const uint RIM_TYPEKEYBOARD = 1;
     public const uint RIM_TYPEHID = 2;
     public const ushort RI_KEY_BREAK = 0x01;
+    public const ushort RI_KEY_E0 = 0x02;
+    public const int GIDC_ARRIVAL = 1;
+    public const int GIDC_REMOVAL = 2;
 
     public const uint RIDI_PREPARSEDDATA = 0x20000005;
     public const uint RIDI_DEVICENAME = 0x20000007;
@@ -225,6 +229,16 @@ internal static class User32
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, nint pvParam, uint fWinIni);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool KillTimer(nint hWnd, nuint uIDEvent);
 
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();

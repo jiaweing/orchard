@@ -6,7 +6,14 @@ namespace Orchard.Core.Input;
 /// <param name="Vk">RAWKEYBOARD.VKey (generic, e.g. VK_SHIFT rather than VK_LSHIFT).</param>
 /// <param name="IsUp">RI_KEY_BREAK was set.</param>
 /// <param name="Time">Tick count (ms) when it was read.</param>
-public readonly record struct RawKeyEvent(nint Device, ushort MakeCode, ushort Vk, bool IsUp, long Time);
+public readonly record struct RawKeyEvent(nint Device, ushort MakeCode, ushort Vk, bool IsUp, long Time)
+{
+    /// <summary>RI_KEY_E0 was set (tells right Ctrl and right Alt from the left ones).</summary>
+    public bool E0 { get; init; }
+
+    /// <summary>Order number given by <see cref="StuckKeyGuard.OnRawKey"/> (0 when not counted).</summary>
+    public long Sequence { get; init; }
+}
 
 /// <summary>
 /// Works out which keyboard produced a WH_KEYBOARD_LL event. The low-level hook has no device
@@ -30,6 +37,9 @@ public sealed class KeyDeviceCorrelator
     public nint LastDevice { get; private set; }
 
     public int PendingCount => pending.Count;
+
+    /// <summary><see cref="RawKeyEvent.Sequence"/> of the raw event the last <see cref="Resolve"/> matched, or 0 when it fell back.</summary>
+    public long LastMatchSequence { get; private set; }
 
     public void AddRaw(RawKeyEvent raw)
     {
@@ -56,10 +66,12 @@ public sealed class KeyDeviceCorrelator
             if (sameKey && r.IsUp == isUp)
             {
                 pending.Remove(node);
+                LastMatchSequence = r.Sequence;
                 return r.Device;
             }
         }
 
+        LastMatchSequence = 0;
         return LastDevice;
     }
 
