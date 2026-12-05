@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orchard: Apple Magic Keyboard, Trackpad and Mouse on Windows</title>
+<meta name="description" content="Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. Mac shortcuts, the globe key, trackpad gestures and battery levels.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/orchard-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/orchard-icon-512.png">
+<meta property="og:title" content="Orchard">
+<meta property="og:description" content="Your Magic Keyboard, Trackpad and Mouse, at home on Windows.">
+<meta property="og:image" content="https://jiaweing.github.io/orchard/assets/social-preview.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  /* Orchard's look, same as the app (src/Orchard/UI/Theme.xaml and Theme.cs):
+     black and white (zinc), no borders or divider lines, things separated by spacing and soft fills. */
+  :root {
+    --bg: #ffffff; --fg: #09090b; --muted: #71717a; --card: #f4f4f5; --btn2: #e4e4e7; --btn2-hover: #d4d4d8;
+    --primary-hover: #27272a; --ring: #a1a1aa; --shadow: 0 0 0 1px rgba(9, 9, 11, .05), 0 30px 80px -20px rgba(9, 9, 11, .22), 0 8px 24px -8px rgba(9, 9, 11, .1);
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --card: #18181b; --btn2: #27272a; --btn2-hover: #3f3f46;
+      --primary-hover: #e4e4e7; --ring: #71717a; --shadow: 0 30px 80px -20px rgba(0, 0, 0, .7), 0 8px 24px -8px rgba(0, 0, 0, .5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--text); -webkit-font-smoothing: antialiased; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 10px; }
+  .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+  .muted { color: var(--muted); }
+
+  /* Header */
+  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+  .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; }
+  .nav nav { display: flex; gap: 4px; margin-left: auto; }
+  .nav nav a { text-decoration: none; font-size: 14.5px; color: var(--muted); padding: 7px 12px; border-radius: 8px; transition: background .15s, color .15s; }
+  .nav nav a:hover { color: var(--fg); background: var(--card); }
+
+  /* Buttons, as in the app: primary (filled), secondary (soft fill) */
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 10px; font: 500 15px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn:hover { background: var(--btn2-hover); }
+  .btn:active { opacity: .8; }
+  .btn.primary { background: var(--fg); color: var(--bg); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
+  .btn svg { width: 17px; height: 17px; }
+
+  /* Hero */
+  .hero { text-align: center; padding: 88px 0 0; }
+  .hero .mark { width: 76px; height: 76px; margin: 0 auto 28px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; padding: 6px 12px; border-radius: 999px; background: var(--card); color: var(--muted); margin-bottom: 22px; text-decoration: none; }
+  .pill b { color: var(--fg); font-weight: 600; }
+  h1 { font: 600 clamp(40px, 6.4vw, 72px)/1.04 var(--display); letter-spacing: -0.025em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  h1 span { color: var(--muted); }
+  .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
+  .facts { display: flex; gap: 8px 22px; justify-content: center; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin-top: 22px; }
+  .facts span::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; margin-right: 8px; vertical-align: middle; }
+
+  .stage { position: relative; margin: 72px auto 0; max-width: 1040px; }
+  .window { border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); background: var(--bg); }
+  .flyout { position: absolute; right: -28px; bottom: -40px; width: 30%; max-width: 330px; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+
+  /* Sections */
+  section { padding: 128px 0 0; }
+  .eyebrow { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 12px; }
+  h2 { font: 600 clamp(30px, 4vw, 44px)/1.1 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+  .sub { color: var(--muted); font-size: 17px; max-width: 36rem; margin: 14px 0 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 44px; }
+  .tile { background: var(--card); border-radius: 16px; padding: 26px 26px 28px; }
+  .tile .ico { width: 42px; height: 42px; border-radius: 11px; background: var(--bg); display: grid; place-items: center; margin-bottom: 20px; }
+  .tile .ico svg { width: 21px; height: 21px; }
+  .tile h3 { font: 600 17px var(--display); margin: 0 0 6px; }
+  .tile p { margin: 0; color: var(--muted); font-size: 15px; }
+  kbd { font: 500 13px var(--text); background: var(--bg); padding: 1px 7px; border-radius: 6px; color: var(--fg); white-space: nowrap; }
+
+  .feature { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
+  .feature.flip { grid-template-columns: 7fr 5fr; }
+  .feature.flip .copy { order: 2; }
+  .feature + .feature { margin-top: 112px; }
+  .shot { border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
+  .list { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 12px; }
+  .list li { display: flex; gap: 12px; font-size: 15.5px; }
+  .list li svg { flex: none; width: 18px; height: 18px; margin-top: 3px; }
+  .note { margin-top: 20px; font-size: 14px; color: var(--muted); background: var(--card); border-radius: 12px; padding: 14px 16px; }
+
+  /* Install */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 44px; counter-reset: step; }
+  .step { background: var(--card); border-radius: 16px; padding: 26px; }
+  .step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fg); color: var(--bg); font: 600 14px var(--text); margin-bottom: 18px; }
+  .step h3 { font: 600 17px var(--display); margin: 0 0 6px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+  code { font: 13px/1.5 var(--mono); }
+  .cmd { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--bg); border-radius: 10px; padding: 10px 10px 10px 14px; }
+  .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; color: var(--fg); scrollbar-width: none; }
+  .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 7px; height: 28px; padding: 0 10px; font: 500 12.5px var(--text); }
+  .copy-btn:hover { background: var(--btn2-hover); }
+
+  /* Closing */
+  .closing { text-align: center; background: var(--card); border-radius: 24px; padding: 72px 24px; margin-top: 128px; }
+  .closing .mark { width: 52px; height: 52px; margin: 0 auto 22px; }
+  .closing .sub { margin-inline: auto; }
+
+  footer { padding: 56px 0 64px; font-size: 13.5px; color: var(--muted); }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+  footer a:hover { color: var(--fg); }
+  footer p { margin: 18px 0 0; max-width: 46rem; }
+
+  @media (max-width: 900px) {
+    .grid, .steps { grid-template-columns: 1fr 1fr; }
+    .feature, .feature.flip { grid-template-columns: 1fr; gap: 36px; }
+    .feature.flip .copy { order: 0; }
+    .flyout { right: -8px; bottom: -28px; width: 36%; }
+  }
+  @media (max-width: 620px) {
+    .wrap { width: min(1120px, 100% - 32px); }
+    .nav nav a:not(.keep) { display: none; }
+    .grid, .steps { grid-template-columns: 1fr; }
+    .hero { padding-top: 56px; }
+    .flyout { display: none; }
+    section { padding-top: 96px; }
+    .feature + .feature { margin-top: 80px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="Orchard home"><svg><use href="#mark"/></svg>Orchard</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/jiaweing/orchard" class="keep">GitHub</a>
+    </nav>
+    <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.0</b> Free and open source</a>
+    <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
+    <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
+      <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>View on GitHub</a>
+    </div>
+    <div class="facts"><span>No account</span><span>No telemetry</span><span>No admin rights to install</span><span>x64 and Arm</span></div>
+
+    <div class="stage">
+      <picture class="window">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/devices-dark.png">
+        <img src="assets/devices-light.png" width="1728" height="1162" alt="Orchard's Devices page, listing a Magic Keyboard, Magic Trackpad and Magic Mouse with their battery levels">
+      </picture>
+      <picture class="flyout">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/flyout-dark.png">
+        <img src="assets/flyout-light.png" alt="The battery panel that opens from the tray icon" loading="lazy">
+      </picture>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <p class="eyebrow">Features</p>
+      <h2>Everything you miss from a Mac, nothing you don't need.</h2>
+      <p class="sub">Orchard only touches your Apple devices. Any other keyboard and mouse on the PC works exactly as before.</p>
+      <div class="grid">
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8"/></svg></div>
+          <h3>Mac shortcuts</h3>
+          <p><kbd>⌘ C</kbd> <kbd>⌘ Tab</kbd> <kbd>⌘ Space</kbd> and the rest work like on a Mac, in admin windows too if you want.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></svg></div>
+          <h3>Globe key</h3>
+          <p>An optional driver makes globe work as Ctrl or as Fn on the Magic Keyboard with USB-C.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 15h18M12 15v4.5"/></svg></div>
+          <h3>Trackpad gestures</h3>
+          <p>One button installs a Precision Touchpad driver, with Mac-style gesture presets.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3M6 10.5v3M9.5 10.5v3"/></svg></div>
+          <h3>Battery at a glance</h3>
+          <p>Click the tray icon to see every device's level, and get an alert before one runs out.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M4 12h16M4 17h7"/><path d="M17 5l2 2-2 2M14 15l2 2-2 2"/></svg></div>
+          <h3>Top row your way</h3>
+          <p>Media keys or F1 to F12, plus Mission Control, Launchpad, Spotlight and Dictation keys.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6L12 3Z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>Small and private</h3>
+          <p>One small exe, no account and no telemetry. MIT licensed, with all the source on GitHub.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="feature">
+        <div class="copy">
+          <p class="eyebrow">Magic Keyboard</p>
+          <h2>Command is Command again.</h2>
+          <p class="sub">Pick a layout once and your muscle memory just works. Changes apply only to keys typed on the Apple keyboard.</p>
+          <ul class="list">
+            <li><svg><use href="#check"/></svg>Mac layout: Command as Ctrl, Control as the Windows key, Option as Alt</li>
+            <li><svg><use href="#check"/></svg>Command with arrows and Backspace, screenshots with ⌘ Shift 3, 4 and 5</li>
+            <li><svg><use href="#check"/></svg>Fn layer, Eject and the globe key</li>
+          </ul>
+        </div>
+        <picture class="shot">
+          <source media="(prefers-color-scheme: dark)" srcset="assets/keyboard-dark.png">
+          <img src="assets/keyboard-light.png" alt="Orchard's Keyboard page with the modifier layout and globe key settings" loading="lazy">
+        </picture>
+      </div>
+
+      <div class="feature flip">
+        <div class="copy">
+          <p class="eyebrow">Magic Trackpad</p>
+          <h2>Gestures that feel right.</h2>
+          <p class="sub">Orchard installs a Precision Touchpad driver for you, so Windows handles gestures natively, then tunes it with Mac-like presets.</p>
+          <ul class="list">
+            <li><svg><use href="#check"/></svg>Two-finger scrolling and swipes</li>
+            <li><svg><use href="#check"/></svg>Click feel, silent clicking and palm rejection</li>
+            <li><svg><use href="#check"/></svg>Remove the driver again with one click</li>
+          </ul>
+        </div>
+        <picture class="shot">
+          <source media="(prefers-color-scheme: dark)" srcset="assets/trackpad-dark.png">
+          <img src="assets/trackpad-light.png" alt="Orchard's Trackpad page with driver status and settings" loading="lazy">
+        </picture>
+      </div>
+
+      <div class="feature">
+        <div class="copy">
+          <p class="eyebrow">Magic Mouse</p>
+          <h2>Clear about what works today.</h2>
+          <p class="sub">Pointer movement, left and right click and the battery level work now. Scrolling needs a kernel driver, which is in progress.</p>
+          <p class="note">The Magic Mouse scrolling driver is experimental and not yet signed, so Orchard does not offer to install it yet.</p>
+        </div>
+        <picture class="shot">
+          <source media="(prefers-color-scheme: dark)" srcset="assets/mouse-dark.png">
+          <img src="assets/mouse-light.png" alt="Orchard's Mouse page showing what works today and what does not yet" loading="lazy">
+        </picture>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <p class="eyebrow">Install</p>
+      <h2>Up and running in a minute.</h2>
+      <p class="sub">No admin rights needed. Orchard starts with Windows and lives in the tray.</p>
+      <div class="steps">
+        <div class="step">
+          <h3>Download</h3>
+          <p>Get the zip for your PC from the <a href="https://github.com/jiaweing/orchard/releases">releases page</a>: <code>win-x64</code>, or <code>win-arm64</code> for Arm PCs. Unzip it.</p>
+        </div>
+        <div class="step">
+          <h3>Install</h3>
+          <p>Run this in the unzipped folder.</p>
+          <div class="cmd"><code id="cmd">powershell -ExecutionPolicy Bypass -File install.ps1</code><button class="copy-btn" type="button" data-copy="cmd">Copy</button></div>
+        </div>
+        <div class="step">
+          <h3>Connect</h3>
+          <p>Pair your devices over Bluetooth or plug them in, then click the Orchard icon in the tray.</p>
+        </div>
+      </div>
+
+      <div class="closing">
+        <svg class="mark"><use href="#mark"/></svg>
+        <h2>Bring your Mac accessories along.</h2>
+        <p class="sub">Free and open source, for Windows 10 and 11.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
+          <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>Star on GitHub</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <a class="brand" href="#top"><svg><use href="#mark"/></svg>Orchard</a>
+      <div class="links">
+        <a href="https://github.com/jiaweing/orchard">GitHub</a>
+        <a href="https://github.com/jiaweing/orchard/releases">Releases</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/docs/status.md">What is tested</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE">MIT licence</a>
+      </div>
+    </div>
+    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded on request, not bundled.</p>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = document.getElementById(b.dataset.copy).textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () {
+        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400);
+      }, function () {});
+    });
+  });
+</script>
+</body>
+</html>
