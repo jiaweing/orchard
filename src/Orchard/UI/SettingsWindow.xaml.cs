@@ -352,18 +352,27 @@ internal sealed partial class SettingsWindow : Window
         return grid;
     }
 
-    /// <summary>A row with a switch. Clicking anywhere on the row flips it.</summary>
+    /// <summary>
+    /// A row with a switch. A click on the row (press and release on it) flips it. A release alone does not:
+    /// a press that began elsewhere (another control, a closing drop-down or dialog, a window drag) must never
+    /// change a setting such as "Pause Orchard".
+    /// </summary>
     private static Grid SwitchRow(string label, string? hint, ToggleButton toggle)
     {
         Grid row = Row(label, hint, toggle);
         row.Background = System.Windows.Media.Brushes.Transparent;
         row.Cursor = Cursors.Hand;
+        bool pressed = false;
+        row.MouseLeftButtonDown += (_, _) => pressed = true; // the switch itself handles its own clicks
+        row.MouseLeave += (_, _) => pressed = false;
         row.MouseLeftButtonUp += (_, _) =>
         {
-            if (toggle.IsEnabled)
+            if (pressed && toggle.IsEnabled)
             {
                 toggle.IsChecked = toggle.IsChecked != true;
             }
+
+            pressed = false;
         };
         return row;
     }
