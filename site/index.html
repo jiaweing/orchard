@@ -33,6 +33,7 @@
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  html, body { overflow-x: clip; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--text); -webkit-font-smoothing: antialiased; }
   img { display: block; max-width: 100%; height: auto; }
   a { color: inherit; }
@@ -80,7 +81,7 @@
   h2 { font: 600 clamp(30px, 4vw, 44px)/1.1 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
   .sub { color: var(--muted); font-size: 17px; max-width: 36rem; margin: 14px 0 0; }
 
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 44px; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 44px; }
   .tile { background: var(--card); border-radius: 16px; padding: 26px 26px 28px; }
   .tile .ico { width: 42px; height: 42px; border-radius: 11px; background: var(--bg); display: grid; place-items: center; margin-bottom: 20px; }
   .tile .ico svg { width: 21px; height: 21px; }
@@ -88,8 +89,9 @@
   .tile p { margin: 0; color: var(--muted); font-size: 15px; }
   kbd { font: 500 13px var(--text); background: var(--bg); padding: 1px 7px; border-radius: 6px; color: var(--fg); white-space: nowrap; }
 
-  .feature { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
-  .feature.flip { grid-template-columns: 7fr 5fr; }
+  .feature { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
+  .feature.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .grid > *, .steps > *, .feature > * { min-width: 0; }
   .feature.flip .copy { order: 2; }
   .feature + .feature { margin-top: 112px; }
   .shot { border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
@@ -99,14 +101,14 @@
   .note { margin-top: 20px; font-size: 14px; color: var(--muted); background: var(--card); border-radius: 12px; padding: 14px 16px; }
 
   /* Install */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 44px; counter-reset: step; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 44px; counter-reset: step; }
   .step { background: var(--card); border-radius: 16px; padding: 26px; }
   .step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fg); color: var(--bg); font: 600 14px var(--text); margin-bottom: 18px; }
   .step h3 { font: 600 17px var(--display); margin: 0 0 6px; }
   .step p { margin: 0; color: var(--muted); font-size: 15px; }
   code { font: 13px/1.5 var(--mono); }
   .cmd { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--bg); border-radius: 10px; padding: 10px 10px 10px 14px; }
-  .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; color: var(--fg); scrollbar-width: none; }
+  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--fg); scrollbar-width: none; }
   .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 7px; height: 28px; padding: 0 10px; font: 500 12.5px var(--text); }
   .copy-btn:hover { background: var(--btn2-hover); }
 
@@ -123,15 +125,15 @@
   footer p { margin: 18px 0 0; max-width: 46rem; }
 
   @media (max-width: 900px) {
-    .grid, .steps { grid-template-columns: 1fr 1fr; }
-    .feature, .feature.flip { grid-template-columns: 1fr; gap: 36px; }
+    .grid, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 36px; }
     .feature.flip .copy { order: 0; }
     .flyout { right: -8px; bottom: -28px; width: 36%; }
   }
   @media (max-width: 620px) {
     .wrap { width: min(1120px, 100% - 32px); }
     .nav nav a:not(.keep) { display: none; }
-    .grid, .steps { grid-template-columns: 1fr; }
+    .grid, .steps { grid-template-columns: minmax(0, 1fr); }
     .hero { padding-top: 56px; }
     .flyout { display: none; }
     section { padding-top: 96px; }
