@@ -170,6 +170,18 @@ VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context)
     InitString(&name, L"OrchardReportDescriptor");
     WdfRegistryAssignValue(key, &name, REG_BINARY, Context->ReportDescriptorLength, Context->ReportDescriptor);
 
+    /* Which path the driver took (1.5.0.0): usb, or bluetooth with where its descriptor came from. */
+    if (Context->Transport == OrchardTransportBluetooth) {
+        StringCchPrintfW(text, ARRAYSIZE(text), L"bluetooth descriptor=%hs guardreport=0x%02X open=0x%08lX vid=0x%04X pid=0x%04X",
+                         Context->DescriptorSource ? Context->DescriptorSource : "none", Context->GuardReportId,
+                         (ULONG)Context->LastOpenStatus, Context->Attributes.VendorID, Context->Attributes.ProductID);
+    } else {
+        StringCchCopyW(text, ARRAYSIZE(text), Context->Transport == OrchardTransportUsb ? L"usb" : L"unknown (not started)");
+    }
+    InitString(&name, L"OrchardTransport");
+    InitString(&value, text);
+    WdfRegistryAssignUnicodeString(key, &name, &value);
+
     WdfRegistryClose(key);
 }
 

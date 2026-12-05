@@ -122,6 +122,18 @@ if ($Test) {
     Step 'Run FnRemap tests'
     & $exe
     if ($LASTEXITCODE -ne 0) { throw "FnRemap tests failed (exit $LASTEXITCODE)." }
+
+    Step 'Build BtHid tests (AddressSanitizer)'
+    $btExe = Join-Path $testOut 'BtHidTests.exe'
+    Push-Location $testOut
+    try {
+        Invoke-Native 'cl.exe' @('/nologo', '/W4', '/WX', '/Zi', '/Od', '/MD', '/fsanitize=address',
+            (Join-Path $here 'tests\BtHidTests.c'), (Join-Path $here 'src\BtHid.c'), (Join-Path $here 'src\FnRemap.c'), "/Fe:$btExe")
+    }
+    finally { Pop-Location }
+    Step 'Run BtHid tests'
+    & $btExe
+    if ($LASTEXITCODE -ne 0) { throw "BtHid tests failed (exit $LASTEXITCODE)." }
 }
 
 if ($Driver) {
@@ -154,7 +166,7 @@ if ($Driver) {
         New-Item -ItemType Directory -Force $out, $obj | Out-Null
         Get-ChildItem $obj -Filter *.obj | Remove-Item -Force
         $minor = $UmdfVersion.Split('.')[1]
-        $sources = 'Driver.c', 'Usb.c', 'Hid.c', 'Settings.c', 'FnRemap.c' | ForEach-Object { Join-Path $here "src\$_" }
+        $sources = 'Driver.c', 'Usb.c', 'Hid.c', 'Settings.c', 'Bluetooth.c', 'FnRemap.c', 'BtHid.c' | ForEach-Object { Join-Path $here "src\$_" }
         # 4201/4214/4324: nameless unions, bit fields and padding in the WDF headers (the WDK disables them too).
         $clArgs = @('/nologo', '/c', '/W4', '/WX', '/wd4201', '/wd4214', '/wd4324', '/O2', '/Zi', '/GS', '/guard:cf', '/MT', '/Gy',
             '/DUNICODE', '/D_UNICODE', '/DUMDF_USING_NTSTATUS', '/DUMDF_VERSION_MAJOR=2', "/DUMDF_VERSION_MINOR=$minor",

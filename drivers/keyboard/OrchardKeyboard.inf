@@ -1,10 +1,16 @@
 ;
-; OrchardKeyboard.inf - Orchard keyboard driver for Apple Magic Keyboards over USB (x64 and ARM64).
+; OrchardKeyboard.inf - Orchard keyboard driver for Apple Magic Keyboards over USB and Bluetooth
+; (x64 and ARM64).
 ;
-; A UMDF 2 HID minidriver that replaces Windows' hidusb on the keyboard's USB interface MI_01, so the
-; Fn/globe key reaches Windows (as Left Ctrl by default). Stack: HIDClass + mshidumdf (function driver),
-; WUDFRd + OrchardKeyboard.dll (lower filter, talks to USB itself through UmdfDispatcher=NativeUSB).
-; Both kernel parts are Microsoft's in-box drivers; this package adds only a user-mode DLL.
+; USB: a UMDF 2 HID minidriver that replaces Windows' hidusb on the keyboard's USB interface MI_01, so
+; the Fn/globe key reaches Windows (as Left Ctrl by default). Stack: HIDClass + mshidumdf (function
+; driver), WUDFRd + OrchardKeyboard.dll (lower filter, talks to USB itself through UmdfDispatcher=NativeUSB).
+;
+; Bluetooth (1.5.0.0): the same DLL on the keyboard's HID collection (...&Col01) that Windows' HidBth
+; and HIDClass make, in place of kbdhid. Same stack, but no dispatcher: the DLL reads the collection
+; below through the reflector, rewrites Fn and gives the reports to its own HIDClass, where kbdhid runs.
+;
+; Every kernel part is Microsoft's in-box driver; this package adds only a user-mode DLL.
 ;
 ; Signed on the user's PC by Install-OrchardKeyboardDriver.ps1 (per-PC certificate, private key deleted).
 ; Needs Windows 11 (MsHidUmdf.inf exists from build 22000).
@@ -16,7 +22,7 @@ Signature   = "$WINDOWS NT$"
 Class       = HIDClass
 ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider    = %Provider%
-DriverVer   = 12/05/2026,1.4.0.0
+DriverVer   = 12/05/2026,1.5.0.0
 CatalogFile = OrchardKeyboard.cat
 PnpLockdown = 1
 
@@ -32,18 +38,25 @@ OrchardKeyboard.dll = 1
 [Manufacturer]
 %Mfg% = Orchard, NTamd64.10.0...22000, NTarm64.10.0...22000
 
-; One line per keyboard model, always the keyboard interface MI_01. The driver reads each keyboard's own
-; report descriptor and finds the Fn bit there; if it finds none, reports pass through unchanged.
-; Bluetooth cannot be covered by a user-mode driver (see docs/keyboard-driver.md, "Bluetooth").
+; One line per keyboard model: over USB always the keyboard interface MI_01. The driver reads each
+; keyboard's own report descriptor and finds the Fn bit there; if it finds none, reports pass through
+; unchanged. Over Bluetooth the keyboard collection Col01; the driver's own child is named
+; ...&Col01&Col01 (see src/BtHid.h), so it never matches these lines.
 [Orchard.NTamd64.10.0...22000]
 %Kbd0320.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0320&MI_01
 %Kbd0321.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0321&MI_01
 %Kbd0322.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0322&MI_01
+%Kbd0320Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01
+%Kbd0321Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0321&Col01
+%Kbd0322Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0322&Col01
 
 [Orchard.NTarm64.10.0...22000]
 %Kbd0320.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0320&MI_01
 %Kbd0321.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0321&MI_01
 %Kbd0322.DeviceDesc% = OrchardKeyboard_Install, USB\VID_05AC&PID_0322&MI_01
+%Kbd0320Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01
+%Kbd0321Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0321&Col01
+%Kbd0322Bt.DeviceDesc% = OrchardKeyboardBt_Install, HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0322&Col01
 
 [OrchardKeyboard_Install.NT]
 CopyFiles = OrchardKeyboard_CopyFiles
@@ -78,6 +91,39 @@ UmdfFileObjectPolicy       = AllowNullAndUnknownFileObjects
 UmdfMethodNeitherAction    = Copy
 UmdfFsContextUsePolicy     = CanUseFsContext2
 
+; Bluetooth: the same parts, without UmdfDispatcher (I/O goes to the HIDClass collection below).
+[OrchardKeyboardBt_Install.NT]
+CopyFiles = OrchardKeyboard_CopyFiles
+Include   = MsHidUmdf.inf
+Needs     = MsHidUmdf.NT
+Include   = WUDFRD.inf
+Needs     = WUDFRD_LowerFilter.NT
+
+[OrchardKeyboardBt_Install.NT.HW]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.HW
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.HW
+
+[OrchardKeyboardBt_Install.NT.Services]
+Include = MsHidUmdf.inf
+Needs   = MsHidUmdf.NT.Services
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Services
+
+[OrchardKeyboardBt_Install.NT.Filters]
+Include = WUDFRD.inf
+Needs   = WUDFRD_LowerFilter.NT.Filters
+
+[OrchardKeyboardBt_Install.NT.Wdf]
+UmdfService                = OrchardKeyboard, OrchardKeyboard_UmdfInstall
+UmdfServiceOrder           = OrchardKeyboard
+UmdfHostProcessSharing     = ProcessSharingDisabled
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+UmdfFileObjectPolicy       = AllowNullAndUnknownFileObjects
+UmdfMethodNeitherAction    = Copy
+UmdfFsContextUsePolicy     = CanUseFsContext2
+
 [OrchardKeyboard_UmdfInstall]
 UmdfLibraryVersion = 2.15.0
 ServiceBinary      = %13%\OrchardKeyboard.dll
@@ -92,3 +138,6 @@ DiskName           = "Orchard keyboard driver"
 Kbd0320.DeviceDesc = "Apple Magic Keyboard (Orchard Fn driver)"
 Kbd0321.DeviceDesc = "Apple Magic Keyboard with Touch ID (Orchard Fn driver)"
 Kbd0322.DeviceDesc = "Apple Magic Keyboard with Touch ID and Numeric Keypad (Orchard Fn driver)"
+Kbd0320Bt.DeviceDesc = "Apple Magic Keyboard, Bluetooth (Orchard Fn driver)"
+Kbd0321Bt.DeviceDesc = "Apple Magic Keyboard with Touch ID, Bluetooth (Orchard Fn driver)"
+Kbd0322Bt.DeviceDesc = "Apple Magic Keyboard with Touch ID and Numeric Keypad, Bluetooth (Orchard Fn driver)"

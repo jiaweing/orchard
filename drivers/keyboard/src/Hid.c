@@ -73,6 +73,9 @@ static NTSTATUS GetReportFromDevice(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUES
     size_t size;
     ULONG got = 0;
 
+    if (Context->Transport == OrchardTransportBluetooth) {
+        return OrchardBtGetReportRequest(Context, Request, ReportType == HID_REPORT_TYPE_FEATURE);
+    }
     status = WdfRequestRetrieveInputBuffer(Request, sizeof(UCHAR), (PVOID*)&id, &idSize);
     if (!NT_SUCCESS(status)) {
         return status;
@@ -115,6 +118,11 @@ static NTSTATUS SendReportToDevice(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUEST
     size_t size;
     UCHAR id;
 
+    if (Context->Transport == OrchardTransportBluetooth) {
+        return OrchardBtSendReportRequest(Context, Request,
+                                          ReportType == HID_REPORT_TYPE_FEATURE ? ORCHARD_BT_SET_FEATURE
+                                          : (AllowInterruptOut ? ORCHARD_BT_WRITE : ORCHARD_BT_SET_OUTPUT));
+    }
     WDF_REQUEST_PARAMETERS_INIT(&params);
     WdfRequestGetParameters(Request, &params);
     id = (UCHAR)params.Parameters.DeviceIoControl.OutputBufferLength;
@@ -164,6 +172,9 @@ static NTSTATUS GetString(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUEST Request,
     USHORT lang;
     ULONG value;
 
+    if (Context->Transport == OrchardTransportBluetooth) {
+        return OrchardBtGetStringRequest(Context, Request, Indexed);
+    }
     status = WdfRequestRetrieveInputBuffer(Request, sizeof(ULONG), (PVOID*)&input, &inputSize);
     if (!NT_SUCCESS(status)) {
         return status;

@@ -1,6 +1,7 @@
 /*
  * Orchard keyboard driver: USB side. Selects the interface, reads the HID and report descriptors from
- * the keyboard, and runs a continuous reader on the interrupt IN endpoint.
+ * the keyboard, and runs a continuous reader on the interrupt IN endpoint. The report handling, the
+ * key-state guard's poll timer and the all-keys-up and remap resends are shared with Bluetooth mode.
  * Copyright (c) Orchard contributors. MIT licence.
  */
 #include "Driver.h"
@@ -233,23 +234,29 @@ NTSTATUS OrchardUsbStart(_In_ PDEVICE_CONTEXT Context)
 VOID OrchardEvtInterruptReadComplete(_In_ WDFUSBPIPE Pipe, _In_ WDFMEMORY Buffer, _In_ size_t NumBytesTransferred,
                                      _In_ WDFCONTEXT Context)
 {
-    PDEVICE_CONTEXT ctx = (PDEVICE_CONTEXT)Context;
+    UNREFERENCED_PARAMETER(Pipe);
+    OrchardProcessInputReport((PDEVICE_CONTEXT)Context, (const UCHAR*)WdfMemoryGetBuffer(Buffer, NULL),
+                              NumBytesTransferred);
+}
+
+/* Every input report, from the USB interrupt pipe or (Bluetooth mode) the keyboard collection below. */
+VOID OrchardProcessInputReport(_In_ PDEVICE_CONTEXT Context, _In_reads_bytes_(Length) const UCHAR* Data,
+                               _In_ size_t Length)
+{
+    PDEVICE_CONTEXT ctx = Context;
     UCHAR report[FNREMAP_RING_SLOT_BYTES];
-    size_t length = NumBytesTransferred;
-    PVOID data;
+    size_t length = Length;
     uint32_t pollMs;
     FNREMAP_MODE mode;
     int fnIn;
 
-    UNREFERENCED_PARAMETER(Pipe);
     if (length == 0) {
         return;
     }
     if (length > sizeof(report)) {
         length = sizeof(report);
     }
-    data = WdfMemoryGetBuffer(Buffer, NULL);
-    RtlCopyMemory(report, data, length);
+    RtlCopyMemory(report, Data, length);
 
     /* Rewrite, remember and queue under one lock, so a poll result can tell whether it is older than
        this report (see FnRemap.h, key-state guard). */
@@ -352,7 +359,11 @@ VOID OrchardEvtPollTimer(_In_ WDFTIMER Timer)
     }
 
     RtlZeroMemory(polled, sizeof(polled));
-    if (ctx->Layout.UsesReportIds) {
+    if (ctx->Transport == OrchardTransportBluetooth) {
+        /* GET_REPORT (Input) through the keyboard collection below; byte 0 is the report ID either way. */
+        status = OrchardBtGetReport(ctx, IOCTL_HID_GET_INPUT_REPORT, ctx->Layout.UsesReportIds ? ctx->Layout.ReportId : 0,
+                                    polled, (ULONG)bytes, &got);
+    } else if (ctx->Layout.UsesReportIds) {
         status = OrchardUsbControlIn(ctx, TRUE, HID_REQUEST_GET_REPORT,
                                      (USHORT)((HID_REPORT_TYPE_INPUT << 8) | ctx->Layout.ReportId), polled, (ULONG)bytes,
                                      &got);
@@ -393,6 +404,7 @@ VOID OrchardTraceLocked(_In_ PDEVICE_CONTEXT Context, _In_ FNREMAP_TRACE_SOURCE 
                     FnOut, Mode);
 }
 
+/* Statistics and the opt-in trace, once a second (both transports). */
 VOID OrchardEvtStatsTimer(_In_ WDFTIMER Timer)
 {
     PDEVICE_CONTEXT ctx = GetDeviceContext(WdfTimerGetParentObject(Timer));

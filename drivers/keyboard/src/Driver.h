@@ -9,6 +9,9 @@
  *   can never leave the added Left Ctrl held: GET_REPORT polls while globe is held, an all-keys-up
  *   report on stop, removal and reader failure, and a resend when FnMapping changes.
  *
+ * Driver 1.5.0.0 adds a Bluetooth mode on the keyboard's own HID collection (see BtHid.h and
+ * Bluetooth.c). The hardware ID picks the mode at start; the USB path above is unchanged.
+ *
  * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
  * Structure follows Microsoft's MIT-licensed Windows-driver-samples (hid/vhidmini2 UMDF 2 IOCTL
  * handling, usb/umdf2_fx2 continuous reader).
@@ -27,8 +30,10 @@
 #include <wdf.h>
 #include <wdfusb.h>
 #include <hidport.h>
+#include <devpropdef.h>
 
 #include "FnRemap.h"
+#include "BtHid.h"
 
 /* Registry: HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters */
 #define ORCHARD_PARAMETERS_KEY L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services\\OrchardKeyboard\\Parameters"
@@ -38,8 +43,14 @@
 #define ORCHARD_MAX_REPORT_DESCRIPTOR 4096
 #define ORCHARD_USB_TIMEOUT_SEC 2
 
+/* Kinds of report sent down in Bluetooth mode (OrchardBtSendReportRequest). */
+#define ORCHARD_BT_SET_FEATURE 1
+#define ORCHARD_BT_SET_OUTPUT 2
+#define ORCHARD_BT_WRITE 3
+
 typedef struct _DEVICE_CONTEXT {
     WDFDEVICE       Device;
+    ORCHARD_TRANSPORT Transport;      /* from the hardware ID at PrepareHardware */
     WDFUSBDEVICE    UsbDevice;
     WDFUSBINTERFACE UsbInterface;
     WDFUSBPIPE      InterruptInPipe;
@@ -77,6 +88,18 @@ typedef struct _DEVICE_CONTEXT {
     HANDLE          ParametersEvent;
     PTP_WAIT        ParametersWait;
     volatile LONG   WatchStopping;
+
+    /* Bluetooth mode only */
+    WDFIOTARGET     HidTarget;        /* the keyboard collection below, opened with a file object */
+    WDFREQUEST      ReadRequest;      /* the one read kept pending on it */
+    WDFMEMORY       ReadMemory;
+    ULONG           ReadLength;       /* one keyboard report */
+    WDFTIMER        RetryTimer;       /* re-sends the read after a failure */
+    volatile LONG   ReadPending;
+    volatile LONG   ConsecutiveReadFailures;
+    NTSTATUS        LastOpenStatus;
+    UCHAR           GuardReportId;    /* feature report of the driver's own vendor collection */
+    const char*     DescriptorSource; /* "sdp", "builtin" */
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, GetDeviceContext);
@@ -95,9 +118,13 @@ EVT_WDF_DEVICE_QUERY_STOP OrchardEvtQueryStop;
 EVT_WDF_DEVICE_SURPRISE_REMOVAL OrchardEvtSurpriseRemoval;
 EVT_WDF_TIMER OrchardEvtPollTimer;
 EVT_WDF_TIMER OrchardEvtStatsTimer;
+EVT_WDF_TIMER OrchardEvtRetryTimer;
 
 /* Usb.c */
 NTSTATUS OrchardUsbStart(_In_ PDEVICE_CONTEXT Context);
+/* One input report from the keyboard (either transport): rewrite, remember, queue, deliver, poll. */
+VOID OrchardProcessInputReport(_In_ PDEVICE_CONTEXT Context, _In_reads_bytes_(Length) const UCHAR* Data,
+                               _In_ size_t Length);
 VOID OrchardSendKeysUp(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN Force);
 VOID OrchardResendForMode(_In_ PDEVICE_CONTEXT Context);
 /* Records one trace event when DiagTrace is on. Call under Lock. */
@@ -108,6 +135,18 @@ NTSTATUS OrchardUsbControlIn(_In_ PDEVICE_CONTEXT Context, _In_ BOOLEAN ClassReq
                              _Out_ PULONG Transferred);
 NTSTATUS OrchardUsbControlOut(_In_ PDEVICE_CONTEXT Context, _In_ UCHAR Request, _In_ USHORT Value,
                               _In_reads_bytes_(Length) PVOID Buffer, _In_ ULONG Length);
+
+/* Bluetooth.c */
+ORCHARD_TRANSPORT OrchardDetectTransport(_In_ PDEVICE_CONTEXT Context);
+NTSTATUS OrchardBtStart(_In_ PDEVICE_CONTEXT Context);
+VOID OrchardBtClose(_In_ PDEVICE_CONTEXT Context);
+NTSTATUS OrchardBtStartReader(_In_ PDEVICE_CONTEXT Context);
+VOID OrchardBtStopReader(_In_ PDEVICE_CONTEXT Context);
+NTSTATUS OrchardBtGetReport(_In_ PDEVICE_CONTEXT Context, _In_ ULONG Code, _In_ UCHAR ReportId,
+                            _Out_writes_bytes_(Length) PUCHAR Buffer, _In_ ULONG Length, _Out_ PULONG Transferred);
+NTSTATUS OrchardBtGetReportRequest(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUEST Request, _In_ BOOLEAN Feature);
+NTSTATUS OrchardBtSendReportRequest(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUEST Request, _In_ ULONG Kind);
+NTSTATUS OrchardBtGetStringRequest(_In_ PDEVICE_CONTEXT Context, _In_ WDFREQUEST Request, _In_ BOOLEAN Indexed);
 
 /* Hid.c */
 VOID OrchardDeliverReports(_In_ PDEVICE_CONTEXT Context);

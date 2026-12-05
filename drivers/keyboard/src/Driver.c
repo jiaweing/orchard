@@ -25,7 +25,8 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
     UNREFERENCED_PARAMETER(Driver);
 
     /* mshidumdf is the function driver (the HID minidriver HIDClass talks to); this UMDF driver sits
-       under it as a filter and does the USB work, so it does not own power policy. */
+       under it as a filter and does the USB work (or, in Bluetooth mode, reads the keyboard collection
+       below), so it does not own power policy. */
     WdfFdoInitSetFilter(DeviceInit);
 
     WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&pnp);
@@ -85,6 +86,15 @@ NTSTATUS OrchardEvtDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT Devi
         return status;
     }
 
+    WDF_TIMER_CONFIG_INIT(&timerConfig, OrchardEvtRetryTimer);
+    timerConfig.AutomaticSerialization = FALSE;
+    WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
+    attributes.ParentObject = device;
+    status = WdfTimerCreate(&timerConfig, &attributes, &ctx->RetryTimer);
+    if (!NT_SUCCESS(status)) {
+        return status;
+    }
+
     WDF_TIMER_CONFIG_INIT_PERIODIC(&timerConfig, OrchardEvtStatsTimer, 1000);
     timerConfig.AutomaticSerialization = FALSE;
     WDF_OBJECT_ATTRIBUTES_INIT(&attributes);
@@ -101,8 +111,20 @@ NTSTATUS OrchardEvtPrepareHardware(_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Reso
     UNREFERENCED_PARAMETER(ResourcesRaw);
     UNREFERENCED_PARAMETER(ResourcesTranslated);
 
-    status = OrchardUsbStart(ctx);
+    /* HID\{00001124-...}&Col01: Bluetooth mode. Everything else takes the USB path exactly as 1.4.0.0
+       did (OrchardUsbStart fails on anything that is not the USB keyboard interface, for example this
+       driver's own child collection, which the INF never matches anyway). */
+    ctx->Transport = OrchardDetectTransport(ctx);
+    if (ctx->Transport == OrchardTransportBluetooth) {
+        status = OrchardBtStart(ctx);
+    } else {
+        ctx->Transport = OrchardTransportUsb;
+        status = OrchardUsbStart(ctx);
+    }
     if (!NT_SUCCESS(status)) {
+        if (ctx->Transport == OrchardTransportBluetooth) {
+            OrchardWriteDiagnostics(ctx); /* records why (descriptor source, open status), no key data */
+        }
         return status;
     }
     OrchardSettingsStart(ctx);
@@ -115,6 +137,9 @@ NTSTATUS OrchardEvtReleaseHardware(_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Reso
     PDEVICE_CONTEXT ctx = GetDeviceContext(Device);
     UNREFERENCED_PARAMETER(ResourcesTranslated);
     OrchardSettingsStop(ctx);
+    if (ctx->Transport == OrchardTransportBluetooth) {
+        OrchardBtClose(ctx);
+    }
     return STATUS_SUCCESS;
 }
 
@@ -123,6 +148,16 @@ NTSTATUS OrchardEvtD0Entry(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE Pr
     PDEVICE_CONTEXT ctx = GetDeviceContext(Device);
     NTSTATUS status;
     UNREFERENCED_PARAMETER(PreviousState);
+    if (ctx->Transport == OrchardTransportBluetooth) {
+        InterlockedExchange(&ctx->Running, 1);
+        status = OrchardBtStartReader(ctx);
+        if (!NT_SUCCESS(status)) {
+            InterlockedExchange(&ctx->Running, 0);
+            return status;
+        }
+        WdfTimerStart(ctx->StatsTimer, WDF_REL_TIMEOUT_IN_MS(1000));
+        return STATUS_SUCCESS;
+    }
     if (ctx->InterruptInPipe == NULL) {
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
@@ -143,7 +178,9 @@ NTSTATUS OrchardEvtD0Exit(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE Tar
     InterlockedExchange(&ctx->Running, 0);
     WdfTimerStop(ctx->PollTimer, TRUE);
     WdfTimerStop(ctx->StatsTimer, TRUE);
-    if (ctx->InterruptInPipe != NULL) {
+    if (ctx->Transport == OrchardTransportBluetooth) {
+        OrchardBtStopReader(ctx);
+    } else if (ctx->InterruptInPipe != NULL) {
         WdfIoTargetStop(WdfUsbTargetPipeGetIoTarget(ctx->InterruptInPipe), WdfIoTargetCancelSentIo);
     }
     /* Reports held for later reads describe keys from before the stop; drop and wipe them. Then tell
