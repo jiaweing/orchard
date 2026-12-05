@@ -877,6 +877,12 @@ namespace OrchardKeyboardSetup
         public int SettleMs = 1500;         // after the release the key must stay up this long
         public int GraceMs = 200;           // before Windows' view is checked after the release
 
+        // Log lines for the first key from the target and from the Apple keyboard's other connection.
+        // (SourceAppleBluetooth means "the Apple keyboard, not through the driver": Bluetooth for a cable
+        // install, the cable for a Bluetooth install.)
+        public string TargetText = "the Apple keyboard is typing over the cable";
+        public string OtherAppleText = "keys from the Apple keyboard are also arriving over Bluetooth, not the cable";
+
         public int TargetEvents, AppleBluetoothEvents, OtherEvents, Presses;
         public bool SawPress, SawRelease, Pressed, Confirmed;
         public string Failure;              // null while fine
@@ -998,9 +1004,9 @@ namespace OrchardKeyboardSetup
                             int targetBefore = TargetEvents, bluetoothBefore = AppleBluetoothEvents;
                             bool pressBefore = SawPress, releaseBefore = SawRelease;
                             Accept(source, makeCode, flags, clock.ElapsedMilliseconds);
-                            if (targetBefore == 0 && TargetEvents > 0) Log.Write("    ... the Apple keyboard is typing over the cable", "info");
+                            if (targetBefore == 0 && TargetEvents > 0) Log.Write("    ... " + TargetText, "info");
                             if (bluetoothBefore == 0 && AppleBluetoothEvents > 0)
-                                Log.Write("    ... keys from the Apple keyboard are also arriving over Bluetooth, not the cable", "warn");
+                                Log.Write("    ... " + OtherAppleText, "warn");
                             if (!pressBefore && SawPress) Log.Write("    ... key down seen from the Apple keyboard", "info");
                             if (!releaseBefore && SawRelease) Log.Write("    ... key released; checking that Windows lets go of it", "info");
                         }

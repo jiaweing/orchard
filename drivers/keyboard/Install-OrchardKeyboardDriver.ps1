@@ -5,7 +5,10 @@
     default). Reverts by itself unless you confirm from the Apple keyboard within 90 seconds.
 
 .DESCRIPTION
-    Run elevated, with the keyboard connected by a USB-C data cable. The script:
+    Run elevated, with the keyboard connected by a USB-C data cable, or (driver 1.5.0.0) over Bluetooth
+    with the cable unplugged. Over Bluetooth the driver goes on the keyboard's HID collection in place of
+    Windows' kbdhid (see docs/keyboard-driver.md); if the keyboard stops typing during the install,
+    plugging the cable in brings it back at once (USB has its own driver stack). The script:
 
       1. checks Windows 11 (x64 or ARM64), the keyboard, and conflicting keyboard drivers;
       2. checks the prebuilt OrchardKeyboard.dll for this CPU against prebuilt\package.json (SHA-256);
@@ -52,6 +55,11 @@
 .PARAMETER SkipWinUsb
     Do not bind the MI_00 battery interface to WinUSB.
 
+.PARAMETER Transport
+    Auto (default) and Usb: the cable, exactly as driver 1.4.0.0. Bluetooth: the preview Bluetooth
+    driver (1.5.0.0) on the keyboard's Bluetooth HID collection; run it with the cable unplugged. Each
+    install covers one transport and replaces the previous install.
+
 .PARAMETER Diagnostics
     Turn on the driver's report trace for this install (registry DiagTrace=1) and print it, with the
     key-state guard's counters, at the end of the check. The trace holds only times, report IDs, report
@@ -61,10 +69,15 @@
 .EXAMPLE
     Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1"'
 
+.EXAMPLE
+    Bluetooth (cable unplugged):
+    Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Transport Bluetooth -Diagnostics'
+
 .NOTES
     Exit codes: 0 installed and confirmed; 1 failure (reverted if anything was installed); 2 package
     hash mismatch; 3 signing failed; 4 conflicting driver found; 5 unsupported Windows or CPU;
-    6 administrator rights needed; 8 keyboard not connected over USB; 9 Windows did not start the
+    6 administrator rights needed; 8 keyboard not found (on the cable, or over Bluetooth with
+    -Transport Bluetooth); 9 Windows did not start the
     driver (reverted); 10 not confirmed in time (reverted); 11 the key stayed held after the release
     (driver removed at once, keys released).
 #>
@@ -77,6 +90,8 @@ param(
     [switch] $Force,
     [switch] $SkipWinUsb,
     [switch] $Diagnostics,
+    [ValidateSet('Auto', 'Usb', 'Bluetooth')]
+    [string] $Transport = 'Auto',
     [string] $StateDir = (Join-Path $env:ProgramData 'Orchard\keyboard-driver')
 )
 
@@ -90,6 +105,8 @@ $Pids = @('0320', '0321', '0322')
 $KeyboardIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_01" })
 $ManagementIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" })
 $BluetoothIds = @($Pids | ForEach-Object { "BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$_" })
+# The keyboard collection Windows makes for the Bluetooth keyboard (OrchardKeyboard.inf, Bluetooth lines).
+$BluetoothKeyboardIds = @($Pids | ForEach-Object { "HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$_&COL01" })
 $WinUsbInterfaceGuid = '{6E8F2A41-1D7B-4C1E-9B0A-0C4A5F0D3B21}'   # Orchard's battery reader opens this
 $KeyboardClass = '{4d36e96b-e325-11ce-bfc1-08002be10318}'
 $CertSubject = 'CN=Orchard Keyboard Driver (this PC only)'
@@ -249,29 +266,57 @@ Stop-Step
 # ---------------------------------------------------------------------------------------------
 Start-Step 'Find the keyboard (cfgmgr32, no WMI)'
 try {
-    $devices = @(Get-Devices $KeyboardIds)
+    $usbDevices = @(Get-Devices $KeyboardIds)
     $bluetooth = @(Get-Devices $BluetoothIds | Where-Object { $_.Ok })
+    $btCollections = @(Get-Devices $BluetoothKeyboardIds)
 }
 catch { Exit-With 1 "Could not list devices: $($_.Exception.Message)" }
-foreach ($d in $devices) {
+foreach ($d in $usbDevices) {
     Write-Log ("Keyboard interface {0}: {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Provider, $d.Service)
 }
 foreach ($b in $bluetooth) { Write-Log "Bluetooth HID device present: $($b.InstanceId)" }
-if ($devices.Count -eq 0) {
-    if ($bluetooth.Count -gt 0) {
-        Exit-With 8 ('The Magic Keyboard is connected over Bluetooth. This driver works over the USB-C cable only: Windows lets only ' +
-            'kernel-mode drivers change a Bluetooth keyboard''s reports, and Orchard adds no kernel code. Connect the keyboard with a ' +
-            'USB-C data cable and run this again; globe then works whenever the cable is plugged in.')
+foreach ($d in $btCollections) {
+    Write-Log ("Bluetooth keyboard collection {0}: {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Provider, $d.Service)
+}
+# Auto and Usb: the cable, the 1.4.0.0 path, unchanged (the app's Keyboard tab runs Auto). Bluetooth
+# (1.5.0.0, a preview until it has run live) only when asked for by name.
+$Mode = $null
+if ($Transport -ne 'Bluetooth' -and $usbDevices.Count -gt 0) { $Mode = 'Usb' }
+elseif ($Transport -eq 'Bluetooth' -and $btCollections.Count -gt 0) { $Mode = 'Bluetooth' }
+if (-not $Mode) {
+    if ($Transport -eq 'Bluetooth') {
+        Exit-With 8 ('The Magic Keyboard was not found over Bluetooth. Unplug its cable, switch it on, check it is connected in ' +
+            'Settings > Bluetooth & devices (type a key on it), and run this again.')
+    }
+    if ($bluetooth.Count -gt 0 -or $btCollections.Count -gt 0) {
+        Exit-With 8 ('The Magic Keyboard is connected over Bluetooth, not the cable. Plug in the USB-C data cable and run this again. ' +
+            'For Bluetooth there is a preview driver: run this with -Transport Bluetooth (see docs/keyboard-driver.md, "Bluetooth").')
     }
     Exit-With 8 'Connect the Magic Keyboard with a USB-C data cable first (it was not found on USB).'
 }
-if ($bluetooth.Count -gt 0) { Write-Log 'Note: over Bluetooth globe keeps doing nothing (Windows allows only kernel drivers there); over the cable it works.' }
+if ($Mode -eq 'Bluetooth') {
+    # From here on the "keyboard interface" is the Bluetooth keyboard collection.
+    $KeyboardIds = $BluetoothKeyboardIds
+    $devices = $btCollections
+    Write-Log ('Installing for Bluetooth: the driver goes on the keyboard collection in place of Windows'' kbdhid. While it ' +
+        'installs, the Apple keyboard can stop typing for a moment. If it stays silent, PLUG IN ITS USB-C CABLE: it types over ' +
+        'the cable at once, and the install undoes itself if it is not confirmed.') 'big'
+}
+else {
+    $devices = $usbDevices
+    if ($bluetooth.Count -gt 0) { Write-Log 'Note: the keyboard is also paired over Bluetooth. This install covers the cable; run it again with the cable unplugged to cover Bluetooth too.' }
+}
+Write-Log "Transport: $Mode"
 Stop-Step
 
 # An earlier Orchard install: remove it cleanly first (new certificate each time).
 Start-Step 'Look for an earlier Orchard keyboard driver in the Driver Store'
 $earlier = @(Get-OrchardPackages)
 Write-Log $(if ($earlier.Count -gt 0) { "Found: $($earlier -join ', ')" } else { 'None.' })
+if ($earlier.Count -gt 0 -and $Mode -eq 'Bluetooth') {
+    # One Orchard package at a time, and this one covers Bluetooth only.
+    Write-Log "The earlier package is replaced. Over the cable Windows' own driver runs afterwards (globe does nothing there until the cable install is run again)."
+}
 Stop-Step
 if ($earlier.Count -gt 0) {
     Start-Step 'Remove the earlier Orchard keyboard driver'
@@ -282,10 +327,12 @@ if ($earlier.Count -gt 0) {
 }
 
 Start-Step 'Look for other keyboard drivers'
-# Anything but Windows' own input.inf, or extra filters on the keyboard interface.
+# Anything but Windows' own driver (input.inf on USB, keyboard.inf on the Bluetooth keyboard collection),
+# or extra filters on the keyboard interface.
+$windowsInf = if ($Mode -eq 'Bluetooth') { 'keyboard.inf' } else { 'input.inf' }
 $conflicts = New-Object System.Collections.Generic.List[string]
 foreach ($d in $devices) {
-    if ($d.InfPath -and $d.InfPath -ne 'input.inf') { $conflicts.Add("$($d.InstanceId) uses $($d.InfPath) ($($d.Provider))") }
+    if ($d.InfPath -and $d.InfPath -ne $windowsInf) { $conflicts.Add("$($d.InstanceId) uses $($d.InfPath) ($($d.Provider))") }
     if ($d.LowerFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has lower filter driver(s): $($d.LowerFilters -join ', ')") }
     if ($d.UpperFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has upper filter driver(s): $($d.UpperFilters -join ', ')") }
 }
@@ -337,7 +384,7 @@ function Write-DriverDiagnostics([string] $InstanceId) {
     if (-not $Diagnostics -or $script:DiagnosticsWritten -or -not $InstanceId) { return }
     $script:DiagnosticsWritten = $true
     Start-Sleep -Milliseconds 1500   # the driver writes both values once a second
-    foreach ($name in 'OrchardGuardStats', 'OrchardTrace') {
+    foreach ($name in 'OrchardTransport', 'OrchardGuardStats', 'OrchardTrace') {
         $value = Get-DriverValue $InstanceId $name
         Write-Log ("Diagnostics {0}: {1}" -f $name, $(if ($value) { $value } else { '(not written)' }))
     }
@@ -417,6 +464,11 @@ function Write-WindowsReason([string] $InstanceId) {
         try {
             $dev = [OrchardKeyboardSetup.Pnp]::Get($InstanceId)
             if ($dev) { Write-Log ("Device {0}: {1}; problem code {2}; problem status 0x{3:X8}; driver {4}" -f $InstanceId, $dev.Status, $dev.Problem, $dev.ProblemStatus, $dev.InfPath) 'warn' }
+            # What the driver itself recorded when it started (no key data): transport, open status, layout.
+            foreach ($name in 'OrchardTransport', 'OrchardFnLayout') {
+                $value = Get-DriverValue $InstanceId $name
+                if ($value) { Write-Log "Driver ${name}: $value" 'warn' }
+            }
         }
         catch { Write-Log "Device query failed: $($_.Exception.Message)" 'warn' }
     }
@@ -485,6 +537,13 @@ try {
     Copy-Item -LiteralPath $dll -Destination $stage
     $stagedDll = Join-Path $stage 'OrchardKeyboard.dll'
     $stagedInf = Join-Path $stage 'OrchardKeyboard.inf'
+    # The package signed here covers one transport only, so a cable install never touches the Bluetooth
+    # keyboard (and the reverse): drop the other transport's model lines before the catalog is made.
+    $infLines = [IO.File]::ReadAllLines($stagedInf)
+    $otherLines = if ($Mode -eq 'Bluetooth') { '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboard_Install\s*,' } else { '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboardBt_Install\s*,' }
+    $kept = @($infLines | Where-Object { $_ -notmatch $otherLines })
+    [IO.File]::WriteAllLines($stagedInf, [string[]]$kept, (New-Object System.Text.ASCIIEncoding))
+    Write-Log ("Package for {0}: {1} model line(s) for the other transport left out." -f $Mode, ($infLines.Count - $kept.Count))
     $actual = (Get-FileHash -LiteralPath $stagedDll -Algorithm SHA256).Hash
     if ($actual -ne $expected) {
         $exitCode = 2; $exitMessage = "OrchardKeyboard.dll SHA-256 is $actual, expected $expected. Nothing was installed."
@@ -654,6 +713,8 @@ try {
     # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
     $layout = Get-DriverValue $iface.InstanceId 'OrchardFnLayout'
     if ($layout) { Write-Log "Driver found: $layout" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
+    $transportInfo = Get-DriverValue $iface.InstanceId 'OrchardTransport'
+    if ($transportInfo) { Write-Log "Driver transport: $transportInfo" }
     Stop-Step
 
     # -----------------------------------------------------------------------------------------
@@ -675,14 +736,29 @@ try {
     $oldCtrlC = $null
     try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray Ctrl+C must not abort the check
     try {
-        $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')
+        if ($Mode -eq 'Bluetooth') {
+            # Through the driver: the keyboard child HIDClass makes on top of it (...&Col01&Col01, see
+            # src/BtHid.h). The cable counts as "the other connection".
+            $probe.TargetText = 'the Apple keyboard is typing over Bluetooth through the driver'
+            $probe.OtherAppleText = 'keys from the Apple keyboard are arriving over the cable, not Bluetooth'
+            $result = $probe.Run($ConfirmSeconds, '_vid&0001004c_pid&032[0-2]&col01&col\d\d|vid_004c&pid_032[0-2]', 'vid_05ac&pid_032[0-2]')
+        }
+        else {
+            $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')
+        }
     }
     finally {
         if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch { } }
         try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
     }
-    Write-Log ("Key events during the check (counts only): Apple keyboard over the cable {0}, Apple keyboard over Bluetooth {1}, other keyboards {2}; {3} press(es) of {4} from the cable." -f
-        $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
+    if ($Mode -eq 'Bluetooth') {
+        Write-Log ("Key events during the check (counts only): Apple keyboard over Bluetooth through the driver {0}, Apple keyboard over the cable {1}, other keyboards {2}; {3} press(es) of {4} through the driver." -f
+            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
+    }
+    else {
+        Write-Log ("Key events during the check (counts only): Apple keyboard over the cable {0}, Apple keyboard over Bluetooth {1}, other keyboards {2}; {3} press(es) of {4} from the cable." -f
+            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
+    }
     if ($result -eq 2) { $exitCode = 1; $exitMessage = 'Could not watch the keyboard (Raw Input setup failed).'; throw $exitMessage }
     if ($result -eq 3) {
         # The bug of 4 December: the key stays held in Windows. Stop the driver adding it right away,
@@ -695,14 +771,26 @@ try {
         throw $exitMessage
     }
     if ($result -ne 0) {
-        if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
-            Write-Log 'The Apple keyboard typed over Bluetooth, not over the cable, so the driver never saw a key. Turn Bluetooth off (or remove the keyboard from Bluetooth devices), keep the cable in, and run this again.' 'warn'
+        if ($Mode -eq 'Bluetooth') {
+            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
+                Write-Log 'The Apple keyboard typed over the cable, not over Bluetooth, so the driver never saw a key. Unplug the cable and run this again.' 'warn'
+            }
+            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen through the driver, but no $keyName (globe did not arrive as $keyName)." 'warn' }
+            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen through the driver over Bluetooth at all (see OrchardTransport below).' 'warn' }
         }
-        elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen, but no $keyName." 'warn' }
-        elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen over the cable at all.' 'warn' }
+        else {
+            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
+                Write-Log 'The Apple keyboard typed over Bluetooth, not over the cable, so the driver never saw a key. Turn Bluetooth off (or remove the keyboard from Bluetooth devices), keep the cable in, and run this again.' 'warn'
+            }
+            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen, but no $keyName." 'warn' }
+            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen over the cable at all.' 'warn' }
+        }
         throw $exitMessage
     }
-    if ($probe.AppleBluetoothEvents -gt 0) { Write-Log 'Note: some keys from the Apple keyboard came over Bluetooth during the check. While both are connected, globe works only for what comes over the cable.' 'warn' }
+    if ($probe.AppleBluetoothEvents -gt 0) {
+        if ($Mode -eq 'Bluetooth') { Write-Log 'Note: some keys from the Apple keyboard came over the cable during the check. This install covers Bluetooth only; over the cable Windows'' own driver runs.' 'warn' }
+        else { Write-Log 'Note: some keys from the Apple keyboard came over Bluetooth during the check. While both are connected, globe works only for what comes over the cable.' 'warn' }
+    }
 
     # What the driver's key-state guard did (counts only; written once a second).
     Start-Sleep -Milliseconds 1200
@@ -710,7 +798,10 @@ try {
     if ($stats) {
         Write-Log "Driver guard: $stats"
         if ($stats -match 'corrections=([1-9]\d*)') { Write-Log "The driver had to correct $($Matches[1]) lost key report(s) during the check; it released the keys itself. Keep an eye on the log if Ctrl ever seems held." 'warn' }
-        if ($stats -match 'readerfailures=([1-9]\d*)') { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
+        if ($stats -match 'readerfailures=([1-9]\d*)') {
+            if ($Mode -eq 'Bluetooth') { Write-Log "The reads from the Bluetooth keyboard collection failed $($Matches[1]) time(s) and were restarted (Bluetooth link trouble)." 'warn' }
+            else { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
+        }
     }
     if ($Diagnostics) {
         Write-DriverDiagnostics $iface.InstanceId
@@ -745,7 +836,8 @@ finally {
 # ---------------------------------------------------------------------------------------------
 # 9. Battery interface (MI_00) on WinUSB, after a confirmed install only
 # ---------------------------------------------------------------------------------------------
-if ($confirmed -and -not $SkipWinUsb) {
+if ($confirmed -and $Mode -eq 'Bluetooth') { Write-Log 'Battery interface (MI_00): only over the cable; skipped for a Bluetooth install.' }
+elseif ($confirmed -and -not $SkipWinUsb) {
     Start-Step 'Bind the battery interface (MI_00) to WinUSB'
     try {
         $management = @(Get-Devices $ManagementIds)

@@ -48,6 +48,8 @@ $ProgressPreference = 'SilentlyContinue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Pids = @('0320', '0321', '0322')
 $KeyboardIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_01" })
+# Driver 1.5.0.0 over Bluetooth: the keyboard collection HidBth and HIDClass make.
+$BluetoothKeyboardIds = @($Pids | ForEach-Object { "HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$_&COL01" })
 $WinUsbInterfaceGuid = '{6E8F2A41-1D7B-4C1E-9B0A-0C4A5F0D3B21}'
 $CertSubjectPrefix = 'CN=Orchard Keyboard Driver'
 $TaskName = 'Orchard keyboard driver safety revert'
@@ -215,6 +217,25 @@ if (-not $KeepWinUsb) {
     Stop-Step
 }
 
+# 2b. Bluetooth keyboard collection that is not connected right now (for example the cable was plugged in
+#     to get typing back) and still names Orchard's stack: remove the device node, so the next Bluetooth
+#     connection is detected afresh with Windows' own keyboard driver. Found through the registry.
+Start-Step 'Check the Bluetooth keyboard collection'
+foreach ($pid_ in $Pids) {
+    $btKey = "HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$pid_&COL01"
+    foreach ($inst in @(Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$btKey" -ErrorAction SilentlyContinue)) {
+        $props = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
+        $service = if ($props -and $props.PSObject.Properties['Service']) { "$($props.Service)" } else { '' }
+        $lower = if ($props -and $props.PSObject.Properties['LowerFilters']) { @($props.LowerFilters) } else { @() }
+        if ($service -ne 'MsHidUmdf' -and -not ($lower -contains 'WUDFRd')) { continue }
+        $instanceId = "$btKey\$($inst.PSChildName)"
+        Write-Log "$instanceId still names the Orchard stack (service $service); removing the device node so Windows sets it up again."
+        $code = Invoke-Program $pnputil "/remove-device `"$instanceId`"" 300
+        if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" -Warn; $problems++ }
+    }
+}
+Stop-Step
+
 # 3. Make sure the keyboard is back on Windows' own driver (needs the helper's device queries).
 if ($script:Helper) {
     Start-Step 'Check the keyboard is back on Windows'' driver'
@@ -225,7 +246,7 @@ if ($script:Helper) {
     do {
         Start-Sleep -Milliseconds 750
         try {
-            $pending = @(Get-Devices $KeyboardIds | Where-Object { -not $_.Ok -or ($_.InfPath -and $packages -contains $_.InfPath) })
+            $pending = @(Get-Devices ($KeyboardIds + $BluetoothKeyboardIds) | Where-Object { -not $_.Ok -or ($_.InfPath -and $packages -contains $_.InfPath) })
         }
         catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
         if ($pending.Count -gt 0 -and -not $retried -and (Get-Date) -gt $deadline.AddSeconds(-75)) {
@@ -239,7 +260,7 @@ if ($script:Helper) {
         }
     } while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
     try {
-        foreach ($d in Get-Devices ($KeyboardIds + @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" }))) {
+        foreach ($d in Get-Devices ($KeyboardIds + $BluetoothKeyboardIds + @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" }))) {
             Write-Log ("Interface {0}: {1}, driver {2}, service {3}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Service)
         }
     }

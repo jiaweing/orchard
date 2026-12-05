@@ -154,5 +154,87 @@ foreach ($a in 'x64', 'arm64') {
     Check ((Test-Path $dll) -and $want -and ((Get-FileHash $dll -Algorithm SHA256).Hash -eq $want)) "prebuilt $a DLL matches package.json"
 }
 
+# 13. INF: USB exactly as in 1.4.0.0, Bluetooth (1.5.0.0) beside it.
+$infPath = Join-Path $root 'OrchardKeyboard.inf'
+$infLines = [IO.File]::ReadAllLines($infPath)
+function Get-InfSections([string[]] $Lines) {
+    $sections = @{}; $current = $null
+    foreach ($l in $Lines) {
+        $t = ($l -replace ';.*$', '').Trim()
+        if (-not $t) { continue }
+        if ($t -match '^\[(.+)\]$') { $current = $Matches[1]; $sections[$current] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($current) { $sections[$current].Add(($t -replace '\s*=\s*', ' = ' -replace '\s+', ' ')) }
+    }
+    $sections
+}
+$sec = Get-InfSections $infLines
+$usb14 = @{
+    'OrchardKeyboard_Install.NT'          = @('CopyFiles = OrchardKeyboard_CopyFiles', 'Include = MsHidUmdf.inf', 'Needs = MsHidUmdf.NT', 'Include = WUDFRD.inf', 'Needs = WUDFRD_LowerFilter.NT')
+    'OrchardKeyboard_Install.NT.HW'       = @('Include = MsHidUmdf.inf', 'Needs = MsHidUmdf.NT.HW', 'Include = WUDFRD.inf', 'Needs = WUDFRD_LowerFilter.NT.HW')
+    'OrchardKeyboard_Install.NT.Services' = @('Include = MsHidUmdf.inf', 'Needs = MsHidUmdf.NT.Services', 'Include = WUDFRD.inf', 'Needs = WUDFRD_LowerFilter.NT.Services')
+    'OrchardKeyboard_Install.NT.Filters'  = @('Include = WUDFRD.inf', 'Needs = WUDFRD_LowerFilter.NT.Filters')
+    'OrchardKeyboard_Install.NT.Wdf'      = @('UmdfService = OrchardKeyboard, OrchardKeyboard_UmdfInstall', 'UmdfServiceOrder = OrchardKeyboard', 'UmdfDispatcher = NativeUSB',
+        'UmdfHostProcessSharing = ProcessSharingDisabled', 'UmdfKernelModeClientPolicy = AllowKernelModeClients', 'UmdfFileObjectPolicy = AllowNullAndUnknownFileObjects',
+        'UmdfMethodNeitherAction = Copy', 'UmdfFsContextUsePolicy = CanUseFsContext2')
+    'OrchardKeyboard_UmdfInstall'         = @('UmdfLibraryVersion = 2.15.0', 'ServiceBinary = %13%\OrchardKeyboard.dll')
+}
+foreach ($name in $usb14.Keys) {
+    Check ($sec.ContainsKey($name) -and (($sec[$name] -join '|') -eq ($usb14[$name] -join '|'))) "INF [$name] unchanged from 1.4.0.0"
+}
+foreach ($models in 'Orchard.NTamd64.10.0...22000', 'Orchard.NTarm64.10.0...22000') {
+    $usbModels = @($sec[$models] | Where-Object { $_ -match 'OrchardKeyboard_Install,' })
+    $btModels = @($sec[$models] | Where-Object { $_ -match 'OrchardKeyboardBt_Install,' })
+    Check ((($usbModels | ForEach-Object { ($_ -split ', ')[-1] }) -join '|') -eq 'USB\VID_05AC&PID_0320&MI_01|USB\VID_05AC&PID_0321&MI_01|USB\VID_05AC&PID_0322&MI_01') "[$models] USB lines as in 1.4.0.0"
+    Check ($btModels.Count -eq 3 -and @($btModels | Where-Object { $_ -match ', HID\\\{00001124-0000-1000-8000-00805f9b34fb\}_VID&0001004c_PID&032[0-2]&Col01$' }).Count -eq 3) "[$models] Bluetooth lines on the Col01 keyboard collection"
+    Check ($sec[$models].Count -eq 6) "[$models] nothing else"
+}
+$btWdf = @($sec['OrchardKeyboardBt_Install.NT.Wdf'])
+Check ($btWdf.Count -gt 0 -and @($btWdf | Where-Object { $_ -match 'UmdfDispatcher' }).Count -eq 0) 'Bluetooth section has no UmdfDispatcher'
+Check ((($btWdf | Where-Object { $_ -notmatch 'UmdfDispatcher' }) -join '|') -eq (($usb14['OrchardKeyboard_Install.NT.Wdf'] | Where-Object { $_ -notmatch 'UmdfDispatcher' }) -join '|')) 'Bluetooth WDF settings otherwise the same as USB'
+foreach ($suffix in '.NT', '.NT.HW', '.NT.Services', '.NT.Filters') {
+    Check ((($sec["OrchardKeyboardBt_Install$suffix"]) -join '|') -eq (($usb14["OrchardKeyboard_Install$suffix"]) -join '|')) "Bluetooth [$suffix] the same as USB"
+}
+$driverVer = @($sec['Version'] | Where-Object { $_ -match '^DriverVer = ' })[0] -replace '^DriverVer = ', ''
+Check ($driverVer -eq $manifest.driverVer -and $driverVer -match ',1\.5\.0\.0$') "INF DriverVer ($driverVer) matches package.json"
+
+# 14. Installer and uninstaller over Bluetooth. The staged INF keeps one transport only (same filters as
+#     the installer), so a cable install never binds the Bluetooth keyboard.
+Check ($install -match "\[ValidateSet\('Auto', 'Usb', 'Bluetooth'\)\]" -and $install -match '\[string\] \$Transport = ''Auto''') '-Transport Auto|Usb|Bluetooth'
+Check ($install -match [regex]::Escape("if (`$Transport -ne 'Bluetooth' -and `$usbDevices.Count -gt 0) { `$Mode = 'Usb' }")) 'Auto and Usb take the cable'
+Check ($install -match [regex]::Escape("elseif (`$Transport -eq 'Bluetooth' -and `$btCollections.Count -gt 0) { `$Mode = 'Bluetooth' }")) 'Bluetooth only when asked for by name (the app runs Auto)'
+Check ($install -match 'HID\\\{00001124-0000-1000-8000-00805F9B34FB\}_VID&0001004C_PID&\$_&COL01') 'installer knows the Bluetooth keyboard collection'
+Check ($uninstall -match 'HID\\\{00001124-0000-1000-8000-00805F9B34FB\}_VID&0001004C_PID&\$_&COL01' -and $uninstall -match '\$KeyboardIds \+ \$BluetoothKeyboardIds') 'uninstall checks the Bluetooth keyboard collection'
+Check ($uninstall -match "'MsHidUmdf'" -and $uninstall -match '/remove-device') 'uninstall resets a disconnected Bluetooth collection still on the Orchard stack'
+Check ($install -match [regex]::Escape("if (`$confirmed -and `$Mode -eq 'Bluetooth')")) 'no WinUSB step for a Bluetooth install'
+Check ($install -match "'keyboard\.inf' \} else \{ 'input\.inf' \}") 'conflict check: Windows'' own driver per transport'
+$dropForUsb = '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboardBt_Install\s*,'
+$dropForBt = '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboard_Install\s*,'
+Check ($install.Contains("'$dropForUsb'") -and $install.Contains("'$dropForBt'")) 'installer uses the tested model-line filters'
+$usbInf = @($infLines | Where-Object { $_ -notmatch $dropForUsb })
+$btInf = @($infLines | Where-Object { $_ -notmatch $dropForBt })
+Check (@($usbInf | Where-Object { $_ -match 'HID\\\{00001124' }).Count -eq 0 -and @($usbInf | Where-Object { $_ -match '= OrchardKeyboard_Install, USB\\' }).Count -eq 6) 'cable package: USB lines only'
+Check (($infLines.Count - $usbInf.Count) -eq 6) 'cable package: only the six Bluetooth model lines dropped'
+Check (@($btInf | Where-Object { $_ -match '= OrchardKeyboard_Install, USB\\' }).Count -eq 0 -and @($btInf | Where-Object { $_ -match '= OrchardKeyboardBt_Install, HID\\' }).Count -eq 6) 'Bluetooth package: Bluetooth lines only'
+$usbSec = Get-InfSections $usbInf
+foreach ($name in $usb14.Keys) { Check ((($usbSec[$name]) -join '|') -eq ($usb14[$name] -join '|')) "cable package [$name] unchanged" }
+
+# 15. Confirmation over Bluetooth: the driver's own keyboard child (...&Col01&Col01) is the target, the
+#     cable is "the other connection"; the cable install keeps its patterns.
+$btTarget = '_vid&0001004c_pid&032[0-2]&col01&col\d\d|vid_004c&pid_032[0-2]'
+$btOther = 'vid_05ac&pid_032[0-2]'
+Check ($install.Contains("'$btTarget', '$btOther'")) 'installer uses the tested Bluetooth patterns'
+Check ($install.Contains("`$probe.Run(`$ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')")) 'cable confirmation patterns unchanged'
+$kbd = '{884b96c3-56ef-11d1-bc8c-00a0c91405dd}'
+$nested = "\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01&Col01#9&2b3c4d5e&0&0000#$kbd"
+$original = "\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01#8&1a9f02e7&0&0000#$kbd"
+$cable = "\\?\HID#VID_05AC&PID_0320&MI_01&Col01#8&334e3295&0&0000#$kbd"
+$opt = [Text.RegularExpressions.RegexOptions]::IgnoreCase
+Check ([regex]::IsMatch($nested, $btTarget, $opt)) 'Bluetooth target: the keyboard child on the driver'
+Check (-not [regex]::IsMatch($original, $btTarget, $opt)) 'Bluetooth target: not the collection Windows'' kbdhid reads without the driver'
+Check (-not [regex]::IsMatch($cable, $btTarget, $opt) -and [regex]::IsMatch($cable, $btOther, $opt)) 'Bluetooth install: the cable is the other connection'
+Check ([regex]::IsMatch($cable, 'vid_05ac&pid_032[0-2]', $opt) -and [regex]::IsMatch($original, '_vid&0001004c_pid&032[0-2]', $opt)) 'cable install: cable is the target, Bluetooth the other'
+$p = New-Object $P
+Check ($p.TargetText -eq 'the Apple keyboard is typing over the cable' -and $p.OtherAppleText -match 'over Bluetooth, not the cable') 'probe log texts default to the cable install'
+
 Write-Host ("{0} checks, {1} failed" -f $script:checks, $script:failures)
 if ($script:failures -gt 0) { exit 1 }
