@@ -447,7 +447,7 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
     uint8_t* data;
     uint32_t i;
 
-    if (Layout == NULL || Mode == FnRemapNone) {
+    if (Layout == NULL) {
         return 0;
     }
     data = ReportData(Layout, Report, Length);
@@ -458,10 +458,14 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
         return 0; /* Fn up: the report goes up exactly as the keyboard sent it */
     }
 
-    /* The Fn bit itself never goes up while a mapping is active (see FnRemap.h, "Why the Fn bit is
-       cleared"): kbdhid cannot translate the vendor usage, and a report that carries it makes kbdhid
-       keep its old key state, so the releases in the next report are lost. */
+    /* The Fn bit itself never goes up, in any mode (see FnRemap.h, "Why the Fn bit is cleared"): kbdhid
+       cannot translate the vendor usage, and a report that carries it makes kbdhid keep its old key
+       state, so the releases in the next report are lost. */
     SetBits(data, Layout->FnBit, Layout->FnSize, 0);
+
+    if (Mode == FnRemapNone) {
+        return 1; /* globe does nothing */
+    }
 
     if (Mode == FnRemapLeftCtrl) {
         SetBits(data, Layout->LeftCtrlBit, 1, 1); /* no-op when the real Left Ctrl is down as well */
@@ -669,6 +673,52 @@ static void Remember(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP
     Guard->HaveLast = 1;
     Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, Raw, Bytes));
     Guard->LastAnyDown = (uint8_t)AnyDataBitSet(Layout, Sent, Bytes);
+    Guard->HavePending = 0; /* a new state went up: an answer waiting for confirmation is out of date */
+}
+
+static int InKeyArray(const FNREMAP_LAYOUT* Layout, uint32_t Bit)
+{
+    return Layout->F24Kind == FnRemapF24Array && Bit >= Layout->ArrayBit &&
+           Bit < Layout->ArrayBit + (uint32_t)Layout->ArrayElementBits * Layout->ArrayCount;
+}
+
+/* 1 if Polled only lets go of things Last had down: every bit set in Polled is set in Last (outside the
+   key array), and every key in Polled's array is in Last's array (keys may move to other slots). An
+   answer that would press anything, or that reports rollover, is not a release. Reports include the ID. */
+static int OnlyReleases(const FNREMAP_LAYOUT* Layout, const uint8_t* Last, const uint8_t* Polled)
+{
+    const uint8_t* last = Last + (Layout->UsesReportIds ? 1 : 0);
+    const uint8_t* polled = Polled + (Layout->UsesReportIds ? 1 : 0);
+    uint32_t bit, i, j;
+
+    for (bit = 0; bit < Layout->ReportBits; bit++) {
+        if (InKeyArray(Layout, bit)) {
+            continue;
+        }
+        if (GetBits(polled, bit, 1) && !GetBits(last, bit, 1)) {
+            return 0;
+        }
+    }
+    if (Layout->F24Kind == FnRemapF24Array) {
+        uint32_t size = Layout->ArrayElementBits;
+        for (i = 0; i < Layout->ArrayCount; i++) {
+            uint32_t v = GetBits(polled, Layout->ArrayBit + i * size, size);
+            int found = 0;
+            if (v == Layout->ArrayEmptyValue) {
+                continue;
+            }
+            if (Layout->ArrayHasRollover && v == Layout->ArrayRolloverValue) {
+                return 0;
+            }
+            for (j = 0; j < Layout->ArrayCount && !found; j++) {
+                found = GetBits(last, Layout->ArrayBit + j * size, size) == v;
+            }
+            if (!found) {
+                return 0;
+            }
+        }
+    }
+    return 1;
 }
 
 int FnRemapGuardWantsPoll(const FNREMAP_GUARD* Guard, FNREMAP_MODE Mode)
@@ -746,14 +796,32 @@ size_t FnRemapGuardOnPoll(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FN
             if (fnDown && Guard->Trust == FnRemapTrustUnknown) {
                 Guard->Trust = FnRemapTrustYes;
             }
-            if (memcmp(raw, Guard->LastRaw, bytes) != 0 && OutSize >= bytes) {
-                /* The keyboard's state is not what Windows was last sent: a report got lost. */
-                memcpy(Out, raw, bytes);
-                FnRemapApply(Layout, Mode, Out, bytes);
-                if (!fnDown && Guard->Trust == FnRemapTrustUnknown && ++Guard->Strikes >= FNREMAP_GUARD_MAX_STRIKES) {
+            if (memcmp(raw, Guard->LastRaw, bytes) == 0) {
+                Guard->HavePending = 0; /* the keyboard agrees with what Windows was told */
+            } else if (Guard->Trust != FnRemapTrustYes) {
+                /* Not known yet whether GET_REPORT reflects globe on this keyboard: only a probe, never
+                   acted on, so it cannot release Ctrl in the middle of a real hold. */
+                Guard->HavePending = 0;
+                Guard->Stats.PollIgnored++;
+                if (!fnDown && ++Guard->Strikes >= FNREMAP_GUARD_MAX_STRIKES) {
                     Guard->Trust = FnRemapTrustNo; /* GET_REPORT never shows Fn on this keyboard */
                 }
+            } else if (!OnlyReleases(Layout, Guard->LastRaw, raw)) {
+                /* It would press something the interrupt pipe never reported: never invent a key. */
+                Guard->HavePending = 0;
+                Guard->Stats.PollIgnored++;
+            } else if (!Guard->HavePending || Guard->PendingSequence != Guard->Sequence ||
+                       memcmp(raw, Guard->PendingRaw, bytes) != 0) {
+                /* A release Windows was not told about. Believe it only if the next poll says the same. */
+                memcpy(Guard->PendingRaw, raw, bytes);
+                Guard->PendingSequence = Guard->Sequence;
+                Guard->HavePending = 1;
+            } else if (OutSize >= bytes) {
+                /* The same release twice in a row, no report in between: the report that said so was lost. */
+                memcpy(Out, raw, bytes);
+                FnRemapApply(Layout, Mode, Out, bytes);
                 Remember(Guard, Layout, Mode, raw, Out, bytes);
+                Guard->Sequence++; /* newer than any poll still running */
                 Guard->Stats.Corrections++;
                 sent = bytes;
             }
@@ -808,12 +876,8 @@ size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNR
     }
     memcpy(raw, Guard->LastRaw, bytes);
     memcpy(Out, raw, bytes);
+    /* Also for the kill switch (None): FnRemapApply drops the Fn bit, so kbdhid takes the new state at once. */
     FnRemapApply(Layout, Mode, Out, bytes);
-    if (Mode == FnRemapNone) {
-        /* The kill switch releases the added key with a report Windows can translate in full, so
-           kbdhid takes the new state at once (with the Fn bit in it, kbdhid would keep a stale state). */
-        SetBits(Out + (Layout->UsesReportIds ? 1 : 0), Layout->FnBit, Layout->FnSize, 0);
-    }
     if (memcmp(Out, Guard->LastSent, bytes) == 0) {
         Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, raw, bytes));
         memset(raw, 0, sizeof(raw));

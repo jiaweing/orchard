@@ -374,11 +374,18 @@ TEST(ShortOrEmptyReports_Untouched)
     CHECK_EQ(FnRemapApply(NULL, FnRemapLeftCtrl, r, 10), 0);
 }
 
-TEST(ModeNone_NeverChanges)
+/* None: globe adds nothing, but its Fn bit is still taken out (1.4.0.0); without globe nothing changes. */
+TEST(ModeNone_OnlyClearsFn)
 {
     FNREMAP_LAYOUT l = Parse0320();
+    uint8_t k = 0x0E;
     uint8_t r[10], copy[10];
-    MakeReport(r, 0, NULL, 0, 1);
+    MakeReport(r, 0x02, &k, 1, 1);
+    memcpy(copy, r, 10);
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapNone, r, 10), 1);
+    CHECK(memcmp(r, copy, 10) == 0);
+    MakeReport(r, 0x02, &k, 1, 0);
     memcpy(copy, r, 10);
     CHECK_EQ(FnRemapApply(&l, FnRemapNone, r, 10), 0);
     CHECK(memcmp(r, copy, 10) == 0);
@@ -462,6 +469,10 @@ TEST(Property_OnlyMappedBitChanges)
             CHECK(memcmp(r + 2, before + 2, 7) == 0);
             CHECK(r[9] == (uint8_t)(before[9] & ~0x02)); /* Fn never goes up; other buttons untouched */
             CHECK(r[0] == 1);
+
+            memcpy(r, before, 10);
+            FnRemapApply(&l, FnRemapNone, r, 10);
+            CHECK(memcmp(r, before, 9) == 0 && r[9] == (uint8_t)(before[9] & ~0x02));
 
             memcpy(r, before, 10);
             FnRemapApply(&l, FnRemapF24, r, 10);
@@ -955,7 +966,7 @@ TEST(Guard_GlobeDownUp_CtrlUp)
     }
 }
 
-/* The "globe released" report never reaches the driver: the next poll releases Ctrl. */
+/* The "globe released" report never reaches the driver: two polls that agree release Ctrl. */
 TEST(Guard_LostRelease_PollReleasesCtrl)
 {
     FNREMAP_LAYOUT l = ParseReal0320();
@@ -974,7 +985,11 @@ TEST(Guard_LostRelease_PollReleasesCtrl)
     CHECK_EQ(g.Trust, FnRemapTrustYes);
     CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
     CHECK_EQ(WindowsCtrlDown(&w), 1);
-    /* globe released, report lost; the keyboard sends nothing more */
+    /* globe released, report lost; the keyboard sends nothing more. One answer is not enough... */
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
+    /* ... the next one, the same and with no report in between, is */
     CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next), 10);
     CHECK_EQ(WindowsCtrlDown(&w), 0);
     CHECK_EQ(WindowsAnyDown(&w), 0);
@@ -998,7 +1013,10 @@ TEST(Guard_LostReleases_PollSendsTrueState)
     MakeReport(now, 0x02, NULL, 0, 0);
     Send(&g, &l, FnRemapLeftCtrl, &w, held);
     CHECK_EQ(w.Report[1], 0x03);
-    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 10);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, held, &next), 0); /* trusted */
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 0);  /* first sighting */
+    CHECK_EQ(w.Report[1], 0x03);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 10); /* confirmed */
     CHECK_EQ(w.Report[1], 0x02); /* Shift only */
     CHECK_EQ(w.Report[3], 0);
     CHECK_EQ(w.Report[4], 0);
@@ -1047,7 +1065,8 @@ TEST(Guard_StalePoll_NeverUndoesNewerReport)
     CHECK_EQ(WindowsAnyDown(&w), 0);
 }
 
-/* The keyboard path replays an old "globe down" report after the release: the poll puts it right. */
+/* The keyboard path replays an old "globe down" report after the release: the polls put it right once
+   this keyboard's GET_REPORT is known to show globe (here: a poll during the first press). */
 TEST(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown)
 {
     FNREMAP_LAYOUT l = ParseReal0320();
@@ -1061,6 +1080,8 @@ TEST(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown)
     MakeReport(down, 0, NULL, 0, 1);
     MakeReport(up, 0, NULL, 0, 0);
     Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next);
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
     Send(&g, &l, FnRemapLeftCtrl, &w, up);
     delay = Send(&g, &l, FnRemapLeftCtrl, &w, down); /* stale replay */
     CHECK(delay != 0);                                /* the driver schedules a poll */
@@ -1069,7 +1090,7 @@ TEST(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown)
         Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next); /* the keyboard: nothing held */
         polls++;
     } while (next != 0 && polls < 5);
-    CHECK_EQ(polls, 1);
+    CHECK_EQ(polls, 2);
     CHECK_EQ(WindowsCtrlDown(&w), 0);
 }
 
@@ -1100,8 +1121,9 @@ TEST(Guard_PollDelays)
     CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapNone), 0);
 }
 
-/* A keyboard whose GET_REPORT never shows Fn: each early "globe up" answer releases Ctrl (the safe
-   side) and is a strike; after two, polling is off and globe works from the interrupt reports alone. */
+/* A keyboard whose GET_REPORT never shows Fn (it answers zeros): the early "globe up" answers are only
+   probes, never sent, so Ctrl stays down for the real hold; two strikes turn polling off, and globe works
+   from the interrupt reports alone. (1.3.0.0 sent such an answer and released Ctrl mid-hold.) */
 TEST(Guard_UntrustedGetReport_PollingTurnsOff)
 {
     FNREMAP_LAYOUT l = ParseReal0320();
@@ -1118,12 +1140,15 @@ TEST(Guard_UntrustedGetReport_PollingTurnsOff)
     MakeReport(downJ, 0, &j, 1, 1);
 
     Send(&g, &l, FnRemapLeftCtrl, &w, down);
-    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10); /* wrong, but released: the safe side */
-    CHECK_EQ(WindowsCtrlDown(&w), 0);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 0); /* a probe only */
+    CHECK_EQ(WindowsCtrlDown(&w), 1);                             /* the hold goes on */
     CHECK_EQ(g.Strikes, 1);
-    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downK), FNREMAP_GUARD_FIRST_POLL_MS); /* globe was held after all */
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downK), FNREMAP_GUARD_FIRST_POLL_MS);
     CHECK_EQ(WindowsCtrlDown(&w), 1);
-    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(g.Stats.PollIgnored, 2);
+    CHECK_EQ(g.Stats.Corrections, 0);
     CHECK_EQ(g.Trust, FnRemapTrustNo);
     CHECK_EQ(next, 0);
     CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, downJ), 0); /* no more polls */
@@ -1133,17 +1158,95 @@ TEST(Guard_UntrustedGetReport_PollingTurnsOff)
     Send(&g, &l, FnRemapLeftCtrl, &w, zero);
     CHECK_EQ(WindowsAnyDown(&w), 0); /* a plain release still works */
 
-    /* A trusted keyboard never collects strikes: a "released" answer is believed. */
+    /* A trusted keyboard never collects strikes: a "released" answer is believed when it comes twice. */
     FnRemapGuardInit(&g);
     Send(&g, &l, FnRemapLeftCtrl, &w, down);
     Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next);
     CHECK_EQ(g.Trust, FnRemapTrustYes);
-    Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10);
+    CHECK_EQ(WindowsCtrlDown(&w), 0);
     Send(&g, &l, FnRemapLeftCtrl, &w, down);
-    Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 0);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, zero, &next), 10);
     CHECK_EQ(WindowsCtrlDown(&w), 0);
     CHECK_EQ(g.Strikes, 0);
     CHECK_EQ(g.Trust, FnRemapTrustYes);
+}
+
+/*
+ * Globe held for ten minutes (2400 polls, 250 ms apart) with Ctrl+K now and then, against keyboards whose
+ * GET_REPORT is wrong in every way we can think of: always zeros, always stale by one report, one stray
+ * "globe up" answer between true ones, an answer that presses a key that is not down. Windows must hold
+ * Ctrl the whole time, and lose it exactly when globe goes up.
+ */
+TEST(Guard_LongHold_BadGetReport_NeverCutsCtrl)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    int kind;
+    for (kind = 0; kind < 4; kind++) {
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        uint8_t down[10], downK[10], up[10], prev[10], cur[10], ghost[10], answer[10];
+        uint8_t k = 0x0E, x = 0x1B;
+        uint32_t next = 0;
+        int i, ctrlEverUp = 0;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        MakeReport(down, 0, NULL, 0, 1);
+        MakeReport(downK, 0, &k, 1, 1);
+        MakeReport(up, 0, NULL, 0, 0);
+        MakeReport(ghost, 0, &x, 1, 1); /* globe + X: X is not held */
+        memcpy(prev, up, 10);
+        memcpy(cur, down, 10);
+        Send(&g, &l, FnRemapLeftCtrl, &w, down);
+        for (i = 0; i < 2400; i++) {
+            if (i % 200 == 100) { memcpy(prev, cur, 10); memcpy(cur, downK, 10); Send(&g, &l, FnRemapLeftCtrl, &w, downK); }
+            if (i % 200 == 101) { memcpy(prev, cur, 10); memcpy(cur, down, 10); Send(&g, &l, FnRemapLeftCtrl, &w, down); }
+            switch (kind) {
+            case 0: memcpy(answer, up, 10); break;                          /* zeros */
+            case 1: memcpy(answer, prev, 10); break;                        /* stale by one report */
+            case 2: memcpy(answer, (i % 7 == 3) ? up : cur, 10); break;     /* a stray "up" now and then */
+            default: memcpy(answer, (i % 2) ? ghost : cur, 10); break;      /* invents a key */
+            }
+            if (FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl)) {
+                Poll(&g, &l, FnRemapLeftCtrl, &w, answer, &next);
+            }
+            if (!WindowsCtrlDown(&w)) ctrlEverUp = 1;
+            CHECK_EQ(w.Down[0x1B], 0);
+        }
+        CHECK_EQ(ctrlEverUp, 0);
+        CHECK_EQ(g.Stats.Corrections, 0);
+        Send(&g, &l, FnRemapLeftCtrl, &w, up);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* Keys can move between slots of the key array: K and A held, K released (lost): A now in slot 0. That is a
+   release, and once confirmed it goes up; globe stays held. */
+TEST(Guard_ArraySlotsMove_StillARelease)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t ka[2] = { 0x0E, 0x04 }, a = 0x04;
+    uint8_t held[10], now[10];
+    uint32_t next;
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeReport(held, 0, ka, 2, 1);
+    MakeReport(now, 0, &a, 1, 1);
+    Send(&g, &l, FnRemapLeftCtrl, &w, held);
+    Poll(&g, &l, FnRemapLeftCtrl, &w, held, &next);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 0);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, now, &next), 10);
+    CHECK_EQ(w.Down[0x0E], 0);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK_EQ(WindowsCtrlDown(&w), 1);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS); /* globe still held */
 }
 
 TEST(Guard_PollFailures)
@@ -1472,8 +1575,8 @@ TEST(Kbdhid_RandomSequences_WindowsMatchesKeyboard)
     FNREMAP_GUARD g;
     WINDOWS_VIEW w;
     int modeIndex, step, i;
-    for (modeIndex = 0; modeIndex < 2; modeIndex++) {
-        FNREMAP_MODE m = modeIndex == 0 ? FnRemapLeftCtrl : FnRemapF24;
+    for (modeIndex = 0; modeIndex < 3; modeIndex++) {
+        FNREMAP_MODE m = modeIndex == 0 ? FnRemapLeftCtrl : (modeIndex == 1 ? FnRemapF24 : FnRemapNone);
         memset(&w, 0, sizeof(w));
         FnRemapGuardInit(&g);
         for (step = 0; step < 20000; step++) {
@@ -1493,7 +1596,7 @@ TEST(Kbdhid_RandomSequences_WindowsMatchesKeyboard)
             for (i = 0; i < nkeys; i++) {
                 expect[keys[i]] = 1;
             }
-            if (fn) {
+            if (fn && m != FnRemapNone) {
                 expect[m == FnRemapLeftCtrl ? 0xE0 : 0x73] = 1;
             }
             for (i = 0; i < 256; i++) {
@@ -1505,22 +1608,31 @@ TEST(Kbdhid_RandomSequences_WindowsMatchesKeyboard)
     }
 }
 
-/* FnMapping=None is Windows' own behaviour, bit for bit: a key released while globe is held stays held
-   in Windows (it has no auto-repeat then, so it goes unnoticed). Documented, not changed. */
-TEST(ModeNone_IsWindowsOwnBehaviour)
+/* Windows' own driver (Fn bit passed through): a key released while globe is held stays held in Windows.
+   FnMapping=None did the same up to 1.3.0.0; since 1.4.0.0 None drops the Fn bit, so the key comes up. */
+TEST(ModeNone_GlobeDoesNothing_NoKeyStuck)
 {
     FNREMAP_LAYOUT l = ParseReal0320();
     FNREMAP_GUARD g;
     WINDOWS_VIEW w;
     uint8_t r[10], a = 0x04;
-    memset(&w, 0, sizeof(w));
+
+    memset(&w, 0, sizeof(w)); /* Windows' own driver */
+    MakeReport(r, 0, NULL, 0, 1); WindowsGets(&w, r, 10);
+    MakeReport(r, 0, &a, 1, 1); WindowsGets(&w, r, 10);
+    MakeReport(r, 0, NULL, 0, 1); WindowsGets(&w, r, 10);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK(w.TranslateFailures > 0);
+
+    memset(&w, 0, sizeof(w)); /* the driver with FnMapping=None */
     FnRemapGuardInit(&g);
     MakeReport(r, 0, NULL, 0, 1); Send(&g, &l, FnRemapNone, &w, r);
     CHECK_EQ(WindowsAnyDown(&w), 0); /* globe alone: nothing at all */
     MakeReport(r, 0, &a, 1, 1); Send(&g, &l, FnRemapNone, &w, r);
-    MakeReport(r, 0, NULL, 0, 1); Send(&g, &l, FnRemapNone, &w, r);
     CHECK_EQ(w.Down[0x04], 1);
-    CHECK(w.TranslateFailures > 0);
+    MakeReport(r, 0, NULL, 0, 1); Send(&g, &l, FnRemapNone, &w, r);
+    CHECK_EQ(w.Down[0x04], 0);
+    CHECK_EQ(w.TranslateFailures, 0);
 }
 
 /* The kill switch while globe and A are held: Ctrl goes up at once, A stays (it is held), and the
@@ -1590,7 +1702,7 @@ int main(void)
     RUN(LeftCtrl_ReleaseSequences_NoStuckCtrl);
     RUN(OtherReports_PassThroughByteForByte);
     RUN(ShortOrEmptyReports_Untouched);
-    RUN(ModeNone_NeverChanges);
+    RUN(ModeNone_OnlyClearsFn);
     RUN(F24_FnAlone_AddsF24ToArray);
     RUN(F24_UsesFirstFreeSlot_AndKeepsKeys);
     RUN(F24_FullArrayOrRollover_OnlyFnCleared);
@@ -1616,6 +1728,8 @@ int main(void)
     RUN(Guard_ReplayedGlobeReport_DoesNotKeepCtrlDown);
     RUN(Guard_PollDelays);
     RUN(Guard_UntrustedGetReport_PollingTurnsOff);
+    RUN(Guard_LongHold_BadGetReport_NeverCutsCtrl);
+    RUN(Guard_ArraySlotsMove_StillARelease);
     RUN(Guard_PollFailures);
     RUN(Guard_KeysUp_OnStopOrRemoval);
     RUN(Guard_ModeChange_ResendsLastReport);
@@ -1624,7 +1738,7 @@ int main(void)
     RUN(Kbdhid_Repro_FnBitLeftIn_CtrlNeverReleased);
     RUN(Kbdhid_GlobeRelease_AlwaysReleasesCtrl);
     RUN(Kbdhid_RandomSequences_WindowsMatchesKeyboard);
-    RUN(ModeNone_IsWindowsOwnBehaviour);
+    RUN(ModeNone_GlobeDoesNothing_NoKeyStuck);
     RUN(Guard_KillSwitch_WhileGlobeAndKeyHeld);
     RUN(Trace_FnBitIdAndLengthOnly);
 

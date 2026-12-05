@@ -191,9 +191,10 @@ VOID OrchardWriteGuardStats(_In_ PDEVICE_CONTEXT Context)
     WdfSpinLockRelease(Context->Lock);
 
     StringCchPrintfW(text, ARRAYSIZE(text),
-                     L"polls=%u pollfailures=%u stale=%u corrections=%u keysup=%u remaps=%u trust=%hs "
+                     L"polls=%u pollfailures=%u stale=%u ignored=%u corrections=%u keysup=%u remaps=%u trust=%hs "
                      L"readerfailures=%ld lastreader=0x%08lX/0x%08lX ringdropped=%u",
-                     stats.Polls, stats.PollFailures, stats.PollStale, stats.Corrections, stats.KeysUpSent, stats.Remaps,
+                     stats.Polls, stats.PollFailures, stats.PollStale, stats.PollIgnored, stats.Corrections,
+                     stats.KeysUpSent, stats.Remaps,
                      trust == FnRemapTrustYes ? "yes" : (trust == FnRemapTrustNo ? "no" : "unknown"),
                      InterlockedCompareExchange(&Context->ReaderFailures, 0, 0),
                      (ULONG)InterlockedCompareExchange(&Context->LastReaderStatus, 0, 0),
