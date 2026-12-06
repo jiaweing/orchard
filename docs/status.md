@@ -17,10 +17,16 @@ What has been checked, and how.
 - Fast Command + Tab on a busy PC: a model of Windows' key queue (keys typed while the hook is busy queue ahead of
   Orchard's own, Raw Input before or after the hook, Windows sometimes not waiting for the hook) drives the hook's
   real code; every Tab arrives once with Alt and never with the Windows key when the hook decides.
+- A lone tap of the key that acts as the Windows key (Option with Command = Alt) reaches Windows as Windows down
+  and up with nothing in between or right behind, over the cable and Bluetooth, with Raw Input before or after
+  the hook, through 250 ms timer ticks, and even when GetAsyncKeyState reports the swallowed key as held;
+  Option + E, D and Tab still reach Windows as Windows + E, D and Tab.
 - Command and Control swap and the other layouts, Command+Tab, Command+Q, Command+Space, Command+Shift+3/4/5,
   Command and Option with arrows and Backspace.
 - Top row as media keys or F1 to F12, Mission Control, Launchpad, Spotlight, Dictation, Do Not Disturb.
 - Fn layer: Fn+Backspace, Fn+arrows, the stand-in Fn keys, F24 as Fn, the A1314 Fn report, Eject.
+- Lock key (Consumer 0x019E) as forward Delete from a readable HID report; Backspace and Eject unchanged. Not
+  readable on the Magic Keyboard with USB-C without a globe key driver change (see apple-hid-reference.md).
 - Battery: report 0x90 and descriptor parsing, alerts, tooltip text, battery panel placement.
 - Trackpad: driver status, install and remove exit codes, driver settings encoding, battery replies, gesture
   presets and their registry and system settings mapping.

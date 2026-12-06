@@ -35,6 +35,16 @@ public enum EjectBehavior
     Delete,
 }
 
+/// <summary>
+/// What the lock key (top right on newer Apple keyboards, the Touch ID key on Touch ID models; HID Consumer 0x019E)
+/// does. <see cref="Delete"/> is forward delete (VK_DELETE), not Backspace.
+/// </summary>
+public enum LockKeyBehavior
+{
+    Nothing,
+    Delete,
+}
+
 public sealed class KeyboardSettings
 {
     /// <summary>Master switch for keyboard remapping.</summary>
@@ -51,6 +61,9 @@ public sealed class KeyboardSettings
     public bool FnNavigation { get; set; } = true;
 
     public EjectBehavior Eject { get; set; } = EjectBehavior.Delete;
+
+    /// <summary>The lock key, when Windows lets Orchard see it (see <see cref="LockKeyBehavior"/>).</summary>
+    public LockKeyBehavior LockKey { get; set; } = LockKeyBehavior.Delete;
 
     /// <summary>Treat F24 from an Apple keyboard as Fn (for a patched Bluetooth descriptor or a driver that reports Fn as F24).</summary>
     public bool TreatF24AsFn { get; set; } = true;
@@ -133,6 +146,11 @@ public sealed class OrchardSettings
         if (!Enum.IsDefined(Keyboard.GlobeKey))
         {
             Keyboard.GlobeKey = FnKeyMapping.LeftCtrl;
+        }
+
+        if (!Enum.IsDefined(Keyboard.LockKey))
+        {
+            Keyboard.LockKey = LockKeyBehavior.Delete;
         }
 
         if (!Enum.IsDefined(Keyboard.TopRow))

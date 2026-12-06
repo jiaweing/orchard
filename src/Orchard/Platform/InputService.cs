@@ -46,6 +46,10 @@ internal sealed class InputService : IDisposable
     private bool paused;
     private bool applyToAll;
 
+    // A hook answer this late may have let Windows pass the key on: KeyHookProcessor.LateAnswerMs, or less when
+    // this PC's LowLevelHooksTimeout is shorter.
+    private readonly uint lateAnswerMs = LateAnswerMs();
+
     public InputService(KeyboardSettings settings)
     {
         engine = new KeyRemapEngine(settings);
@@ -444,6 +448,12 @@ internal sealed class InputService : IDisposable
             RemapResult r = engine.Eject(state.Eject);
             Inject(r.Keys);
         }
+
+        if (info.CanReportLock && state.Lock != previous.Lock)
+        {
+            Log("Lock key " + (state.Lock ? "down" : "up"));
+            Inject(engine.LockKey(state.Lock).Keys);
+        }
     }
 
     /// <summary>Apple keyboard or not, for a Raw Input device; also picks the top-row layout of that keyboard.</summary>
@@ -506,6 +516,8 @@ internal sealed class InputService : IDisposable
                 ActionRequested?.Invoke(action);
             }
 
+            // How long after the key happened the hook answers: only a late answer lets Windows pass the original on.
+            processor.OnAnswered(input, unchecked((uint)Environment.TickCount - k.time) >= lateAnswerMs);
             if (result.Suppress)
             {
                 return 1;
@@ -531,7 +543,7 @@ internal sealed class InputService : IDisposable
                 Log("Stuck-key guard: the hook missed a key-up, released " + string.Join(" ", missed));
             }
 
-            IReadOnlyList<KeyOutput> stray = StuckKeyGuard.ReleaseStrayDowns(engine, vk => (User32.GetAsyncKeyState(vk) & 0x8000) != 0);
+            IReadOnlyList<KeyOutput> stray = processor.ReleaseStrayDowns();
             if (stray.Count > 0)
             {
                 Inject(stray);
@@ -597,12 +609,35 @@ internal sealed class InputService : IDisposable
             };
         }
 
+        // Counted before SendInput: called from the hook, SendInput can run the hook for these keys before it returns.
+        processor.OnSent(inputs.Length, Environment.TickCount64); // each comes back through the hook, tagged
         uint sent = User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<User32.INPUT>());
-        processor.OnSent((int)sent, Environment.TickCount64); // each comes back through the hook, tagged
         if (sent != inputs.Length)
         {
+            processor.OnNotSent(inputs.Length - (int)sent);
             Log(string.Create(CultureInfo.InvariantCulture, $"SendInput sent {sent}/{inputs.Length} (blocked by UIPI or another app?)"));
         }
+    }
+
+    private static uint LateAnswerMs()
+    {
+        uint ms = (uint)KeyHookProcessor.LateAnswerMs;
+        try
+        {
+            using Microsoft.Win32.RegistryKey? desktop = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
+            if (desktop?.GetValue("LowLevelHooksTimeout") is { } value
+                && uint.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out uint timeout)
+                && timeout > 0)
+            {
+                ms = Math.Min(ms, Math.Max(10u, timeout / 2));
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // keep the default
+        }
+
+        return ms;
     }
 
     private void Log(string line)

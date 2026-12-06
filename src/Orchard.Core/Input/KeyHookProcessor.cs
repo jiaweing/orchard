@@ -28,6 +28,9 @@ public sealed class KeyHookProcessor
     private int queued;
     private long lastSent;
 
+    // Physical keys whose key-down the hook answered so late that Windows may have passed it on without waiting.
+    private readonly HashSet<ushort> answeredLate = [];
+
     /// <param name="sourceOf">Whether a Raw Input device is an Apple keyboard (or remapping applies to all keyboards).</param>
     /// <param name="windowsHolds">Whether Windows holds a key now (GetAsyncKeyState in the app).</param>
     public KeyHookProcessor(KeyRemapEngine engine, KeyDeviceCorrelator correlator, StuckKeyGuard guard, Func<nint, KeySource> sourceOf, Func<ushort, bool> windowsHolds)
@@ -53,7 +56,12 @@ public sealed class KeyHookProcessor
     /// <summary>Orchard's keys still waiting in Windows' input queue (sent, not yet seen by the hook).</summary>
     public int QueuedKeys => queued;
 
-    /// <summary>SendInput put <paramref name="count"/> of Orchard's keys into Windows' input queue.</summary>
+    /// <summary>
+    /// Orchard is about to hand <paramref name="count"/> keys to SendInput. Call it before SendInput: when SendInput
+    /// is called from inside the hook, Windows can run the hook for those keys before SendInput returns, and a key
+    /// counted back before it was counted in would leave the count stuck above zero (0.3.5 counted after, so every
+    /// key typed within a second of any key Orchard sent was held back and sent again).
+    /// </summary>
     public void OnSent(int count, long now)
     {
         if (count > 0)
@@ -62,6 +70,47 @@ public sealed class KeyHookProcessor
             lastSent = now;
         }
     }
+
+    /// <summary>SendInput took fewer keys than <see cref="OnSent"/> announced: the rest never comes back.</summary>
+    public void OnNotSent(int count) => queued = Math.Max(0, queued - Math.Max(0, count));
+
+    /// <summary>
+    /// A hook answer took this long or longer after the key happened: Windows may have stopped waiting for the hook
+    /// and passed the original key on (LowLevelHooksTimeout). Below it, Windows certainly waited.
+    /// </summary>
+    public const long LateAnswerMs = 50;
+
+    /// <summary>
+    /// The hook has answered an event. <paramref name="late"/>: the answer came so late (see <see cref="LateAnswerMs"/>)
+    /// that Windows may have passed the original key on. Only for such a key-down does Orchard trust GetAsyncKeyState
+    /// when it says Windows holds a key Orchard swallowed. 0.3.5 trusted it always, and then followed the Windows-key
+    /// release of a lone Option tap with Mask + Alt-up (and the 250 ms timer could slip Mask in between Windows down
+    /// and up), which keeps Start from opening.
+    /// </summary>
+    public void OnAnswered(KeyInput input, bool late)
+    {
+        if (input.IsInjected)
+        {
+            return;
+        }
+
+        if (input.IsUp)
+        {
+            answeredLate.Remove(input.Vk);
+        }
+        else if (late)
+        {
+            answeredLate.Add(input.Vk);
+        }
+    }
+
+    /// <summary>Windows holds this swallowed physical key because it passed its key-down on without the hook.</summary>
+    public bool WindowsGotSwallowedKey(ushort vk) => answeredLate.Contains(vk) && windowsHolds(vk);
+
+    /// <summary>
+    /// Key-ups for swallowed keys Windows got anyway (the hook answered too late), for the app's 250 ms timer.
+    /// </summary>
+    public IReadOnlyList<KeyOutput> ReleaseStrayDowns() => StuckKeyGuard.ReleaseStrayDowns(Engine, WindowsGotSwallowedKey);
 
     /// <summary>
     /// A hook event while Orchard is paused: only counts Orchard's own keys coming back (the keys it lets go of
@@ -92,7 +141,7 @@ public sealed class KeyHookProcessor
 
         // Windows holds this modifier although Orchard swallowed its key-down (it did not wait for the hook then);
         // Orchard swallows the key-up too, so Windows would keep holding it.
-        bool strayUp = input.IsUp && VirtualKeys.IsModifier(input.Vk) && Engine.SwallowedHeldKeys.Contains(input.Vk) && windowsHolds(input.Vk);
+        bool strayUp = input.IsUp && VirtualKeys.IsModifier(input.Vk) && Engine.SwallowedHeldKeys.Contains(input.Vk) && WindowsGotSwallowedKey(input.Vk);
         RemapResult result = Engine.Process(input, source);
         RemapResult ordered;
         if (strayUp)
@@ -112,7 +161,7 @@ public sealed class KeyHookProcessor
         }
         else
         {
-            ordered = KeyOrderGuard.Apply(Engine, input, source, result, windowsHolds, OrchardKeysQueued(now));
+            ordered = KeyOrderGuard.Apply(Engine, input, source, result, windowsHolds, WindowsGotSwallowedKey, OrchardKeysQueued(now));
             if (!input.IsUp && !result.Suppress && ordered.Suppress)
             {
                 resent.Add(input.Vk);
@@ -156,15 +205,17 @@ public sealed class KeyHookProcessor
 /// </summary>
 public static class KeyOrderGuard
 {
+    /// <param name="windowsHolds">Whether Windows holds a key now (for Orchard's own keys).</param>
+    /// <param name="windowsGotSwallowed">Whether Windows holds a physical key Orchard swallowed, because it passed the key-down on without the hook.</param>
     /// <param name="orchardKeysQueued">Some of Orchard's keys have not passed the hook yet.</param>
-    public static RemapResult Apply(KeyRemapEngine engine, KeyInput input, KeySource source, RemapResult result, Func<ushort, bool> windowsHolds, bool orchardKeysQueued)
+    public static RemapResult Apply(KeyRemapEngine engine, KeyInput input, KeySource source, RemapResult result, Func<ushort, bool> windowsHolds, Func<ushort, bool> windowsGotSwallowed, bool orchardKeysQueued)
     {
         if (input.IsInjected || input.IsUp || source != KeySource.Apple || VirtualKeys.IsModifier(input.Vk))
         {
             return result;
         }
 
-        IReadOnlyList<KeyOutput> stray = StuckKeyGuard.ReleaseStrayDowns(engine, windowsHolds);
+        IReadOnlyList<KeyOutput> stray = StuckKeyGuard.ReleaseStrayDowns(engine, windowsGotSwallowed);
         bool behind = !result.Suppress && (orchardKeysQueued || (engine.HoldsAnything && engine.EmittedModifiers.Any(vk => !windowsHolds(vk))));
         if (stray.Count == 0 && !behind)
         {

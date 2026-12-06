@@ -62,6 +62,20 @@ mackeys-win. Consequences for Orchard:
 | Magic Keyboard 2015 / 2021 / 2024 | No | Top row follows the "standard function keys" setting; Fn layer via a stand-in key (Right Option / Right Command) or F24 |
 | Any keyboard whose descriptor or driver reports Fn as F24 | Yes, as VK_F24 | Treated as Fn |
 
+### Lock key (Consumer 0x019E)
+
+The top-right lock key of newer Magic Keyboards (the Touch ID key on Touch ID models) is HID Consumer usage
+0x019E (AL Terminal Lock). On the Magic Keyboard with USB-C (A3203) it is a button in **keyboard report 1**
+(data bit 67, wire byte 9 mask 0x08, in the 207-byte descriptor the keyboard returned on 4 December 2026), next
+to Fn and Eject, over the cable and over Bluetooth. The keyboard's own consumer collection (report 0x52) has only
+play/pause, fast forward, rewind, next and previous. So, like Fn, the lock key is only visible to Windows'
+keyboard driver (kbdhid; whether it turns 0x019E into any key at all is not confirmed) or to Orchard's globe key
+driver, which passes that bit through unchanged.
+
+Orchard 0.3.6 has a "Lock key" setting (Delete = forward delete, or Nothing) that works wherever Raw Input can
+read 0x019E: a collection outside the keyboard collection that declares it (`FnProbe.CollectionReportsLock`).
+On the A3203 that needs a globe key driver release that turns the bit into a key Windows understands; the driver
+was not changed in 0.3.6.
 Known workarounds outside Orchard's user-mode scope: patching the cached Bluetooth SDP descriptor under
 `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\<MAC>\CachedServices` so FF01:0003
 becomes keyboard usage 0x73 (F24) (admin, Bluetooth only; <https://github.com/Mrlouder/magic-keyboard-helper-windows>),

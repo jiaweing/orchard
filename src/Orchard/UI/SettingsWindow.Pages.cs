@@ -180,7 +180,10 @@ internal sealed partial class SettingsWindow
             Check("Treat F24 from an Apple keyboard as Fn", "For a patched descriptor or driver.", () => S.Keyboard.TreatF24AsFn, v => S.Keyboard.TreatF24AsFn = v),
             Row("Eject key", null, EnumSelect(
                 [(EjectBehavior.Delete, "Delete"), (EjectBehavior.Nothing, "Nothing")],
-                () => S.Keyboard.Eject, v => S.Keyboard.Eject = v, 150))),
+                () => S.Keyboard.Eject, v => S.Keyboard.Eject = v, 150)),
+            Row("Lock key", "Top right on newer keyboards. Delete is forward delete, not Backspace.", EnumSelect(
+                [(LockKeyBehavior.Delete, "Delete"), (LockKeyBehavior.Nothing, "Nothing")],
+                () => S.Keyboard.LockKey, v => S.Keyboard.LockKey = v, 150))),
         WithMargin(fnStatus, new Thickness(4, 10, 4, 0)),
 
         Section("Mac shortcuts"),

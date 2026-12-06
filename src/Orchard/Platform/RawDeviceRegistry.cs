@@ -32,6 +32,9 @@ internal sealed class RawDeviceInfo : IDisposable
     /// <summary>This collection declares Consumer Eject (0x0C/0xB8).</summary>
     public bool CanReportEject { get; init; }
 
+    /// <summary>This collection declares the lock key (Consumer 0x0C/0x19E) outside the keyboard collection.</summary>
+    public bool CanReportLock { get; init; }
+
     public void Dispose() => Decoder?.Dispose();
 }
 
@@ -105,7 +108,7 @@ internal sealed class RawDeviceRegistry : IDisposable
         }
 
         HidDecoder? decoder = null;
-        bool canFn = false, canEject = false;
+        bool canFn = false, canEject = false, canLock = false;
         if (type == User32.RIM_TYPEHID && id?.IsApple == true && GetBytes(handle, User32.RIDI_PREPARSEDDATA) is { Length: > 0 } preparsed)
         {
             decoder = HidDecoder.FromBytes(preparsed);
@@ -114,6 +117,7 @@ internal sealed class RawDeviceRegistry : IDisposable
             HidCollectionCaps caps = decoder.DescribeInput();
             canFn = FnProbe.CollectionReportsFn(caps);
             canEject = FnProbe.CollectionReportsEject(caps);
+            canLock = FnProbe.CollectionReportsLock(caps);
         }
 
         return new RawDeviceInfo
@@ -127,6 +131,7 @@ internal sealed class RawDeviceRegistry : IDisposable
             Decoder = decoder,
             CanReportFn = canFn,
             CanReportEject = canEject,
+            CanReportLock = canLock,
         };
     }
 

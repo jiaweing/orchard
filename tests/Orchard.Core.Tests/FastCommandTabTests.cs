@@ -101,6 +101,7 @@ public class FastCommandTabTests
         var engine = new KeyRemapEngine(JiaWeiSettings());
         var processor = new KeyHookProcessor(engine, new KeyDeviceCorrelator(), new StuckKeyGuard(), _ => KeySource.Apple, down.Contains);
         processor.OnHook(KeyInput.Down(LWin, 0x5B), 1);
+        processor.OnAnswered(KeyInput.Down(LWin, 0x5B), late: true); // so late that Windows could stop waiting
 
         HookOutcome tab = processor.OnHook(KeyInput.Down(Tab, 0x0F), 2);
         Assert.True(tab.Reordered);
@@ -243,7 +244,7 @@ public class FastCommandTabTests
             }
 
             // The app's 250 ms timer: a key Windows holds that Orchard swallowed is let go.
-            foreach (KeyOutput k in StuckKeyGuard.ReleaseStrayDowns(processor.Engine, windows.Contains))
+            foreach (KeyOutput k in processor.ReleaseStrayDowns())
             {
                 Apply(new Event(k.Vk, k.IsUp, Injected: true), skipped: false);
             }
@@ -283,6 +284,7 @@ public class FastCommandTabTests
             bool skipped = !e.Injected && spike && cost * 2 >= maxHookMs && Rng.NextDouble() < skip;
             clock += cost;
             HookOutcome outcome = processor.OnHook(new KeyInput(e.Vk, Scan(e.Vk), e.Up, e.Injected, e.Injected ? KeyInput.OrchardSignature : 0), clock);
+            processor.OnAnswered(new KeyInput(e.Vk, Scan(e.Vk), e.Up, e.Injected), late: skipped || cost >= KeyHookProcessor.LateAnswerMs);
             bool passes = e.Injected || skipped || !outcome.Result.Suppress;
             if (!e.Injected && e.Vk == LWin && !e.Up && skipped)
             {

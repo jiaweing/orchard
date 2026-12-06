@@ -28,6 +28,7 @@ public sealed class KeyRemapEngine
     private bool stickyActive;
     private IReadOnlyList<ushort> stickyModifiers = [];
     private bool ejectDown;
+    private bool lockDown;
     private bool hidFnDown;
     private readonly HashSet<ushort> fnStandIns = [];
 
@@ -96,9 +97,43 @@ public sealed class KeyRemapEngine
         return outputs.Count == 0 ? RemapResult.PassThrough : new RemapResult(false, outputs, []);
     }
 
+    /// <summary>
+    /// The lock key (Consumer 0x019E, top right on newer Apple keyboards), from an Apple HID report Orchard can read.
+    /// With <see cref="LockKeyBehavior.Delete"/> it is forward delete (Delete down while held, up on release).
+    /// </summary>
+    public RemapResult LockKey(bool down)
+    {
+        if (!settings.Enabled || settings.LockKey != LockKeyBehavior.Delete)
+        {
+            if (lockDown && !down)
+            {
+                lockDown = false;
+                return new RemapResult(false, [KeyOutput.Up(VirtualKeys.Delete)], []); // turned off while held
+            }
+
+            return RemapResult.PassThrough;
+        }
+
+        var outputs = new List<KeyOutput>();
+        if (down && !lockDown)
+        {
+            lockDown = true;
+            Sync(outputs, DesiredModifiers());
+            outputs.Add(KeyOutput.Down(VirtualKeys.Delete));
+            MarkKeyPressed();
+        }
+        else if (!down && lockDown)
+        {
+            lockDown = false;
+            outputs.Add(KeyOutput.Up(VirtualKeys.Delete));
+        }
+
+        return outputs.Count == 0 ? RemapResult.PassThrough : new RemapResult(false, outputs, []);
+    }
+
     /// <summary>True when Orchard holds anything down or tracks any physical key as held.</summary>
     public bool HoldsAnything =>
-        modifierMap.Count > 0 || heldKeys.Count > 0 || fnStandIns.Count > 0 || emitted.Count > 0 || ejectDown;
+        modifierMap.Count > 0 || heldKeys.Count > 0 || fnStandIns.Count > 0 || emitted.Count > 0 || ejectDown || lockDown;
 
     /// <summary>
     /// Physical keys (hook virtual-key codes) Orchard believes are held on the keyboard: modifiers it
@@ -182,10 +217,11 @@ public sealed class KeyRemapEngine
             releasingMissed = false;
         }
 
-        if (includeEject && ejectDown)
+        if (includeEject && (ejectDown || lockDown))
         {
             any = true;
             ejectDown = false;
+            lockDown = false;
             outputs.Add(KeyOutput.Up(VirtualKeys.Delete));
         }
 
@@ -224,7 +260,7 @@ public sealed class KeyRemapEngine
             }
         }
 
-        if (ejectDown)
+        if (ejectDown || lockDown)
         {
             outputs.Add(KeyOutput.Up(VirtualKeys.Delete));
         }
@@ -247,6 +283,7 @@ public sealed class KeyRemapEngine
         physicalModifiers.Clear();
         stickyActive = false;
         ejectDown = false;
+        lockDown = false;
         hidFnDown = false;
         fnStandIns.Clear();
         FnDown = false;

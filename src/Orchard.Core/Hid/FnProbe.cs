@@ -36,4 +36,12 @@ public static class FnProbe
         !IsKeyboardCollection(c) &&
         (c.InputUsages.Contains(new HidUsage(AppleHidReports.PageConsumer, AppleHidReports.UsageConsumerEject)) ||
          (IsVendorPage(c.UsagePage) && c.InputReportIds.Contains(AppleHidReports.A1314FnReportId)));
+
+    /// <summary>
+    /// True if this collection declares the lock key (Consumer 0x019E) outside the keyboard collection. The Magic
+    /// Keyboards seen so far (A3203) keep it in keyboard report 1, which only Windows' keyboard driver can read.
+    /// </summary>
+    public static bool CollectionReportsLock(HidCollectionCaps c) =>
+        !IsKeyboardCollection(c) &&
+        c.InputUsages.Contains(new HidUsage(AppleHidReports.PageConsumer, AppleHidReports.UsageConsumerTerminalLock));
 }

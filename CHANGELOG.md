@@ -5,6 +5,19 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-07
+
+Preview build. A lone Option tap opens Start again (with Option as the Windows key), and a setting for the lock key.
+
+- Fix: tapping Option on its own (Option = Windows key) could stop opening Start in 0.3.5. 0.3.5 added a check for keys Windows got although Orchard swallowed them (Windows does that when the keyboard hook answers too late): at every modifier release, every key press and every 250 ms Orchard asked Windows (GetAsyncKeyState) whether it holds the physical key. When the answer was yes for Option, Orchard sent the Windows key-up followed by a masking key and an Alt key-up, and the 250 ms timer could put the masking key between Windows down and Windows up; a masking key is exactly what keeps Start shut. Orchard now trusts that answer only for a key-down its hook answered so late that Windows could have stopped waiting (50 ms, or less if LowLevelHooksTimeout is shorter). A lone Option tap reaches Windows as Windows down and Windows up with nothing in between or right behind it.
+- Fix: Orchard counts the keys it sends before calling SendInput instead of after. Called from the hook, SendInput can run the hook for those keys before it returns, and counting afterwards left the count above zero, so for a second after any remapped key every key typed was held back and sent again by Orchard.
+- Lock key (top right on newer Apple keyboards): a new "Lock key" setting on the Keyboard tab, Delete (forward delete, not Backspace) or Nothing, default Delete, like the Eject key. It works wherever Windows lets Orchard read the key (HID Consumer 0x019E outside the keyboard collection). On the Magic Keyboard with USB-C the key sits inside the keyboard's own report, which only Windows' keyboard driver and Orchard's globe key driver can see, so there it needs a future globe key driver release; the driver is unchanged in 0.3.6.
+- Tests: a lone Option tap over the cable and Bluetooth, with Raw Input before or after the hook, through timer ticks, after a fast Command + Tab, and with Windows reporting the swallowed key as held; Option + E, D and Tab still give Windows + E, D and Tab; a key Windows really got is still let go; the fast Command + Tab model (Windows key never reaches Tab when the hook decides) is unchanged; lock key as Delete down and up, Backspace untouched, Eject unchanged, the setting's default and file format.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver for the cable, use the Keyboard tab; for Bluetooth, see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.5] - 2026-12-06
 
 Preview build. Fixes a fast Command + Tab opening Task View.

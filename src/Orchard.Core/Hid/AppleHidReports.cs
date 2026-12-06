@@ -5,8 +5,8 @@ namespace Orchard.Core.Hid;
 /// <summary>A HID usage (page + id) that is currently "on" in a report.</summary>
 public readonly record struct HidUsage(ushort Page, ushort Id);
 
-/// <summary>Fn and Eject state decoded from an Apple HID report.</summary>
-public readonly record struct AppleKeyState(bool Fn, bool Eject);
+/// <summary>Fn, Eject and lock key state decoded from an Apple HID report.</summary>
+public readonly record struct AppleKeyState(bool Fn, bool Eject, bool Lock = false);
 
 /// <summary>
 /// Decoders for the Apple HID reports Orchard can reach from user mode. Formats and sources are
@@ -35,6 +35,7 @@ public static class AppleHidReports
     public const ushort UsageFn = 0x0003;
 
     public const ushort UsageConsumerEject = 0x00B8;
+    /// <summary>AL Terminal Lock: the lock key (Touch ID key) top right on newer Apple keyboards.</summary>
     public const ushort UsageConsumerTerminalLock = 0x019E;
     public const ushort UsageBatteryCharging = 0x0044;
     public const ushort UsageBatteryAbsoluteStateOfCharge = 0x0065;
@@ -51,7 +52,7 @@ public static class AppleHidReports
     /// </summary>
     public static AppleKeyState FromUsages(IEnumerable<HidUsage> usagesOn)
     {
-        bool fn = false, eject = false;
+        bool fn = false, eject = false, locked = false;
         foreach (HidUsage u in usagesOn)
         {
             if (IsFnUsage(u))
@@ -62,9 +63,13 @@ public static class AppleHidReports
             {
                 eject = true;
             }
+            else if (u.Page == PageConsumer && u.Id == UsageConsumerTerminalLock)
+            {
+                locked = true;
+            }
         }
 
-        return new AppleKeyState(fn, eject);
+        return new AppleKeyState(fn, eject, locked);
     }
 
     /// <summary>
