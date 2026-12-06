@@ -58,7 +58,7 @@ public class KeyboardDriverTests
         Assert.Contains($"L\"{KeyboardDriverSettings.MappingValueName}\"", settingsC);
 
         string inf = File.ReadAllText(Path.Combine(root, "drivers", "keyboard", "OrchardKeyboard.inf"));
-        foreach (string id in KeyboardDriverSettings.HardwareIds)
+        foreach (string id in KeyboardDriverSettings.HardwareIds.Concat(KeyboardDriverSettings.BluetoothHardwareIds))
         {
             Assert.Contains(id, inf);
         }

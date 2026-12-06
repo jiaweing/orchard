@@ -33,6 +33,12 @@ public static class KeyboardDriverSettings
     /// <summary>USB interfaces the driver package binds to (keep in step with OrchardKeyboard.inf).</summary>
     public static readonly IReadOnlyList<string> HardwareIds = [@"USB\VID_05AC&PID_0320&MI_01"];
 
+    /// <summary>
+    /// The Bluetooth keyboard collection the driver binds to after an install with <c>-Transport Bluetooth</c>
+    /// (driver 1.5.0.0; keep in step with OrchardKeyboard.inf). One transport per install.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BluetoothHardwareIds = [@"HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01"];
+
     /// <summary>Reads a registry value the way the driver does. Unknown or missing values mean LeftCtrl.</summary>
     public static FnKeyMapping Parse(object? value) => value switch
     {
@@ -112,7 +118,7 @@ public static class KeyboardDriverScriptResult
         Conflict => "Another keyboard driver or filter is bound to the Magic Keyboard. Remove it first.",
         Unsupported => "The keyboard driver needs Windows 11 on an x64 PC.",
         NeedsAdmin => "Administrator rights are needed.",
-        KeyboardNotOnUsb => "Connect the Magic Keyboard with a USB-C data cable first; the driver works over USB only for now.",
+        KeyboardNotOnUsb => "Connect the Magic Keyboard with a USB-C data cable first. For Bluetooth, run the install script with -Transport Bluetooth (see docs/keyboard-driver.md).",
         DriverDidNotStart => "Windows did not start the keyboard on the new driver, so it was undone. The log has Windows' reason.",
         NotConfirmed => "The install was not confirmed from the keyboard in time, so it was undone.",
         KeyStuck => "Left Ctrl stayed held after globe was released, so the driver was removed at once and the stuck keys were released. See the log in %ProgramData%\\Orchard\\keyboard-driver\\logs.",

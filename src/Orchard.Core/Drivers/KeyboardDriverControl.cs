@@ -50,7 +50,7 @@ public static class KeyboardDriverControl
         KeyboardDriverStatus.Running => "Installed and running.",
         KeyboardDriverStatus.NotRunning => keyboardOnUsb
             ? "Installed, but the keyboard is not running on it. Windows may have picked its own driver for this USB port; install again."
-            : "Installed, not running. Connect the Magic Keyboard with a USB-C cable.",
+            : "Installed, not running. Connect the Magic Keyboard with a USB-C cable, or over Bluetooth after a Bluetooth install.",
         _ => "Not installed.",
     };
 

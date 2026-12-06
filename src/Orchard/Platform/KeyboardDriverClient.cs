@@ -77,6 +77,18 @@ internal static class KeyboardDriverClient
                     running |= ours && started;
                 }
             }
+
+            // After a Bluetooth install the driver runs on the keyboard's Bluetooth collection instead.
+            foreach (string hardwareId in KeyboardDriverSettings.BluetoothHardwareIds)
+            {
+                foreach (uint node in PresentDevices(hardwareId))
+                {
+                    bool ours = string.Equals(CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverProvider), KeyboardDriverControl.DriverProvider, StringComparison.OrdinalIgnoreCase);
+                    bool started = CfgMgr.CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) == CfgMgr.CR_SUCCESS
+                        && (status & CfgMgr.DN_STARTED) != 0 && problem == 0;
+                    running |= ours && started;
+                }
+            }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
