@@ -181,9 +181,9 @@ internal sealed partial class SettingsWindow
             Row("Eject key", null, EnumSelect(
                 [(EjectBehavior.Delete, "Delete"), (EjectBehavior.Nothing, "Nothing")],
                 () => S.Keyboard.Eject, v => S.Keyboard.Eject = v, 150)),
-            Row("Lock key", "Top right on newer keyboards. Delete is forward delete, not Backspace.", EnumSelect(
+            Row("Lock key", "Top right on newer keyboards. Delete is forward delete, not Backspace. On the Magic Keyboard with USB-C the globe key driver sends it, so changing it there asks for administrator permission.", EnumSelect(
                 [(LockKeyBehavior.Delete, "Delete"), (LockKeyBehavior.Nothing, "Nothing")],
-                () => S.Keyboard.LockKey, v => S.Keyboard.LockKey = v, 150))),
+                () => S.Keyboard.LockKey, v => { S.Keyboard.LockKey = v; _ = SetDriverLockAsync(v); }, 150))),
         WithMargin(fnStatus, new Thickness(4, 10, 4, 0)),
 
         Section("Mac shortcuts"),

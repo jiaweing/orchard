@@ -173,6 +173,9 @@ $parametersKey = Join-Path $ServiceKey 'Parameters'
 if (Test-Path $parametersKey) {
     try { New-ItemProperty -Path $parametersKey -Name FnMapping -PropertyType String -Value 'None' -Force | Out-Null; Write-Log 'FnMapping set to None for the removal.' }
     catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" -Warn }
+    # Driver 1.6.0.0: no added Delete from the lock key either (older drivers ignore the value).
+    try { New-ItemProperty -Path $parametersKey -Name LockMapping -PropertyType String -Value 'None' -Force | Out-Null }
+    catch { Write-Log "Could not set LockMapping=None: $($_.Exception.Message)" -Warn }
 }
 # Key-ups for Ctrl, Shift, Alt and Win, when run in a user's session (the SYSTEM safety task runs in
 # session 0, where it cannot reach the user's keyboard state).

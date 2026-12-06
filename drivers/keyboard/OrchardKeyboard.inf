@@ -10,6 +10,9 @@
 ; and HIDClass make, in place of kbdhid. Same stack, but no dispatcher: the DLL reads the collection
 ; below through the reflector, rewrites Fn and gives the reports to its own HIDClass, where kbdhid runs.
 ;
+; 1.6.0.0: on both transports the lock key (Consumer 0x019E in the same report) becomes forward Delete
+; (registry LockMapping=None turns it off). Install sections and model lines are unchanged from 1.5.0.0.
+;
 ; Every kernel part is Microsoft's in-box driver; this package adds only a user-mode DLL.
 ;
 ; Signed on the user's PC by Install-OrchardKeyboardDriver.ps1 (per-PC certificate, private key deleted).
@@ -22,7 +25,7 @@ Signature   = "$WINDOWS NT$"
 Class       = HIDClass
 ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider    = %Provider%
-DriverVer   = 12/05/2026,1.5.0.0
+DriverVer   = 12/07/2026,1.6.0.0
 CatalogFile = OrchardKeyboard.cat
 PnpLockdown = 1
 

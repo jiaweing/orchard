@@ -46,6 +46,10 @@
     Stored as FnMapping under HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\
     OrchardKeyboard\Parameters; the driver picks up changes without a restart.
 
+.PARAMETER LockMapping
+    What the lock key (top right, Consumer 0x019E) becomes, driver 1.6.0.0: Delete (forward delete,
+    default) or None. Stored as LockMapping next to FnMapping; the driver picks up changes without a restart.
+
 .PARAMETER ConfirmSeconds
     Time allowed for the confirmation key press (default 90).
 
@@ -85,6 +89,8 @@
 param(
     [ValidateSet('LeftCtrl', 'F24', 'None')]
     [string] $FnMapping = 'LeftCtrl',
+    [ValidateSet('Delete', 'None')]
+    [string] $LockMapping = 'Delete',
     [ValidateRange(30, 600)]
     [int] $ConfirmSeconds = 90,
     [switch] $Force,
@@ -243,7 +249,7 @@ $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32
 Set-Acl -Path $StateDir -AclObject $acl
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
 $script:LogFile = Join-Path $logDir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
-Write-Log ("Orchard keyboard driver install, FnMapping=$FnMapping; PowerShell {0} ({1}), process {2}" -f $PSVersionTable.PSVersion, $Host.Name, $PID)
+Write-Log ("Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping; PowerShell {0} ({1}), process {2}" -f $PSVersionTable.PSVersion, $Host.Name, $PID)
 
 $helperSource = Join-Path $here 'OrchardKeyboardSetup.cs'
 Start-Step 'Load the native helper (Add-Type compiles OrchardKeyboardSetup.cs)'
@@ -256,7 +262,7 @@ catch { Write-Log "Could not load the native helper: $($_.Exception.Message)"; E
 $script:Helper = $true
 Stop-Step
 Write-Log ('Console: ' + [OrchardKeyboardSetup.ConsoleWindow]::DisableQuickEdit())
-Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping (log: $script:LogFile)"
+Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping (log: $script:LogFile)"
 
 # ---------------------------------------------------------------------------------------------
 # 2. Windows, CPU, package files
@@ -420,7 +426,8 @@ function Invoke-EmergencyStop([string] $Why) {
     try {
         if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
         New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value 'None' -Force | Out-Null
-        Write-Log 'FnMapping set to None: the driver stops adding Left Ctrl and re-sends the keyboard''s last report without it.'
+        New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value 'None' -Force | Out-Null
+        Write-Log 'FnMapping and LockMapping set to None: the driver stops adding Left Ctrl or Delete and re-sends the keyboard''s last report without them.'
     }
     catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" 'warn' }
     Start-Sleep -Milliseconds 300
@@ -661,7 +668,7 @@ try {
 
         # Record it before trusting it, so a revert can always find and remove it.
         $state = [ordered]@{
-            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping; arch = $arch
+            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping; lockMapping = $LockMapping; arch = $arch
             startedUtc = (Get-Date).ToUniversalTime().ToString('o'); publishedName = $null
         }
         # Delete before writing, so the files get the folder's admin-only permissions (a file planted
@@ -722,10 +729,11 @@ try {
     # -----------------------------------------------------------------------------------------
     # 6. Mapping value and the safety net
     # -----------------------------------------------------------------------------------------
-    Start-Step 'Write FnMapping and arm the safety task'
+    Start-Step 'Write FnMapping and LockMapping and arm the safety task'
     $exitCode = 1; $exitMessage = 'Install failed.'
     if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
     New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
+    New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value $LockMapping -Force | Out-Null
     if ($Diagnostics) {
         New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null
         Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.'
@@ -919,7 +927,7 @@ try {
     Unregister-SafetyTask
     $exitCode = 0
     [OrchardKeyboardSetup.Emergency]::Disarm()
-    $exitMessage = "Confirmed: $keyName went down and up again from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping."
+    $exitMessage = "Confirmed: $keyName went down and up again from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping, lock key = $LockMapping (driver 1.6.0.0 and later)."
     Stop-Step
 }
 catch {

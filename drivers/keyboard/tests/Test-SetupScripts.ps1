@@ -154,7 +154,7 @@ foreach ($a in 'x64', 'arm64') {
     Check ((Test-Path $dll) -and $want -and ((Get-FileHash $dll -Algorithm SHA256).Hash -eq $want)) "prebuilt $a DLL matches package.json"
 }
 
-# 13. INF: USB exactly as in 1.4.0.0, Bluetooth (1.5.0.0) beside it.
+# 13. INF: USB exactly as in 1.4.0.0, Bluetooth (1.5.0.0) beside it; 1.6.0.0 changes only the DLL.
 $infPath = Join-Path $root 'OrchardKeyboard.inf'
 $infLines = [IO.File]::ReadAllLines($infPath)
 function Get-InfSections([string[]] $Lines) {
@@ -195,7 +195,17 @@ foreach ($suffix in '.NT', '.NT.HW', '.NT.Services', '.NT.Filters') {
     Check ((($sec["OrchardKeyboardBt_Install$suffix"]) -join '|') -eq (($usb14["OrchardKeyboard_Install$suffix"]) -join '|')) "Bluetooth [$suffix] the same as USB"
 }
 $driverVer = @($sec['Version'] | Where-Object { $_ -match '^DriverVer = ' })[0] -replace '^DriverVer = ', ''
-Check ($driverVer -eq $manifest.driverVer -and $driverVer -match ',1\.5\.0\.0$') "INF DriverVer ($driverVer) matches package.json"
+Check ($driverVer -eq $manifest.driverVer -and $driverVer -match ',1\.6\.0\.0$') "INF DriverVer ($driverVer) matches package.json"
+$rcText = Get-Content -Raw (Join-Path $root 'src\OrchardKeyboard.rc')
+Check ($rcText -match 'FILEVERSION\s+1,6,0,0' -and $rcText -match '"FileVersion",\s+"1\.6\.0\.0"') 'DLL version resource is 1.6.0.0 like the INF'
+
+# 13b. Driver 1.6.0.0: the lock key. The installer writes LockMapping (Delete by default), and every
+#      emergency stop (installer, window close, uninstall) turns the added Delete off with FnMapping.
+Check ($install -match "\[ValidateSet\('Delete', 'None'\)\]" -and $install -match '\[string\] \$LockMapping = ''Delete''') '-LockMapping Delete|None, default Delete'
+Check ($install -match '-Name LockMapping -PropertyType String -Value \$LockMapping') 'installer writes LockMapping'
+Check ($install -match "-Name LockMapping -PropertyType String -Value 'None'") 'installer emergency stop: LockMapping=None'
+Check ($uninstall -match "-Name LockMapping -PropertyType String -Value 'None'") 'uninstall: LockMapping=None before the removal'
+Check ($emergency -match '"LockMapping", 1 /\* REG_SZ \*/') 'window-close emergency stop: LockMapping=None'
 
 # 14. Installer and uninstaller over Bluetooth. The staged INF keeps one transport only (same filters as
 #     the installer), so a cable install never binds the Bluetooth keyboard.

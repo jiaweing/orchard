@@ -1,4 +1,5 @@
 using System.Text;
+using Orchard.Core.Settings;
 
 namespace Orchard.Core.Drivers;
 
@@ -90,6 +91,31 @@ public static class KeyboardDriverControl
 
     /// <summary>Install arguments: the mapping to start with.</summary>
     public static string InstallArguments(FnKeyMapping mapping) => KeyboardDriverSettings.InstallArguments(mapping);
+
+    /// <summary>Install arguments: the globe mapping and (driver 1.6.0.0) what the lock key does.</summary>
+    public static string InstallArguments(FnKeyMapping mapping, LockKeyBehavior lockKey) => KeyboardDriverSettings.InstallArguments(mapping, lockKey);
+
+    /// <summary>Elevated helper: <c>Orchard.exe --set-lock-key Delete|None</c> writes LockMapping (driver 1.6.0.0).</summary>
+    public const string SetLockSwitch = "--set-lock-key";
+
+    /// <summary>Elevated helper arguments for a lock key change.</summary>
+    public static string SetLockArguments(LockKeyBehavior lockKey) => SetLockSwitch + " " + KeyboardDriverSettings.ToRegistryString(lockKey);
+
+    /// <summary>The helper accepts only "Delete" and "None", so nothing else is ever written to the driver's key.</summary>
+    public static bool TryParseLockArgument(string? argument, out LockKeyBehavior lockKey)
+    {
+        foreach (LockKeyBehavior value in new[] { LockKeyBehavior.Delete, LockKeyBehavior.Nothing })
+        {
+            if (string.Equals(argument, KeyboardDriverSettings.ToRegistryString(value), StringComparison.Ordinal))
+            {
+                lockKey = value;
+                return true;
+            }
+        }
+
+        lockKey = LockKeyBehavior.Delete;
+        return false;
+    }
 
     /// <summary>Elevated helper arguments for a mapping change.</summary>
     public static string SetMappingArguments(FnKeyMapping mapping) => SetMappingSwitch + " " + KeyboardDriverSettings.ToRegistryString(mapping);

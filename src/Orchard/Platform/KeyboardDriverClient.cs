@@ -4,12 +4,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 using Orchard.Core.Drivers;
+using Orchard.Core.Settings;
 using Orchard.Native;
 
 namespace Orchard.Platform;
 
 /// <summary>What the Keyboard tab shows about the globe key driver.</summary>
-internal sealed record KeyboardDriverInfo(KeyboardDriverStatus Status, bool KeyboardOnUsb, FnKeyMapping Mapping, string? ScriptsFolder, bool Supported);
+internal sealed record KeyboardDriverInfo(KeyboardDriverStatus Status, bool KeyboardOnUsb, FnKeyMapping Mapping, string? ScriptsFolder, bool Supported, LockKeyBehavior LockKey = LockKeyBehavior.Delete);
 
 /// <summary>
 /// The app side of the globe key driver in drivers/keyboard (owned by its own scripts): reads its status and
@@ -52,6 +53,7 @@ internal static class KeyboardDriverClient
     {
         bool installed = false, running = false, onUsb = false;
         FnKeyMapping mapping = FnKeyMapping.LeftCtrl;
+        LockKeyBehavior lockKey = LockKeyBehavior.Delete;
         try
         {
             using (RegistryKey? service = Registry.LocalMachine.OpenSubKey(KeyboardDriverControl.ServiceKey))
@@ -62,6 +64,7 @@ internal static class KeyboardDriverClient
             using (RegistryKey? parameters = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey))
             {
                 mapping = KeyboardDriverSettings.Parse(parameters?.GetValue(KeyboardDriverSettings.MappingValueName));
+                lockKey = KeyboardDriverSettings.ParseLock(parameters?.GetValue(KeyboardDriverSettings.LockValueName));
             }
 
             installed |= File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), KeyboardDriverSettings.StateFile));
@@ -95,23 +98,46 @@ internal static class KeyboardDriverClient
             // Leave what was read so far.
         }
 
-        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, ScriptsFolder, Supported);
+        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, ScriptsFolder, Supported, lockKey);
     }
 
-    public static Task<int> InstallAsync(FnKeyMapping mapping) =>
-        Task.Run(() => RunScript(KeyboardDriverControl.InstallScript, KeyboardDriverControl.InstallArguments(mapping)));
+    public static Task<int> InstallAsync(FnKeyMapping mapping, LockKeyBehavior lockKey) =>
+        Task.Run(() => RunScript(KeyboardDriverControl.InstallScript, KeyboardDriverControl.InstallArguments(mapping, lockKey)));
 
     public static Task<int> UninstallAsync() =>
         Task.Run(() => RunScript(KeyboardDriverControl.UninstallScript, string.Empty));
 
     /// <summary>Write the mapping through Orchard started elevated. 0 on success, -1 if declined, 3 if the driver is not installed.</summary>
-    public static Task<int> SetMappingElevatedAsync(FnKeyMapping mapping) => Task.Run(() =>
+    public static Task<int> SetMappingElevatedAsync(FnKeyMapping mapping) => RunHelperElevatedAsync(KeyboardDriverControl.SetMappingArguments(mapping));
+
+    /// <summary>Write LockMapping (driver 1.6.0.0) through Orchard started elevated. Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
+    public static Task<int> SetLockElevatedAsync(LockKeyBehavior lockKey) => RunHelperElevatedAsync(KeyboardDriverControl.SetLockArguments(lockKey));
+
+    /// <summary>Runs in the elevated helper: set LockMapping, only if the driver's Parameters key exists.</summary>
+    public static int ApplyLockFromArgument(string? argument)
+    {
+        if (!KeyboardDriverControl.TryParseLockArgument(argument, out LockKeyBehavior lockKey))
+        {
+            return 2;
+        }
+
+        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
+        if (key is null)
+        {
+            return 3;
+        }
+
+        key.SetValue(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey), RegistryValueKind.String);
+        return 0;
+    }
+
+    private static Task<int> RunHelperElevatedAsync(string arguments) => Task.Run(() =>
     {
         try
         {
             using Process? p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
             {
-                Arguments = KeyboardDriverControl.SetMappingArguments(mapping),
+                Arguments = arguments,
                 Verb = "runas",
                 UseShellExecute = true,
             });

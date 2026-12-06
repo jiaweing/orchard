@@ -12,6 +12,9 @@
  * Driver 1.5.0.0 adds a Bluetooth mode on the keyboard's own HID collection (see BtHid.h and
  * Bluetooth.c). The hardware ID picks the mode at start; the USB path above is unchanged.
  *
+ * Driver 1.6.0.0: on both paths the lock key (Consumer 0x019E, in the same report as Fn) becomes forward
+ * Delete (keyboard usage 0x4C) unless LockMapping=None; its consumer bit never reaches kbdhid.
+ *
  * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
  * Structure follows Microsoft's MIT-licensed Windows-driver-samples (hid/vhidmini2 UMDF 2 IOCTL
  * handling, usb/umdf2_fx2 continuous reader).
@@ -38,6 +41,7 @@
 /* Registry: HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters */
 #define ORCHARD_PARAMETERS_KEY L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services\\OrchardKeyboard\\Parameters"
 #define ORCHARD_MAPPING_VALUE L"FnMapping"
+#define ORCHARD_LOCK_VALUE L"LockMapping" /* 1.6.0.0: REG_SZ "Delete" (default) | "None", or DWORD 0 | 1 */
 #define ORCHARD_TRACE_VALUE L"DiagTrace"   /* DWORD 1: keep the opt-in report trace (see FnRemap.h) */
 
 #define ORCHARD_MAX_REPORT_DESCRIPTOR 4096

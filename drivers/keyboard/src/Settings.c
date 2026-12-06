@@ -3,7 +3,8 @@
  *
  * FnMapping lives under HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\
  * Parameters (REG_SZ "LeftCtrl" | "F24" | "None", or REG_DWORD 0 | 1 | 2). The driver watches the key,
- * so a change applies to the next report without restarting the keyboard.
+ * so a change applies to the next report without restarting the keyboard. LockMapping (1.6.0.0, same key):
+ * REG_SZ "Delete" (default, also when missing) | "None", or REG_DWORD 0 | 1: what the lock key does.
  *
  * Diagnostics (under the device's hardware key): once per start, the report descriptor and where the Fn
  * bit was found; while running, OrchardGuardStats, the key-state guard's counters (polls, corrections of
@@ -13,36 +14,70 @@
  */
 #include "Driver.h"
 
-static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
+/* Reads a REG_SZ or REG_DWORD setting under Parameters. Returns 1 with *Number for a DWORD, 2 with Text
+   (ASCII, cut to TextSize - 1 characters; *TooLong then says the value was longer), 0 if missing. */
+static int ReadSetting(_In_ PDEVICE_CONTEXT Context, _In_z_ PCWSTR Name, _Out_ DWORD* Number,
+                       _Out_writes_z_(TextSize) char* Text, _In_ size_t TextSize, _Out_ BOOL* TooLong)
 {
-    FNREMAP_MODE mode = FnRemapLeftCtrl;
     BYTE data[64];
     DWORD type = 0;
     DWORD size = sizeof(data) - sizeof(WCHAR);
 
+    *Number = 0;
+    *TooLong = FALSE;
+    Text[0] = 0;
     RtlZeroMemory(data, sizeof(data));
-    if (Context->ParametersKey != NULL &&
-        RegQueryValueExW(Context->ParametersKey, ORCHARD_MAPPING_VALUE, NULL, &type, data, &size) == ERROR_SUCCESS) {
-        if (type == REG_DWORD && size == sizeof(DWORD)) {
-            mode = FnRemapModeFromNumber(*(DWORD*)data);
-        } else if (type == REG_SZ || type == REG_EXPAND_SZ) {
-            char text[32];
-            const WCHAR* w = (const WCHAR*)data;
-            size_t i;
-            for (i = 0; i < sizeof(text) - 1 && w[i] != 0; i++) {
-                text[i] = (w[i] < 0x80) ? (char)w[i] : '?';
-            }
-            text[i] = 0;
-            mode = (w[i] != 0) ? FnRemapLeftCtrl : FnRemapParseMode(text);
-        }
+    if (Context->ParametersKey == NULL ||
+        RegQueryValueExW(Context->ParametersKey, Name, NULL, &type, data, &size) != ERROR_SUCCESS) {
+        return 0;
     }
-    InterlockedExchange(&Context->Mode, (LONG)mode);
+    if (type == REG_DWORD && size == sizeof(DWORD)) {
+        *Number = *(DWORD*)data;
+        return 1;
+    }
+    if (type == REG_SZ || type == REG_EXPAND_SZ) {
+        const WCHAR* w = (const WCHAR*)data;
+        size_t i;
+        for (i = 0; i < TextSize - 1 && w[i] != 0; i++) {
+            Text[i] = (w[i] < 0x80) ? (char)w[i] : '?';
+        }
+        Text[i] = 0;
+        *TooLong = (w[i] != 0);
+        return 2;
+    }
+    return 0;
+}
+
+static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
+{
+    FNREMAP_MODE mode = FnRemapLeftCtrl;
+    int lockNone = 0;
+    DWORD number;
+    char text[32];
+    BOOL tooLong;
+    int kind;
+
+    kind = ReadSetting(Context, ORCHARD_MAPPING_VALUE, &number, text, sizeof(text), &tooLong);
+    if (kind == 1) {
+        mode = FnRemapModeFromNumber(number);
+    } else if (kind == 2) {
+        mode = tooLong ? FnRemapLeftCtrl : FnRemapParseMode(text);
+    }
+
+    /* 1.6.0.0: the lock key. Missing or unknown means Delete. */
+    kind = ReadSetting(Context, ORCHARD_LOCK_VALUE, &number, text, sizeof(text), &tooLong);
+    if (kind == 1) {
+        lockNone = FnRemapLockModeFromNumber(number);
+    } else if (kind == 2) {
+        lockNone = tooLong ? 0 : FnRemapParseLockMode(text);
+    }
+    InterlockedExchange(&Context->Mode, (LONG)FNREMAP_MAKE_MODE(mode, lockNone));
 
     /* Opt-in trace (report IDs, lengths and the Fn bit only): DWORD DiagTrace = 1. */
     {
         DWORD trace = 0;
         DWORD traceSize = sizeof(trace);
-        type = 0;
+        DWORD type = 0;
         if (Context->ParametersKey == NULL ||
             RegQueryValueExW(Context->ParametersKey, ORCHARD_TRACE_VALUE, NULL, &type, (LPBYTE)&trace, &traceSize) != ERROR_SUCCESS ||
             type != REG_DWORD) {
@@ -151,10 +186,13 @@ VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context)
 
     if (l->Valid) {
         StringCchPrintfW(text, ARRAYSIZE(text),
-                         L"report=0x%02X bits=%u fn=%u/%u usage=0x%08X leftctrl=%u f24=%hs array=%u x%u maxinput=%u",
+                         L"report=0x%02X bits=%u fn=%u/%u usage=0x%08X leftctrl=%u f24=%hs array=%u x%u maxinput=%u "
+                         L"lock=%hs%u delete=%hs",
                          l->ReportId, l->ReportBits, l->FnBit, l->FnSize, l->FnUsage, l->LeftCtrlBit,
                          l->F24Kind == FnRemapF24Array ? "array" : (l->F24Kind == FnRemapF24Bitmap ? "bitmap" : "none"),
-                         l->ArrayBit, l->ArrayCount, l->MaxInputReportBytes);
+                         l->ArrayBit, l->ArrayCount, l->MaxInputReportBytes,
+                         l->HasLock ? "" : "none/", l->LockBit,
+                         l->DeleteKind == FnRemapF24Array ? "array" : (l->DeleteKind == FnRemapF24Bitmap ? "bitmap" : "none"));
     } else {
         StringCchPrintfW(text, ARRAYSIZE(text), L"no Fn bit found; reports pass through unchanged (maxinput=%u)",
                          l->MaxInputReportBytes);

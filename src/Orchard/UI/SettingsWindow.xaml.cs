@@ -924,6 +924,34 @@ internal sealed partial class SettingsWindow : Window
         LoadGlobeState();
     }
 
+    /// <summary>
+    /// The "Lock key" setting changed. With the globe key driver (1.6.0.0) installed, the driver itself turns the lock key
+    /// into Delete, so the setting is written to its LockMapping value too (asks for administrator permission).
+    /// </summary>
+    private async Task SetDriverLockAsync(LockKeyBehavior lockKey)
+    {
+        if (globeInfo.Status == KeyboardDriverStatus.NotInstalled || globeInfo.LockKey == lockKey)
+        {
+            return;
+        }
+
+        if (app.IsPreview)
+        {
+            GlobeResult = "UI preview: nothing was changed.";
+            return;
+        }
+
+        int code = await KeyboardDriverClient.SetLockElevatedAsync(lockKey);
+        GlobeResult = code switch
+        {
+            0 => "Lock key saved in the globe key driver. It applies from the next key press.",
+            DriverScriptResult.Cancelled => "Cancelled: the globe key driver keeps its lock key setting.",
+            3 => "The driver's settings are missing. Install the driver again.",
+            _ => $"Could not save the lock key in the driver (code {code}).",
+        };
+        LoadGlobeState();
+    }
+
     private async Task InstallGlobeAsync()
     {
         string question =
@@ -941,7 +969,7 @@ internal sealed partial class SettingsWindow : Window
             return;
         }
 
-        await RunGlobeScriptAsync(KeyboardDriverClient.InstallAsync(SelectedGlobeMapping), uninstall: false);
+        await RunGlobeScriptAsync(KeyboardDriverClient.InstallAsync(SelectedGlobeMapping, S.Keyboard.LockKey), uninstall: false);
     }
 
     private async Task RemoveGlobeAsync()

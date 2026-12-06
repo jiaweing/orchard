@@ -13,6 +13,11 @@ Bluetooth`); see "Bluetooth" below. The cable path is unchanged from 1.4.0.0. On
 transport: after a Bluetooth install the cable runs on Windows' own driver, so globe does nothing over
 the cable until the cable install is run again.
 
+**Driver 1.6.0.0** (Orchard 0.3.7) also makes the **lock key** (top right, HID Consumer 0x019E) work: it
+becomes **forward Delete** (VK_DELETE, not Backspace), on whichever transport the driver is installed for.
+See "The lock key (driver 1.6.0.0)" below. **Not yet run live**: installing it needs the person at the
+keyboard (see "Install").
+
 Files: `drivers/keyboard/` (driver source, INF, prebuilt x64 and ARM64 DLLs, install and uninstall
 scripts with their C# helper, tests).
 
@@ -166,6 +171,53 @@ What changed (driver 1.4.0.0):
   late, a stray "globe up" now and then, or invent a key: Ctrl is never released early and goes up exactly
   at globe up.
 
+### The lock key (driver 1.6.0.0, 7 December 2026)
+
+Where the key arrives: on the A3203 the lock key is **Consumer usage 0x019E (AL Terminal Lock) in keyboard
+report 1**, data bit 67 (wire byte 9, mask 0x08), right after Fn (mask 0x02). The same bit over the cable
+(the 207-byte descriptor the keyboard returned on 4 December) and over Bluetooth (the keyboard's SDP
+record). The keyboard's own consumer collection (report 0x52) has only the media keys, and the vendor
+collections carry no key, so there is no other report an app could read it from.
+
+What Windows does with it: nothing useful, and worse. `hidparse.sys` (10.0.26100.9974 on this PC) turns
+consumer usages into scan codes from a table of just eight entries (at `.data+0x140`: 0x224, 0x225,
+0x226, 0x227, 0x221, 0x22A, 0x223, 0x18A, the browser and mail keys; read from the file with `dumpbin`,
+the lookup at `0x180006CB0` scans it and returns 0 for anything else). For 0x019E,
+`HidP_TranslateUsageAndPagesToI8042ScanCodes` therefore fails with `HIDP_STATUS_I8042_TRANS_UNKNOWN`,
+exactly like the Fn usage (see "Stuck Ctrl: the cause"): no key comes out, and kbdhid skips its state
+update, so a key typed while the lock key is held stays down in Windows. That is the case with Windows'
+own driver and with Orchard drivers up to 1.5.0.0, which passed the bit through. Raw Input cannot see it
+either (kbdhid holds the keyboard collection), which is why Orchard 0.3.6's app-side "Lock key" setting
+had nothing to read on this keyboard.
+
+What 1.6.0.0 does, on the cable and over Bluetooth (both go through the same report code):
+
+- The lock bit **never goes up** to kbdhid (cleared in every mode, like Fn), so it can no longer freeze
+  kbdhid's key state.
+- While the lock key is held, the driver adds **keyboard usage 0x4C (Delete Forward)** to the same report:
+  in a free slot of the six-key array (if all six are taken, Delete waits for a free one, as F24 does).
+  kbdhid turns that into an ordinary Delete key (scan code E0 53, VK_DELETE): auto-repeat, Shift+Delete and
+  Ctrl+Delete all work as on any keyboard, and it works without Orchard running. Backspace (0x2A) is never
+  touched; globe and Fn are handled exactly as before. Globe + lock gives Ctrl + Delete.
+- The descriptor parser now records the key array even when it does not reach F24: over Bluetooth the
+  array stops at 0x65, which still covers 0x4C. The driver logs where it found the lock key in
+  `OrchardFnLayout`, e.g. `... lock=67 delete=array` (`lock=none/0` if the keyboard has no lock usage).
+- The key-state guard covers the lock key as it covers globe: while it is held, GET_REPORT polls can
+  release a Delete whose release report was lost; the all-keys-up report and the kill switches release it.
+- `LockMapping` under the same Parameters key chooses what it does: `Delete` (default, also when the value
+  is missing) or `None` (the bit is still removed, no key is added). REG_DWORD 0 / 1 work too. Like
+  `FnMapping` it applies at once (the last report is re-sent). The installer's `-LockMapping Delete|None`
+  writes it; Orchard's Keyboard tab writes it through its elevated helper when you change "Lock key".
+  Every emergency stop (installer, window close, uninstall) sets `LockMapping=None` together with
+  `FnMapping=None`.
+
+On the Touch ID models (PIDs 0x0321 and 0x0322, untested) the Touch ID key is the same usage, so it would
+become Delete as well; Windows cannot use their fingerprint sensor over this interface anyway.
+
+What this does not change: one install still covers one transport. After a Bluetooth install the cable runs
+on Windows' own driver (no globe, no lock key), and the reverse. Nothing in the INF's install sections or
+model lines changed; only the DLL (and its version) did.
+
 ## How the signing works
 
 Windows only installs a driver package whose catalog is signed by a certificate it trusts. Orchard
@@ -277,7 +329,8 @@ also stall on a busy PC. The script now:
   /delete-driver` gets 15 minutes before the uninstall script stops waiting for it);
 - shows its window again (restores and flashes it) for the confirmation if it was minimised or hidden.
 
-Options: `-FnMapping F24` (or `None`) to start with another mapping; `-ConfirmSeconds 300` for a longer
+Options: `-FnMapping F24` (or `None`) to start with another mapping; `-LockMapping None` (driver 1.6.0.0)
+to keep the lock key doing nothing instead of Delete; `-ConfirmSeconds 300` for a longer
 confirmation wait (30 to 600, default 90; the safety task is moved out by the extra time); `-Force` to
 install despite another keyboard driver (not recommended); `-SkipWinUsb` to leave MI_00 alone;
 `-Diagnostics` to log the driver's report trace (report IDs, lengths and the Fn bit only) and guard
@@ -347,6 +400,15 @@ replugging (it re-sends the last report with the new mapping). Writing the value
 
 In F24 mode, F24 goes into a free slot of the keyboard's six-key list. If six other keys are already
 held, F24 waits until one is released (the keyboard itself reports at most six keys).
+
+The lock key (driver 1.6.0.0) reads `LockMapping` in the same key:
+
+| Value | Lock key acts as |
+|---|---|
+| `Delete` (default; also missing or unknown values) | forward Delete (VK_DELETE) |
+| `None` (also `Off`, `Nothing`) | nothing (only its consumer bit is taken out, so no key sticks) |
+
+REG_DWORD 0 / 1 work too. Orchard.Core's `KeyboardDriverSettings.ParseLock` reads it the same way.
 
 ## Uninstall
 
@@ -433,8 +495,8 @@ keyboard collection. COL02 is only the battery report (0x90).
 
 ## Limits
 
-- **One transport per install.** After a Bluetooth install the cable has Windows' own driver (no globe),
-  and after a cable install Bluetooth has. Run the installer again to switch. Bluetooth (1.5.0.0) has
+- **One transport per install.** After a Bluetooth install the cable has Windows' own driver (no globe,
+  no lock key), and after a cable install Bluetooth has. Run the installer again to switch. Bluetooth (1.5.0.0) has
   had one confirmed live run so far; reconnects and sleep over Bluetooth are not yet tested.
 - **Touch ID models untested.** PIDs 0x0321 and 0x0322 are in the INF (MI_01, the keyboard interface,
   as MagicFn uses for 0x0321). The driver reads each keyboard's own descriptor, and the confirmation
@@ -469,6 +531,11 @@ keyboard collection. COL02 is only the battery report (0x90).
 | Driver 1.5.0.0 Bluetooth path (`tests/BtHidTests.c`) | 11 tests, 46,538 checks (ASan): transport from the hardware ID (USB IDs keep the USB path; the driver's own `&Col01&Col01` child is not Bluetooth), the keyboard's real 416-byte SDP record (descriptor 189 bytes, country 0x21, HID 1.11), the keyboard-plus-guard descriptor gives the same Fn layout as the whole-device descriptor (Fn bit 65, 10-byte report), free guard report ID, malformed and fuzzed records and descriptors, globe as Left Ctrl both ways and long holds through the Bluetooth descriptor |
 | Driver 1.5.0.0 package | x64 and ARM64 warning-free; INF valid (InfVerif) in full and as the one-transport INFs the installer makes; setup-script tests 97/97 in PowerShell 5.1 and 7 (119/119 with the 0.3.3 installer additions: Left Shift pre-check, beep and notification, `-ConfirmSeconds` and the safety task, Bluetooth diagnostics), including: the USB install sections, model lines and WDF settings identical to 1.4.0.0, the cable package keeps only USB lines, Raw Input patterns for both transports |
 | Driver 1.5.0.0 over Bluetooth on real hardware | **Works, 6 December 2026** (A3203, Windows 11 26200.9974 x64, Secure Boot off, no test signing). Run 1 (01:22, log `install-20261206-012204.log`): installed and started (`open=0x00000000`), but no key at all reached the check because nobody was at the keyboard; undone by the safety task, PC left clean. Run 2 (02:55, log `install-20261206-025551.log`): pnputil 97 s, driver running on MsHidUmdf with the keyboard child OK; layout report 0x01, Fn bit 65, 10-byte report; `bluetooth descriptor=sdp guardreport=0xFE open=0x00000000`; at the confirmation 2 key events from the Apple keyboard over Bluetooth through the driver (cable 0, other keyboards 0), 1 press of Left Ctrl from globe; guard polls 1, poll failures 0, reader failures 0; **confirmed**, driver 1.5.0.0 stays installed, globe = Left Ctrl. Not yet: `OrchardTrace` was not written on that run (follow-up), the guard's GET_REPORT trust, reconnect and sleep. |
+
+| Driver 1.6.0.0: the lock key (`tests/FnRemapTests.c`) | 57 tests, 4,847,046 checks (ASan), BtHid 46,538 checks: the lock key found at bit 67 in the keyboard's own USB descriptor and in its Bluetooth descriptor (and bit 66 in the published dump), the key array and Delete's value (0x4C) found on both, including the Bluetooth array that stops at 0x65; lock press gives Delete down, release Delete up, over the cable and Bluetooth, through the kbdhid model with no failed translation, never Ctrl, never Backspace; Backspace alone byte for byte unchanged in every mode, Backspace + lock gives both; globe and Fn reports identical to 1.5.0.0 in every globe mode with either lock setting; globe + lock = Ctrl + Delete (F24 + Delete in F24 mode on the cable); six keys held: Delete waits; rollover kept; the old behaviour reproduced (lock bit passed up: a key typed while it is held sticks) and fixed; the guard releases a lost Delete after two agreeing polls; `LockMapping=None` re-sends without Delete at once; keys-up releases it; 2 x 2 x 10,000 random sequences keep Windows equal to the keyboard; `LockMapping` names; every modifier/button byte with random arrays in six modes |
+| Driver 1.6.0.0 package | x64 and ARM64 warning-free (`/W4 /WX`); INF valid (InfVerif `/w` and `/h`); setup-script tests 125/125 in PowerShell 5.1 and 7 (`-LockMapping`, `LockMapping=None` in every emergency stop, DLL version resource 1.6.0.0); app tests for `LockMapping` parsing and the `--set-lock-key` helper |
+| Driver 1.6.0.0 on real hardware | **not yet**: needs the person at the keyboard to install it (see "Install"). After the install, `OrchardFnLayout` should end in `lock=67 delete=array`. |
+| hidparse and the lock key | this PC's `hidparse.sys` 10.0.26100.9974 read with `dumpbin`: the consumer table has eight entries, none 0x019E (see "The lock key") |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard
 (report 1, 10 bytes, key array at data bit 16, Fn page 0x00FF usage 3 at data bit 65), the keyboard's

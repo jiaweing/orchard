@@ -1,4 +1,5 @@
 using Orchard.Core.Drivers;
+using Orchard.Core.Settings;
 
 namespace Orchard.Core.Tests;
 
@@ -108,5 +109,53 @@ public class KeyboardDriverControlTests
         {
             Assert.Equal(value, KeyboardDriverSettings.Parse(KeyboardDriverSettings.ToRegistryString(value)));
         }
+    }
+
+    // Driver 1.6.0.0: the lock key's LockMapping value.
+    [Theory]
+    [InlineData(LockKeyBehavior.Delete, "-FnMapping LeftCtrl -LockMapping Delete", "--set-lock-key Delete")]
+    [InlineData(LockKeyBehavior.Nothing, "-FnMapping LeftCtrl -LockMapping None", "--set-lock-key None")]
+    public void LockArguments(LockKeyBehavior lockKey, string install, string helper)
+    {
+        Assert.Equal(install, KeyboardDriverControl.InstallArguments(FnKeyMapping.LeftCtrl, lockKey));
+        Assert.Equal(helper, KeyboardDriverControl.SetLockArguments(lockKey));
+        Assert.True(KeyboardDriverControl.TryParseLockArgument(helper.Split(' ')[1], out LockKeyBehavior parsed));
+        Assert.Equal(lockKey, parsed);
+        Assert.Equal(lockKey, KeyboardDriverSettings.ParseLock(KeyboardDriverSettings.ToRegistryString(lockKey)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("delete")]
+    [InlineData("Nothing")]
+    [InlineData("Backspace")]
+    [InlineData("None; rm")]
+    public void LockHelperWritesOnlyDeleteOrNone(string? argument) =>
+        Assert.False(KeyboardDriverControl.TryParseLockArgument(argument, out _));
+
+    /// <summary>Mirrors FnRemapParseLockMode / FnRemapLockModeFromNumber in drivers/keyboard/src/FnRemap.c.</summary>
+    [Theory]
+    [InlineData(null, LockKeyBehavior.Delete)]
+    [InlineData("", LockKeyBehavior.Delete)]
+    [InlineData("Delete", LockKeyBehavior.Delete)]
+    [InlineData("0", LockKeyBehavior.Delete)]
+    [InlineData("Backspace", LockKeyBehavior.Delete)]
+    [InlineData("None", LockKeyBehavior.Nothing)]
+    [InlineData(" none ", LockKeyBehavior.Nothing)]
+    [InlineData("OFF", LockKeyBehavior.Nothing)]
+    [InlineData("Nothing", LockKeyBehavior.Nothing)]
+    [InlineData("1", LockKeyBehavior.Nothing)]
+    [InlineData("a-very-long-value-that-is-not-a-mapping-name", LockKeyBehavior.Delete)]
+    public void LockValueIsReadLikeTheDriver(string? value, LockKeyBehavior expected) =>
+        Assert.Equal(expected, KeyboardDriverSettings.ParseLock(value));
+
+    [Fact]
+    public void LockDwordIsReadLikeTheDriver()
+    {
+        Assert.Equal(LockKeyBehavior.Delete, KeyboardDriverSettings.ParseLock(0));
+        Assert.Equal(LockKeyBehavior.Nothing, KeyboardDriverSettings.ParseLock(1));
+        Assert.Equal(LockKeyBehavior.Delete, KeyboardDriverSettings.ParseLock(7));
+        Assert.Equal("LockMapping", KeyboardDriverSettings.LockValueName);
     }
 }

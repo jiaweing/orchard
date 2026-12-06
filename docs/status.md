@@ -25,8 +25,12 @@ What has been checked, and how.
   Command and Option with arrows and Backspace.
 - Top row as media keys or F1 to F12, Mission Control, Launchpad, Spotlight, Dictation, Do Not Disturb.
 - Fn layer: Fn+Backspace, Fn+arrows, the stand-in Fn keys, F24 as Fn, the A1314 Fn report, Eject.
-- Lock key (Consumer 0x019E) as forward Delete from a readable HID report; Backspace and Eject unchanged. Not
-  readable on the Magic Keyboard with USB-C without a globe key driver change (see apple-hid-reference.md).
+- Lock key (Consumer 0x019E) as forward Delete from a readable HID report; Backspace and Eject unchanged. On the
+  Magic Keyboard with USB-C the globe key driver 1.6.0.0 does it in the keyboard report (Delete down and up over
+  the cable and Bluetooth, Backspace, globe and Fn unchanged; driver tests in
+  [keyboard-driver.md](keyboard-driver.md)), and a Delete from the driver passes through Orchard untouched. The
+  `LockMapping` value is read exactly as the driver reads it. Driver 1.6.0.0 has not been installed on the
+  keyboard yet.
 - Battery: report 0x90 and descriptor parsing, alerts, tooltip text, battery panel placement.
 - Trackpad: driver status, install and remove exit codes, driver settings encoding, battery replies, gesture
   presets and their registry and system settings mapping.

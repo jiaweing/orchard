@@ -21,12 +21,24 @@
 extern "C" {
 #endif
 
-/* What the Fn/globe key turns into. The registry value FnMapping selects it (see FnRemapParseMode). */
+/*
+ * What the Fn/globe key turns into. The registry value FnMapping selects it (see FnRemapParseMode).
+ *
+ * Driver 1.6.0.0: the same value also carries what the lock key does, as the flag FnRemapLockNone OR'd in
+ * (registry value LockMapping, see FnRemapParseLockMode). Without the flag (the default) the lock key is
+ * forward Delete. FNREMAP_FN_MODE() takes the globe part out of a mode.
+ */
 typedef enum FNREMAP_MODE {
     FnRemapLeftCtrl = 0, /* default: Fn sets the Left Ctrl modifier bit */
     FnRemapF24 = 1,      /* Fn reports keyboard usage 0x73 (F24), for Orchard's "treat F24 as Fn" layer */
-    FnRemapNone = 2      /* globe does nothing: no key added, only the Fn bit removed (see FnRemapApply) */
+    FnRemapNone = 2,     /* globe does nothing: no key added, only the Fn bit removed (see FnRemapApply) */
+    FnRemapLockNone = 0x10 /* flag: the lock key does nothing (its bit is still removed) instead of Delete */
 } FNREMAP_MODE;
+
+#define FNREMAP_FN_MODE(Mode) ((FNREMAP_MODE)((int)(Mode) & 0x0F))
+#define FNREMAP_LOCK_DELETE(Mode) ((((int)(Mode)) & (int)FnRemapLockNone) == 0)
+/* Globe part and lock flag together, e.g. FNREMAP_MAKE_MODE(FnRemapF24, 1) for globe = F24, lock = nothing. */
+#define FNREMAP_MAKE_MODE(FnMode, LockNone) ((FNREMAP_MODE)(((int)(FnMode) & 0x0F) | ((LockNone) ? (int)FnRemapLockNone : 0)))
 
 /* Where F24 can be written in the keyboard report. */
 typedef enum FNREMAP_F24_KIND {
@@ -57,6 +69,15 @@ typedef struct FNREMAP_LAYOUT {
     uint8_t  ArrayHasRollover;
 
     uint32_t MaxInputReportBytes; /* longest input report of the device, including the report ID byte */
+
+    /* Driver 1.6.0.0: the key array is recorded whether or not it reaches F24 (the Bluetooth descriptor's
+       array stops at 0x65), and the lock key (Consumer 0x019E, AL Terminal Lock) in the same report. */
+    uint8_t  HasArray;         /* ArrayBit, ArrayElementBits, ArrayCount, ArrayEmptyValue and rollover are set */
+    uint8_t  HasLock;          /* the Fn report also carries the lock key as a 1-bit field */
+    uint8_t  DeleteKind;       /* FNREMAP_F24_KIND, for keyboard usage 0x4C (Delete Forward) */
+    uint32_t LockBit;
+    uint32_t DeleteBit;        /* bitmap: bit of usage 0x4C */
+    uint32_t ArrayDeleteValue; /* array: value that means Delete Forward */
 } FNREMAP_LAYOUT;
 
 /* Usage pages Apple has used for Fn (Linux hid-apple.c apple_input_mapping()), always usage 0x0003. */
@@ -66,6 +87,8 @@ typedef struct FNREMAP_LAYOUT {
 
 #define FNREMAP_USAGE_LEFT_CTRL 0x000700E0u
 #define FNREMAP_USAGE_F24       0x00070073u
+#define FNREMAP_USAGE_DELETE    0x0007004Cu /* Keyboard Delete Forward: Windows' VK_DELETE, not Backspace (0x2A) */
+#define FNREMAP_USAGE_LOCK      0x000C019Eu /* Consumer AL Terminal Lock: the lock key top right on the A3203 */
 
 /*
  * Parses a report descriptor. Returns 1 when the layout is usable for remapping (Layout->Valid),
@@ -95,11 +118,22 @@ int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAY
  * globe was held lost their breaks the same way (A and X on 4 December). Checked in kbdhid.sys and
  * hidparse.sys 10.0.26100.9818 with Microsoft's public symbols. Windows' own driver behaves the same,
  * but there a globe press alone queues nothing, so it goes unnoticed.
+ *
+ * The lock key (driver 1.6.0.0). On the A3203 it is Consumer 0x019E in the same report (data bit 67, wire
+ * byte 9 mask 0x08, over the cable and over Bluetooth). hidparse translates only eight consumer usages
+ * (0x18A and 0x221-0x22A, the mail and browser keys; table at .data+0x140 of hidparse.sys 10.0.26100.9974),
+ * so 0x019E fails exactly like Fn: Windows makes no key of it, and a key typed while it is held stays
+ * down. So its bit is cleared in every mode, and unless the mode has FnRemapLockNone, keyboard usage 0x4C
+ * (Delete Forward, VK_DELETE) is added while it is held: into a free key-array slot (if all six are taken,
+ * Delete waits for one, as F24 does) or the usage's bitmap bit. Backspace (0x2A) is never touched.
  */
 int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length);
 
 /* 1 if this report has the Fn field set (used only by tests and diagnostics, never logged). */
 int FnRemapIsFnDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length);
+
+/* 1 if this report has the lock key's field set (tests and the guard; never logged). */
+int FnRemapIsLockDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length);
 
 /*
  * Mapping from the registry. Text (case-insensitive): "LeftCtrl" (also "Ctrl", "LeftControl"), "F24",
@@ -107,7 +141,16 @@ int FnRemapIsFnDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t 
  */
 FNREMAP_MODE FnRemapParseMode(const char* Text);
 FNREMAP_MODE FnRemapModeFromNumber(uint32_t Value);
+/* Name of the globe part of a mode ("LeftCtrl", "F24", "None"). */
 const char* FnRemapModeName(FNREMAP_MODE Mode);
+
+/*
+ * LockMapping from the registry: returns 1 when the lock key should do nothing, 0 for Delete. Text
+ * (case-insensitive): "Delete" (also "Del", "0"), "None" (also "Off", "Nothing", "1"). Anything else, or
+ * NULL, gives Delete. Numbers: 1 = nothing, anything else Delete.
+ */
+int FnRemapParseLockMode(const char* Text);
+int FnRemapLockModeFromNumber(uint32_t Value);
 
 /*
  * Small FIFO of whole input reports, for reports that arrive while Windows has no read pending.
@@ -191,7 +234,8 @@ typedef struct FNREMAP_GUARD {
     uint32_t PollSequence;    /* Sequence when the running poll started */
     uint8_t  Polling;
     uint8_t  HaveLast;        /* a keyboard report has been sent up since start */
-    uint8_t  LastFnDown;      /* the last keyboard report sent up had Fn set (and a mapping active) */
+    uint8_t  LastFnDown;      /* the last keyboard report had globe or (1.6.0.0) the lock key held, and the
+                                 mode adds a key for it (Ctrl, F24 or Delete): the guard polls meanwhile */
     uint8_t  LastAnyDown;     /* ... had any key, modifier or button set */
     uint8_t  Trust;           /* FNREMAP_TRUST */
     uint8_t  PollFailures;    /* consecutive */

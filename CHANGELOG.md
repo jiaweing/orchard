@@ -5,6 +5,20 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-07
+
+Preview build. Globe key driver 1.6.0.0: the lock key on the Magic Keyboard with USB-C becomes forward Delete.
+
+- Lock key (top right on the Magic Keyboard with USB-C, A3203): globe key driver 1.6.0.0 turns it into forward Delete (VK_DELETE, not Backspace), over the cable or over Bluetooth, whichever the driver is installed for. The key is HID Consumer 0x019E inside the keyboard's own report 1 (wire byte 9, mask 0x08), which only Windows' keyboard driver sees, and Windows makes no key of it: its HID parser translates only eight consumer usages (mail and browser keys), so 0x019E fails, and like the Fn bit it then makes Windows keep a key typed while lock is held pressed. The driver now takes that bit out of every report and, while lock is held, adds the keyboard's own Delete key to the report, so Windows gets an ordinary Delete key with auto-repeat, even when Orchard is not running. Backspace, globe and Fn are unchanged.
+- The driver's new `LockMapping` value (Delete or None) chooses what the lock key does. Orchard's "Lock key" setting on the Keyboard tab writes it when the driver is installed (Windows asks for administrator permission), and the install passes it on. The installer has `-LockMapping Delete|None`; every emergency stop also turns the added Delete off.
+- The driver now finds the keyboard's key array even when it does not reach F24 (over Bluetooth it stops at 0x65), and its key-state guard and all-keys-up reports cover the lock key too.
+- The driver is not installed by updating Orchard. Install it again from the Keyboard tab (cable) or with the install script (Bluetooth, see docs/keyboard-driver.md), and press globe when the script asks. One install still covers one transport.
+- Tests: lock key as Delete down and up over the cable and Bluetooth (the keyboard's real descriptors), Backspace untouched, globe and Fn reports unchanged in every mode, globe + lock, a full key array, the lost-release guard, the kill switch, random sequences through a model of Windows' keyboard driver, the `LockMapping` value and helper; a Delete from the driver passes through Orchard unchanged.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver for the cable, use the Keyboard tab; for Bluetooth, see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.6] - 2026-12-07
 
 Preview build. A lone Option tap opens Start again (with Option as the Windows key), and a setting for the lock key.

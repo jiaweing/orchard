@@ -99,6 +99,22 @@ public class LockKeyTests
         Assert.True(FnProbe.CollectionReportsLock(consumer));
     }
 
+    /// <summary>
+    /// Globe key driver 1.6.0.0 turns the A3203's lock key into a real Delete key in the keyboard report, so Orchard
+    /// sees it as VK_DELETE from the Apple keyboard. It must reach Windows unchanged in every layout.
+    /// </summary>
+    [Theory]
+    [InlineData(ModifierLayout.SwapCommandControl)]
+    [InlineData(ModifierLayout.Native)]
+    [InlineData(ModifierLayout.SwapCommandOption)]
+    public void DriverDelete_FromTheLockKey_PassesThroughUntouched(ModifierLayout layout)
+    {
+        KeyRemapEngine e = Engine(s => s.ModifierLayout = layout);
+        Assert.Equal("pass", e.Process(KeyInput.Down(Delete), KeySource.Apple).ToString());
+        Assert.Equal("pass", e.Process(KeyInput.Up(Delete), KeySource.Apple).ToString());
+        Assert.False(e.HoldsAnything);
+    }
+
     [Fact]
     public void Settings_LockKeyDefaultsToDelete_AndRoundTrips()
     {

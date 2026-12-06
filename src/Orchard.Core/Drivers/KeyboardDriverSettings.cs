@@ -1,3 +1,5 @@
+using Orchard.Core.Settings;
+
 namespace Orchard.Core.Drivers;
 
 /// <summary>What the Orchard keyboard driver turns the Magic Keyboard's Fn/globe key into.</summary>
@@ -58,6 +60,45 @@ public static class KeyboardDriverSettings
 
     /// <summary>The <c>-FnMapping</c> argument for Install-OrchardKeyboardDriver.ps1.</summary>
     public static string InstallArguments(FnKeyMapping mapping) => "-FnMapping " + ToRegistryString(mapping);
+
+    /// <summary>
+    /// Driver 1.6.0.0: what the lock key (Consumer 0x019E) becomes. REG_SZ "Delete" | "None" (REG_DWORD 0 | 1 is also
+    /// accepted); missing or unknown means Delete. Same key as <see cref="MappingValueName"/>.
+    /// </summary>
+    public const string LockValueName = "LockMapping";
+
+    /// <summary>The <c>-FnMapping</c> and <c>-LockMapping</c> arguments for Install-OrchardKeyboardDriver.ps1.</summary>
+    public static string InstallArguments(FnKeyMapping mapping, LockKeyBehavior lockKey) =>
+        InstallArguments(mapping) + " -LockMapping " + ToRegistryString(lockKey);
+
+    public static string ToRegistryString(LockKeyBehavior lockKey) => lockKey == LockKeyBehavior.Nothing ? "None" : "Delete";
+
+    /// <summary>
+    /// Reads LockMapping the way the driver does (FnRemapParseLockMode / FnRemapLockModeFromNumber in
+    /// drivers/keyboard/src/FnRemap.c): "None", "Off", "Nothing" or 1 mean nothing; anything else, or no value, Delete.
+    /// </summary>
+    public static LockKeyBehavior ParseLock(object? value) => value switch
+    {
+        int n => n == 1 ? LockKeyBehavior.Nothing : LockKeyBehavior.Delete,
+        uint n => n == 1 ? LockKeyBehavior.Nothing : LockKeyBehavior.Delete,
+        long n => unchecked((uint)n) == 1 ? LockKeyBehavior.Nothing : LockKeyBehavior.Delete,
+        string s => ParseLockText(s),
+        _ => LockKeyBehavior.Delete,
+    };
+
+    private static LockKeyBehavior ParseLockText(string text)
+    {
+        if (text.Length > 30)
+        {
+            return LockKeyBehavior.Delete;
+        }
+
+        string t = text.Trim(' ', '\t');
+        return t.Equals("None", StringComparison.OrdinalIgnoreCase) || t.Equals("Off", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Nothing", StringComparison.OrdinalIgnoreCase) || t == "1"
+            ? LockKeyBehavior.Nothing
+            : LockKeyBehavior.Delete;
+    }
 
     private static FnKeyMapping FromNumber(uint n) => n switch
     {

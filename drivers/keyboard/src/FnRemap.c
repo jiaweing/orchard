@@ -85,6 +85,12 @@ typedef struct REPORT_INFO {
     uint8_t  ArrayElementBits;
     uint8_t  ArrayCount;
     uint8_t  ArrayHasRollover;
+    uint8_t  HasArray;
+    uint8_t  HasLock;
+    uint8_t  DeleteKind;
+    uint32_t LockBit;
+    uint32_t DeleteBit;
+    uint32_t ArrayDeleteValue;
     uint32_t FnUsage;
     uint32_t FnBit;
     uint32_t LeftCtrlBit;
@@ -202,10 +208,17 @@ static int HandleInput(PARSER* P, uint32_t Flags)
                 } else if (usage == FNREMAP_USAGE_F24 && size == 1 && r->F24Kind == FnRemapF24Unavailable) {
                     r->F24Kind = FnRemapF24Bitmap;
                     r->F24Bit = bit;
+                } else if (usage == FNREMAP_USAGE_DELETE && size == 1 && r->DeleteKind == FnRemapF24Unavailable) {
+                    r->DeleteKind = FnRemapF24Bitmap;
+                    r->DeleteBit = bit;
+                } else if (usage == FNREMAP_USAGE_LOCK && size == 1 && !r->HasLock) {
+                    r->HasLock = 1;
+                    r->LockBit = bit;
                 }
             }
-        } else if (r->F24Kind == FnRemapF24Unavailable && P->Local.Count == 1 && size <= 16 && count <= 255) {
-            /* Key array: value v means usage UsageMin + (v - LogicalMin). */
+        } else if (!r->HasArray && P->Local.Count == 1 && size <= 16 && count <= 255) {
+            /* Key array: value v means usage UsageMin + (v - LogicalMin). Recorded whether or not it reaches
+               F24 (1.6.0.0): the lock key's Delete needs it too, and the Bluetooth array stops at 0x65. */
             uint32_t umin = P->Local.Usages[0].Min;
             uint32_t umax = P->Local.Usages[0].Max;
             int64_t lmin = P->Global.LogicalMin;
@@ -213,27 +226,37 @@ static int HandleInput(PARSER* P, uint32_t Flags)
             if (lmin >= 0 && lmax < lmin) {
                 lmax = (int64_t)P->Global.LogicalMaxRaw; /* e.g. 25 FF meant 255, not -1 */
             }
-            if ((umin >> 16) == 0x0007 && umin <= FNREMAP_USAGE_F24 && umax >= FNREMAP_USAGE_F24) {
-                int64_t f24 = lmin + (int64_t)(FNREMAP_USAGE_F24 - umin);
+            if ((umin >> 16) == 0x0007 && (umax >> 16) == 0x0007 && umax >= umin && lmin >= 0 && lmax >= lmin) {
                 int64_t empty = lmin + (int64_t)(0x00070000u - umin);         /* usage 0x00 */
                 int64_t rollover = lmin + (int64_t)(0x00070001u - umin);      /* usage 0x01 */
                 int64_t maxValue = (size >= 32) ? 0x7FFFFFFF : (((int64_t)1 << size) - 1);
-                if (lmin >= 0 && f24 <= lmax && f24 <= maxValue) {
-                    r->F24Kind = FnRemapF24Array;
-                    r->ArrayBit = start;
-                    r->ArrayElementBits = (uint8_t)size;
-                    r->ArrayCount = (uint8_t)count;
-                    r->ArrayF24Value = (uint32_t)f24;
-                    /* No key: usage 0 if it is in range, otherwise any value outside the logical range. */
-                    if (umin == 0x00070000u) {
-                        r->ArrayEmptyValue = (uint32_t)empty;
-                    } else if (lmin > 0) {
-                        r->ArrayEmptyValue = 0;
-                    } else {
-                        r->ArrayEmptyValue = (uint32_t)(lmax + 1 <= maxValue ? lmax + 1 : 0);
+                r->HasArray = 1;
+                r->ArrayBit = start;
+                r->ArrayElementBits = (uint8_t)size;
+                r->ArrayCount = (uint8_t)count;
+                /* No key: usage 0 if it is in range, otherwise any value outside the logical range. */
+                if (umin == 0x00070000u) {
+                    r->ArrayEmptyValue = (uint32_t)empty;
+                } else if (lmin > 0) {
+                    r->ArrayEmptyValue = 0;
+                } else {
+                    r->ArrayEmptyValue = (uint32_t)(lmax + 1 <= maxValue ? lmax + 1 : 0);
+                }
+                r->ArrayHasRollover = (umin <= 0x00070001u && rollover >= lmin && rollover <= lmax) ? 1 : 0;
+                r->ArrayRolloverValue = r->ArrayHasRollover ? (uint32_t)rollover : 0;
+                if (r->F24Kind == FnRemapF24Unavailable && umin <= FNREMAP_USAGE_F24 && umax >= FNREMAP_USAGE_F24) {
+                    int64_t f24 = lmin + (int64_t)(FNREMAP_USAGE_F24 - umin);
+                    if (f24 <= lmax && f24 <= maxValue) {
+                        r->F24Kind = FnRemapF24Array;
+                        r->ArrayF24Value = (uint32_t)f24;
                     }
-                    r->ArrayHasRollover = (umin <= 0x00070001u && rollover >= lmin && rollover <= lmax) ? 1 : 0;
-                    r->ArrayRolloverValue = r->ArrayHasRollover ? (uint32_t)rollover : 0;
+                }
+                if (r->DeleteKind == FnRemapF24Unavailable && umin <= FNREMAP_USAGE_DELETE && umax >= FNREMAP_USAGE_DELETE) {
+                    int64_t del = lmin + (int64_t)(FNREMAP_USAGE_DELETE - umin);
+                    if (del <= lmax && del <= maxValue) {
+                        r->DeleteKind = FnRemapF24Array;
+                        r->ArrayDeleteValue = (uint32_t)del;
+                    }
                 }
             }
         }
@@ -403,6 +426,12 @@ int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAY
             Layout->ArrayEmptyValue = r->ArrayEmptyValue;
             Layout->ArrayRolloverValue = r->ArrayRolloverValue;
             Layout->ArrayHasRollover = r->ArrayHasRollover;
+            Layout->HasArray = r->HasArray;
+            Layout->HasLock = r->HasLock;
+            Layout->LockBit = r->LockBit;
+            Layout->DeleteKind = r->DeleteKind;
+            Layout->DeleteBit = r->DeleteBit;
+            Layout->ArrayDeleteValue = r->ArrayDeleteValue;
             break;
         }
     }
@@ -442,10 +471,55 @@ int FnRemapIsFnDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t 
     return GetBits(data, Layout->FnBit, Layout->FnSize) != 0;
 }
 
+int FnRemapIsLockDown(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, size_t Length)
+{
+    uint8_t* data;
+    if (Layout == NULL || !Layout->HasLock) {
+        return 0;
+    }
+    data = ReportData(Layout, (uint8_t*)Report, Length);
+    if (data == NULL) {
+        return 0;
+    }
+    return GetBits(data, Layout->LockBit, 1) != 0;
+}
+
+/* Adds a keyboard usage to the report: its bitmap bit, or a free key-array slot (Kind is FNREMAP_F24_KIND).
+   A full array or rollover leaves the report as it is: the key waits until a slot frees up. */
+static void AddKey(const FNREMAP_LAYOUT* Layout, uint8_t* Data, uint8_t Kind, uint32_t Bit, uint32_t ArrayValue)
+{
+    uint32_t i;
+    if (Kind == FnRemapF24Bitmap) {
+        SetBits(Data, Bit, 1, 1);
+        return;
+    }
+    if (Kind == FnRemapF24Array && Layout->HasArray) {
+        uint32_t bits = Layout->ArrayElementBits;
+        uint32_t freeSlot = 0xFFFFFFFFu;
+        for (i = 0; i < Layout->ArrayCount; i++) {
+            uint32_t v = GetBits(Data, Layout->ArrayBit + i * bits, bits);
+            if (v == ArrayValue) {
+                return; /* already there */
+            }
+            if (Layout->ArrayHasRollover && v == Layout->ArrayRolloverValue) {
+                return; /* too many keys: the keyboard reports rollover, keep it */
+            }
+            if (v == Layout->ArrayEmptyValue && freeSlot == 0xFFFFFFFFu) {
+                freeSlot = i;
+            }
+        }
+        if (freeSlot != 0xFFFFFFFFu) {
+            SetBits(Data, Layout->ArrayBit + freeSlot * bits, bits, ArrayValue);
+        }
+    }
+    /* no field for this usage: the key does nothing, as with Windows' own driver */
+}
+
 int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length)
 {
     uint8_t* data;
-    uint32_t i;
+    FNREMAP_MODE fnMode = FNREMAP_FN_MODE(Mode);
+    int changed = 0;
 
     if (Layout == NULL) {
         return 0;
@@ -454,8 +528,19 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
     if (data == NULL) {
         return 0;
     }
+
+    /* The lock key (1.6.0.0): its consumer usage never goes up either (hidparse cannot translate 0x019E,
+       see FnRemap.h), and unless the mode says otherwise it is forward Delete while it is held. */
+    if (Layout->HasLock && GetBits(data, Layout->LockBit, 1) != 0) {
+        SetBits(data, Layout->LockBit, 1, 0);
+        if (FNREMAP_LOCK_DELETE(Mode)) {
+            AddKey(Layout, data, Layout->DeleteKind, Layout->DeleteBit, Layout->ArrayDeleteValue);
+        }
+        changed = 1;
+    }
+
     if (GetBits(data, Layout->FnBit, Layout->FnSize) == 0) {
-        return 0; /* Fn up: the report goes up exactly as the keyboard sent it */
+        return changed; /* Fn up (and no lock key): the report goes up exactly as the keyboard sent it */
     }
 
     /* The Fn bit itself never goes up, in any mode (see FnRemap.h, "Why the Fn bit is cleared"): kbdhid
@@ -463,42 +548,14 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
        state, so the releases in the next report are lost. */
     SetBits(data, Layout->FnBit, Layout->FnSize, 0);
 
-    if (Mode == FnRemapNone) {
-        return 1; /* globe does nothing */
-    }
-
-    if (Mode == FnRemapLeftCtrl) {
+    if (fnMode == FnRemapLeftCtrl) {
         SetBits(data, Layout->LeftCtrlBit, 1, 1); /* no-op when the real Left Ctrl is down as well */
-        return 1;
+    } else if (fnMode == FnRemapF24) {
+        /* without an F24 field globe does nothing, as with Windows' own driver */
+        AddKey(Layout, data, Layout->F24Kind, Layout->F24Bit, Layout->ArrayF24Value);
     }
-
-    if (Mode == FnRemapF24) {
-        if (Layout->F24Kind == FnRemapF24Bitmap) {
-            SetBits(data, Layout->F24Bit, 1, 1);
-            return 1;
-        }
-        if (Layout->F24Kind == FnRemapF24Array) {
-            uint32_t bits = Layout->ArrayElementBits;
-            uint32_t freeSlot = 0xFFFFFFFFu;
-            for (i = 0; i < Layout->ArrayCount; i++) {
-                uint32_t v = GetBits(data, Layout->ArrayBit + i * bits, bits);
-                if (v == Layout->ArrayF24Value) {
-                    return 1; /* already there */
-                }
-                if (Layout->ArrayHasRollover && v == Layout->ArrayRolloverValue) {
-                    return 1; /* too many keys: the keyboard reports rollover, keep it */
-                }
-                if (v == Layout->ArrayEmptyValue && freeSlot == 0xFFFFFFFFu) {
-                    freeSlot = i;
-                }
-            }
-            if (freeSlot != 0xFFFFFFFFu) {
-                SetBits(data, Layout->ArrayBit + freeSlot * bits, bits, Layout->ArrayF24Value);
-            }
-            return 1; /* every slot taken: F24 waits until a key is released */
-        }
-    }
-    return 1; /* F24 mode without an F24 field: globe does nothing, as with Windows' own driver */
+    /* FnRemapNone: globe does nothing */
+    return 1;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -565,11 +622,44 @@ FNREMAP_MODE FnRemapParseMode(const char* Text)
 
 const char* FnRemapModeName(FNREMAP_MODE Mode)
 {
-    switch (Mode) {
+    switch (FNREMAP_FN_MODE(Mode)) {
     case FnRemapF24: return "F24";
     case FnRemapNone: return "None";
     default: return "LeftCtrl";
     }
+}
+
+int FnRemapLockModeFromNumber(uint32_t Value)
+{
+    return Value == 1 ? 1 : 0;
+}
+
+int FnRemapParseLockMode(const char* Text)
+{
+    char trimmed[32];
+    size_t n = 0;
+    if (Text == NULL) {
+        return 0;
+    }
+    while (*Text == ' ' || *Text == '\t') {
+        Text++;
+    }
+    while (Text[n] && n < sizeof(trimmed) - 1) {
+        trimmed[n] = Text[n];
+        n++;
+    }
+    if (Text[n] != 0) {
+        return 0; /* longer than any valid name: Delete */
+    }
+    while (n > 0 && (trimmed[n - 1] == ' ' || trimmed[n - 1] == '\t')) {
+        n--;
+    }
+    trimmed[n] = 0;
+    if (EqualsNoCase(trimmed, "None") || EqualsNoCase(trimmed, "Off") || EqualsNoCase(trimmed, "Nothing") ||
+        EqualsNoCase(trimmed, "1")) {
+        return 1;
+    }
+    return 0; /* "Delete", "Del", "0", empty, or unknown */
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -663,6 +753,30 @@ static int AnyDataBitSet(const FNREMAP_LAYOUT* Layout, const uint8_t* Report, si
     return 0;
 }
 
+/* Which held keys Mode adds a key for in Raw: 1 = globe (unless FnMapping=None), 2 = (1.6.0.0) the lock key
+   (unless LockMapping=None, and only if the report has a place for Delete). The guard polls while any is. */
+#define HELD_GLOBE 1
+#define HELD_LOCK 2
+static int AddsKey(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, const uint8_t* Raw, size_t Bytes)
+{
+    int held = 0;
+    if (FNREMAP_FN_MODE(Mode) != FnRemapNone && FnRemapIsFnDown(Layout, Raw, Bytes)) {
+        held |= HELD_GLOBE;
+    }
+    if (FNREMAP_LOCK_DELETE(Mode) && Layout->DeleteKind != FnRemapF24Unavailable &&
+        FnRemapIsLockDown(Layout, Raw, Bytes)) {
+        held |= HELD_LOCK;
+    }
+    return held;
+}
+
+/* 1 if Mode still adds a key for what was held (Held from AddsKey, possibly under an older mode). */
+static int StillAdds(uint8_t Held, FNREMAP_MODE Mode)
+{
+    return ((Held & HELD_GLOBE) && FNREMAP_FN_MODE(Mode) != FnRemapNone) ||
+           ((Held & HELD_LOCK) && FNREMAP_LOCK_DELETE(Mode));
+}
+
 /* Raw and Sent may not point into the guard itself. */
 static void Remember(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, const uint8_t* Raw,
                      const uint8_t* Sent, size_t Bytes)
@@ -671,14 +785,14 @@ static void Remember(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNREMAP
     memcpy(Guard->LastSent, Sent, Bytes);
     Guard->LastLength = (uint16_t)Bytes;
     Guard->HaveLast = 1;
-    Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, Raw, Bytes));
+    Guard->LastFnDown = (uint8_t)AddsKey(Layout, Mode, Raw, Bytes);
     Guard->LastAnyDown = (uint8_t)AnyDataBitSet(Layout, Sent, Bytes);
     Guard->HavePending = 0; /* a new state went up: an answer waiting for confirmation is out of date */
 }
 
 static int InKeyArray(const FNREMAP_LAYOUT* Layout, uint32_t Bit)
 {
-    return Layout->F24Kind == FnRemapF24Array && Bit >= Layout->ArrayBit &&
+    return Layout->HasArray && Bit >= Layout->ArrayBit &&
            Bit < Layout->ArrayBit + (uint32_t)Layout->ArrayElementBits * Layout->ArrayCount;
 }
 
@@ -699,7 +813,7 @@ static int OnlyReleases(const FNREMAP_LAYOUT* Layout, const uint8_t* Last, const
             return 0;
         }
     }
-    if (Layout->F24Kind == FnRemapF24Array) {
+    if (Layout->HasArray) {
         uint32_t size = Layout->ArrayElementBits;
         for (i = 0; i < Layout->ArrayCount; i++) {
             uint32_t v = GetBits(polled, Layout->ArrayBit + i * size, size);
@@ -723,7 +837,7 @@ static int OnlyReleases(const FNREMAP_LAYOUT* Layout, const uint8_t* Last, const
 
 int FnRemapGuardWantsPoll(const FNREMAP_GUARD* Guard, FNREMAP_MODE Mode)
 {
-    return Guard != NULL && Mode != FnRemapNone && Guard->HaveLast && Guard->LastFnDown &&
+    return Guard != NULL && Guard->HaveLast && StillAdds(Guard->LastFnDown, Mode) &&
            Guard->Trust != FnRemapTrustNo;
 }
 
@@ -790,9 +904,9 @@ size_t FnRemapGuardOnPoll(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FN
         Guard->Stats.PollStale++; /* a newer interrupt report (or keys-up) already went up; it wins */
     } else {
         Guard->PollFailures = 0;
-        if (Guard->HaveLast && Guard->LastFnDown && Mode != FnRemapNone) {
+        if (Guard->HaveLast && StillAdds(Guard->LastFnDown, Mode)) {
             memcpy(raw, Polled, bytes);
-            fnDown = FnRemapIsFnDown(Layout, raw, bytes);
+            fnDown = AddsKey(Layout, Mode, raw, bytes); /* globe or the lock key, whichever adds a key */
             if (fnDown && Guard->Trust == FnRemapTrustUnknown) {
                 Guard->Trust = FnRemapTrustYes;
             }
@@ -851,14 +965,14 @@ size_t FnRemapGuardKeysUp(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, in
     if (Layout->UsesReportIds) {
         Out[0] = Layout->ReportId;
     }
-    if (Layout->F24Kind == FnRemapF24Array && Layout->ArrayEmptyValue != 0) {
+    if (Layout->HasArray && Layout->ArrayEmptyValue != 0) {
         uint8_t* data = Out + (Layout->UsesReportIds ? 1 : 0);
         for (i = 0; i < Layout->ArrayCount; i++) {
             SetBits(data, Layout->ArrayBit + i * Layout->ArrayElementBits, Layout->ArrayElementBits,
                     Layout->ArrayEmptyValue);
         }
     }
-    Remember(Guard, Layout, FnRemapNone, Out, Out, bytes);
+    Remember(Guard, Layout, FNREMAP_MAKE_MODE(FnRemapNone, 1), Out, Out, bytes);
     Guard->LastAnyDown = 0;
     Guard->Sequence++; /* newer than any poll still running */
     Guard->Stats.KeysUpSent++;
@@ -879,7 +993,7 @@ size_t FnRemapGuardRemap(FNREMAP_GUARD* Guard, const FNREMAP_LAYOUT* Layout, FNR
     /* Also for the kill switch (None): FnRemapApply drops the Fn bit, so kbdhid takes the new state at once. */
     FnRemapApply(Layout, Mode, Out, bytes);
     if (memcmp(Out, Guard->LastSent, bytes) == 0) {
-        Guard->LastFnDown = (uint8_t)((Mode != FnRemapNone) && FnRemapIsFnDown(Layout, raw, bytes));
+        Guard->LastFnDown = (uint8_t)AddsKey(Layout, Mode, raw, bytes);
         memset(raw, 0, sizeof(raw));
         return 0;
     }

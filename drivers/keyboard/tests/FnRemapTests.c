@@ -444,15 +444,46 @@ TEST(F24_Release_RemovesF24)
     CHECK_EQ(r[3], 0); CHECK_EQ(r[4], 0);
 }
 
-/* Every modifier/button byte pair and random key arrays: only the mapped key and the Fn bit may change. */
+/* The key array a report should have after the driver: the lock key's Delete goes first into the first free
+   slot (1.6.0.0), then F24; a key already there is not added twice; rollover is left alone. */
+static void ExpectedArray(const uint8_t* before, int fn, int lock, FNREMAP_MODE m, uint8_t* out)
+{
+    int j, roll = 0;
+    memcpy(out, before + 3, 6);
+    for (j = 0; j < 6; j++) {
+        if (out[j] == 0x01) roll = 1;
+    }
+    if (roll) {
+        return;
+    }
+    if (lock && FNREMAP_LOCK_DELETE(m) && memchr(out, 0x4C, 6) == NULL) {
+        uint8_t* slot = (uint8_t*)memchr(out, 0x00, 6);
+        if (slot != NULL) *slot = 0x4C;
+    }
+    if (fn && FNREMAP_FN_MODE(m) == FnRemapF24 && memchr(out, 0x73, 6) == NULL) {
+        uint8_t* slot = (uint8_t*)memchr(out, 0x00, 6);
+        if (slot != NULL) *slot = 0x73;
+    }
+}
+
+/* Every modifier/button byte pair and random key arrays, in every mode: only the mapped keys change, and the
+   Fn and lock bits (published layout: bit 65 = 0x02, bit 66 = 0x04) never go up. */
 TEST(Property_OnlyMappedBitChanges)
 {
     FNREMAP_LAYOUT l = Parse0320();
     uint32_t mods, buttons;
+    int mi;
+    static const FNREMAP_MODE modes[6] = {
+        FnRemapLeftCtrl, FnRemapF24, FnRemapNone,
+        FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1), FNREMAP_MAKE_MODE(FnRemapF24, 1), FNREMAP_MAKE_MODE(FnRemapNone, 1)
+    };
+    CHECK_EQ(l.HasLock, 1);
+    CHECK_EQ(l.LockBit, 66);
     for (mods = 0; mods < 256; mods++) {
         for (buttons = 0; buttons < 256; buttons++) {
-            uint8_t r[10], before[10];
+            uint8_t r[10], before[10], arr[6];
             int fn = (buttons & 0x02) != 0;
+            int lock = (buttons & 0x04) != 0;
             int j;
             r[0] = 1;
             r[1] = (uint8_t)mods;
@@ -464,33 +495,19 @@ TEST(Property_OnlyMappedBitChanges)
             r[9] = (uint8_t)buttons;
             memcpy(before, r, 10);
 
-            FnRemapApply(&l, FnRemapLeftCtrl, r, 10);
-            CHECK(r[1] == (uint8_t)(before[1] | (fn ? 1 : 0)));
-            CHECK(memcmp(r + 2, before + 2, 7) == 0);
-            CHECK(r[9] == (uint8_t)(before[9] & ~0x02)); /* Fn never goes up; other buttons untouched */
-            CHECK(r[0] == 1);
-
-            memcpy(r, before, 10);
-            FnRemapApply(&l, FnRemapNone, r, 10);
-            CHECK(memcmp(r, before, 9) == 0 && r[9] == (uint8_t)(before[9] & ~0x02));
-
-            memcpy(r, before, 10);
-            FnRemapApply(&l, FnRemapF24, r, 10);
-            CHECK(r[1] == before[1] && r[2] == before[2] && r[9] == (uint8_t)(before[9] & ~0x02));
-            if (!fn) {
-                CHECK(memcmp(r, before, 10) == 0);
-            } else {
-                int changed = 0, hadF24 = 0, hadFree = 0, hadRoll = 0;
+            for (mi = 0; mi < 6; mi++) {
+                FNREMAP_MODE m = modes[mi];
+                memcpy(r, before, 10);
+                CHECK_EQ(FnRemapApply(&l, m, r, 10), (fn || lock) ? 1 : 0);
+                CHECK(r[0] == 1);
+                CHECK(r[1] == (uint8_t)(before[1] | ((fn && FNREMAP_FN_MODE(m) == FnRemapLeftCtrl) ? 1 : 0)));
+                CHECK(r[2] == before[2]);
+                CHECK(r[9] == (uint8_t)(before[9] & ~0x06)); /* Fn and lock never go up; Eject, Menu untouched */
+                ExpectedArray(before, fn, lock, m, arr);
+                CHECK(memcmp(r + 3, arr, 6) == 0);
                 for (j = 3; j < 9; j++) {
-                    if (before[j] == 0x73) hadF24 = 1;
-                    if (before[j] == 0x00) hadFree = 1;
-                    if (before[j] == 0x01) hadRoll = 1;
-                    if (r[j] != before[j]) {
-                        changed++;
-                        CHECK(before[j] == 0x00 && r[j] == 0x73);
-                    }
+                    CHECK(r[j] == before[j] || (before[j] == 0x00 && (r[j] == 0x73 || r[j] == 0x4C)));
                 }
-                CHECK(changed == ((!hadF24 && hadFree && !hadRoll) ? 1 : 0));
             }
         }
     }
@@ -609,8 +626,9 @@ TEST(Fuzz_ParserAndApplyAreMemorySafe)
             }
             rep = (uint8_t*)malloc(len ? len : 1);
             memcpy(rep, report, len);
-            FnRemapApply(&l, (FNREMAP_MODE)(NextRand() % 3), rep, len);
+            FnRemapApply(&l, FNREMAP_MAKE_MODE(NextRand() % 3, NextRand() & 1), rep, len);
             FnRemapIsFnDown(&l, rep, len);
+            FnRemapIsLockDown(&l, rep, len);
             free(rep);
         }
     }
@@ -728,11 +746,12 @@ TEST(Bluetooth_LeftCtrl_FnPlusK_AndRelease)
     uint8_t k = 0x0E;
     uint8_t r[10];
     MakeReport(r, 0, &k, 1, 1);
-    r[9] |= 0x08; /* the Lock key (Consumer 0x19E) held as well stays as it is */
+    r[9] |= 0x08; /* the lock key (Consumer 0x19E) held as well: since 1.6.0.0 it is forward Delete */
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 1);
     CHECK_EQ(r[1], 0x01);
     CHECK_EQ(r[3], 0x0E);
-    CHECK_EQ(r[9], 0x08); /* Fn cleared, Lock kept */
+    CHECK_EQ(r[4], 0x4C); /* Delete in the next free slot */
+    CHECK_EQ(r[9], 0x00); /* Fn and lock bits cleared */
     MakeReport(r, 0, &k, 1, 0);
     CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, sizeof(r)), 0);
     CHECK_EQ(r[1], 0x00);
@@ -788,7 +807,9 @@ static FNREMAP_LAYOUT ParseReal0320(void)
  *      delivered as it is translated; an untranslatable usage (any page but 0x07 and 0x0C) stops the
  *      call with HIDP_STATUS_I8042_TRANS_UNKNOWN, and then kbdhid does NOT store usages as previous.
  *   4. previous = usages.
- * Consumer usages are treated as untranslatable here too (the strict side); no test presses them.
+ * Consumer usages are untranslatable here too. That is what hidparse.sys 10.0.26100.9974 does for every
+ * usage in report 1: its consumer table (.data+0x140) has only 0x18A and 0x221-0x22A (mail, browser keys),
+ * so Eject 0xB8, Menu 0x40 and the lock key 0x19E all fail with HIDP_STATUS_I8042_TRANS_UNKNOWN.
  * Report keeps the last report bytes, for checks of what was sent.
  */
 #define KBD_MAX_USAGES 24
@@ -1691,6 +1712,368 @@ TEST(Trace_FnBitIdAndLengthOnly)
     CHECK_EQ(FnRemapTraceFormat(&t, text, 0), 0);
 }
 
+/* --- The lock key (driver 1.6.0.0) ------------------------------------------------------------ */
+
+/* Report 1 of the keyboard's own USB descriptor and of its Bluetooth descriptor: lock = wire byte 9, 0x08. */
+static void MakeLockReport(uint8_t* r, uint8_t mods, const uint8_t* keys, int nkeys, int fn, int lock)
+{
+    MakeReport(r, mods, keys, nkeys, fn);
+    if (lock) {
+        r[9] |= 0x08;
+    }
+}
+
+TEST(Lock_Parse_UsbAndBluetoothLayouts)
+{
+    FNREMAP_LAYOUT usb = ParseReal0320();
+    FNREMAP_LAYOUT bt = ParseBluetooth0320();
+    FNREMAP_LAYOUT pub = Parse0320();
+
+    /* The keyboard's own USB descriptor (4 December 2026): AL Terminal Lock at data bit 67. */
+    CHECK_EQ(usb.HasLock, 1);
+    CHECK_EQ(usb.LockBit, 67);
+    CHECK_EQ(usb.HasArray, 1);
+    CHECK_EQ(usb.ArrayBit, 16);
+    CHECK_EQ(usb.ArrayCount, 6);
+    CHECK_EQ(usb.DeleteKind, FnRemapF24Array);
+    CHECK_EQ(usb.ArrayDeleteValue, 0x4C);
+    CHECK_EQ(usb.FnBit, 65); /* globe unchanged */
+    CHECK_EQ(usb.F24Kind, FnRemapF24Array);
+
+    /* Bluetooth (SDP record): same bit; the key array stops at 0x65, which still holds Delete (0x4C). */
+    CHECK_EQ(bt.HasLock, 1);
+    CHECK_EQ(bt.LockBit, 67);
+    CHECK_EQ(bt.HasArray, 1);
+    CHECK_EQ(bt.ArrayBit, 16);
+    CHECK_EQ(bt.ArrayCount, 6);
+    CHECK_EQ(bt.ArrayEmptyValue, 0);
+    CHECK_EQ(bt.DeleteKind, FnRemapF24Array);
+    CHECK_EQ(bt.ArrayDeleteValue, 0x4C);
+    CHECK_EQ(bt.F24Kind, FnRemapF24Unavailable); /* globe as F24 still has no place over Bluetooth */
+    CHECK_EQ(bt.FnBit, 65);
+
+    /* The published capability dump lists 0x19E before Menu. */
+    CHECK_EQ(pub.LockBit, 66);
+
+    /* A keyboard without the lock usage: nothing to do. */
+    {
+        FNREMAP_LAYOUT nk;
+        CHECK_EQ(FnRemapParseDescriptor(kFnFF01NoF24, sizeof(kFnFF01NoF24), &nk), 1);
+        CHECK_EQ(nk.HasLock, 0);
+        CHECK_EQ(nk.DeleteKind, FnRemapF24Array); /* its array 0x00-0x65 has Delete */
+    }
+}
+
+/* Lock key press and release, over the cable and over Bluetooth: Windows gets Delete (0x4C) down, then up,
+   never Backspace (0x2A), never Ctrl, and kbdhid never fails a translation. */
+TEST(Lock_DeleteDownUp_CableAndBluetooth)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        const FNREMAP_LAYOUT* l = &layouts[t];
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        uint8_t down[10], up[10], copy[10];
+        int i;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        MakeLockReport(down, 0, NULL, 0, 0, 1);
+        MakeLockReport(up, 0, NULL, 0, 0, 0);
+
+        memcpy(copy, down, 10);
+        CHECK_EQ(FnRemapApply(l, FnRemapLeftCtrl, copy, 10), 1);
+        CHECK_EQ(copy[3], 0x4C);
+        CHECK_EQ(copy[1], 0x00);
+        CHECK_EQ(copy[9], 0x00);
+        memcpy(copy, up, 10);
+        CHECK_EQ(FnRemapApply(l, FnRemapLeftCtrl, copy, 10), 0); /* released: report as the keyboard sent it */
+        CHECK(memcmp(copy, up, 10) == 0);
+
+        for (i = 0; i < 50; i++) {
+            Send(&g, l, FnRemapLeftCtrl, &w, down);
+            CHECK_EQ(w.Down[0x4C], 1);
+            CHECK_EQ(w.Down[0x2A], 0);
+            CHECK_EQ(WindowsCtrlDown(&w), 0);
+            Send(&g, l, FnRemapLeftCtrl, &w, up);
+            CHECK_EQ(w.Down[0x4C], 0);
+            CHECK_EQ(WindowsAnyDown(&w), 0);
+        }
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* Windows' own driver and driver 1.5.0.0 pass the lock bit up: kbdhid makes no key of it, and a key typed
+   while it is held stays down in Windows. The 1.6.0.0 reports release it. */
+TEST(Lock_Kbdhid_Repro_LockBitLeftIn_KeyStuck)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t r[10], a = 0x04;
+
+    memset(&w, 0, sizeof(w)); /* no rewriting */
+    MakeLockReport(r, 0, NULL, 0, 0, 1); WindowsGets(&w, r, 10);
+    CHECK_EQ(WindowsAnyDown(&w), 0);          /* the lock key alone: nothing */
+    MakeLockReport(r, 0, &a, 1, 0, 1); WindowsGets(&w, r, 10);
+    MakeLockReport(r, 0, NULL, 0, 0, 1); WindowsGets(&w, r, 10);
+    MakeLockReport(r, 0, NULL, 0, 0, 0); WindowsGets(&w, r, 10);
+    CHECK_EQ(w.Down[0x04], 1);                /* A stuck */
+    CHECK(w.TranslateFailures > 0);
+
+    memset(&w, 0, sizeof(w)); /* 1.6.0.0, both lock settings */
+    FnRemapGuardInit(&g);
+    MakeLockReport(r, 0, &a, 1, 0, 1); Send(&g, &l, FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1), &w, r);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK_EQ(w.Down[0x4C], 0);                /* LockMapping=None: no Delete */
+    MakeLockReport(r, 0, NULL, 0, 0, 1); Send(&g, &l, FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1), &w, r);
+    CHECK_EQ(w.Down[0x04], 0);
+    MakeLockReport(r, 0, &a, 1, 0, 1); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    CHECK_EQ(w.Down[0x04], 1);
+    CHECK_EQ(w.Down[0x4C], 1);
+    MakeLockReport(r, 0, NULL, 0, 0, 1); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    CHECK_EQ(w.Down[0x04], 0);
+    CHECK_EQ(w.Down[0x4C], 1);
+    MakeLockReport(r, 0, NULL, 0, 0, 0); Send(&g, &l, FnRemapLeftCtrl, &w, r);
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(w.TranslateFailures, 0);
+}
+
+/* Backspace is never touched: alone it goes up byte for byte, with the lock key it stays next to Delete. */
+TEST(Lock_BackspaceUntouched)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        const FNREMAP_LAYOUT* l = &layouts[t];
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        uint8_t bs = 0x2A, r[10], copy[10];
+        int mi;
+        for (mi = 0; mi < 4; mi++) {
+            FNREMAP_MODE m = mi == 0 ? FnRemapLeftCtrl : mi == 1 ? FnRemapF24 : mi == 2 ? FnRemapNone
+                                                                                : FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1);
+            MakeLockReport(r, 0, &bs, 1, 0, 0);
+            memcpy(copy, r, 10);
+            CHECK_EQ(FnRemapApply(l, m, r, 10), 0);
+            CHECK(memcmp(r, copy, 10) == 0);
+            MakeLockReport(r, 0x02, &bs, 1, 0, 0); /* Shift + Backspace, Option-style modifiers: as sent */
+            memcpy(copy, r, 10);
+            CHECK_EQ(FnRemapApply(l, m, r, 10), 0);
+            CHECK(memcmp(r, copy, 10) == 0);
+        }
+
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        MakeLockReport(r, 0, &bs, 1, 0, 0); Send(&g, l, FnRemapLeftCtrl, &w, r);
+        CHECK_EQ(w.Down[0x2A], 1); CHECK_EQ(w.Down[0x4C], 0);
+        MakeLockReport(r, 0, &bs, 1, 0, 1); Send(&g, l, FnRemapLeftCtrl, &w, r);
+        CHECK_EQ(w.Report[3], 0x2A); CHECK_EQ(w.Report[4], 0x4C);
+        CHECK_EQ(w.Down[0x2A], 1); CHECK_EQ(w.Down[0x4C], 1);
+        MakeLockReport(r, 0, NULL, 0, 0, 1); Send(&g, l, FnRemapLeftCtrl, &w, r); /* Backspace released first */
+        CHECK_EQ(w.Down[0x2A], 0); CHECK_EQ(w.Down[0x4C], 1);
+        MakeLockReport(r, 0, NULL, 0, 0, 0); Send(&g, l, FnRemapLeftCtrl, &w, r);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* Globe and Fn behave exactly as in 1.5.0.0 when the lock key is not pressed, in every globe mode and both lock
+   settings; with both held, both keys are added (globe + lock = Ctrl + Delete). */
+TEST(Lock_GlobeAndFnUnchanged)
+{
+    FNREMAP_LAYOUT usb = ParseReal0320();
+    FNREMAP_LAYOUT bt = ParseBluetooth0320();
+    uint8_t k = 0x0E, r[10];
+    int mi;
+    for (mi = 0; mi < 3; mi++) {
+        FNREMAP_MODE fnMode = mi == 0 ? FnRemapLeftCtrl : mi == 1 ? FnRemapF24 : FnRemapNone;
+        int lockNone;
+        for (lockNone = 0; lockNone < 2; lockNone++) {
+            FNREMAP_MODE m = FNREMAP_MAKE_MODE(fnMode, lockNone);
+            uint8_t a[10], b[10];
+            MakeLockReport(a, 0, &k, 1, 1, 0);
+            MakeLockReport(b, 0, &k, 1, 1, 0);
+            CHECK_EQ(FnRemapApply(&usb, m, a, 10), 1);
+            CHECK_EQ(FnRemapApply(&usb, fnMode, b, 10), 1); /* the globe part alone, as before */
+            CHECK(memcmp(a, b, 10) == 0);
+            CHECK_EQ(a[9], 0x00);
+            CHECK_EQ(a[1], fnMode == FnRemapLeftCtrl ? 0x01 : 0x00);
+            CHECK_EQ(a[4], fnMode == FnRemapF24 ? 0x73 : 0x00);
+            MakeLockReport(a, 0, &k, 1, 1, 0);
+            CHECK_EQ(FnRemapApply(&bt, m, a, 10), 1);
+            CHECK_EQ(a[1], fnMode == FnRemapLeftCtrl ? 0x01 : 0x00);
+            CHECK_EQ(a[4], 0x00);
+            CHECK_EQ(a[9], 0x00);
+            CHECK_EQ(FnRemapIsFnDown(&usb, b, 10), 0);
+        }
+    }
+
+    /* Globe + lock: Ctrl + Delete (Left Ctrl mode), F24 + Delete (F24 mode, cable). */
+    MakeLockReport(r, 0, NULL, 0, 1, 1);
+    CHECK_EQ(FnRemapApply(&usb, FnRemapLeftCtrl, r, 10), 1);
+    CHECK_EQ(r[1], 0x01); CHECK_EQ(r[3], 0x4C); CHECK_EQ(r[9], 0x00);
+    MakeLockReport(r, 0, NULL, 0, 1, 1);
+    CHECK_EQ(FnRemapApply(&usb, FnRemapF24, r, 10), 1);
+    CHECK_EQ(r[1], 0x00); CHECK_EQ(r[3], 0x4C); CHECK_EQ(r[4], 0x73);
+    MakeLockReport(r, 0, NULL, 0, 1, 1);
+    CHECK_EQ(FnRemapApply(&bt, FnRemapF24, r, 10), 1);
+    CHECK_EQ(r[3], 0x4C); CHECK_EQ(r[4], 0x00); /* no F24 over Bluetooth, Delete still */
+    CHECK_EQ(FnRemapIsLockDown(&usb, r, 10), 0);
+
+    /* The guard still polls for globe exactly as before, and not for a lock key that adds nothing. */
+    {
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        MakeLockReport(r, 0, NULL, 0, 1, 0);
+        CHECK_EQ(Send(&g, &usb, FnRemapLeftCtrl, &w, r), FNREMAP_GUARD_FIRST_POLL_MS);
+        MakeLockReport(r, 0, NULL, 0, 0, 0);
+        CHECK_EQ(Send(&g, &usb, FnRemapLeftCtrl, &w, r), 0);
+        MakeLockReport(r, 0, NULL, 0, 0, 1);
+        CHECK_EQ(Send(&g, &usb, FNREMAP_MAKE_MODE(FnRemapNone, 1), &w, r), 0);
+        CHECK_EQ(FnRemapGuardWantsPoll(&g, FNREMAP_MAKE_MODE(FnRemapNone, 1)), 0);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+    }
+}
+
+/* Six keys held: Delete waits for a free slot, as F24 does; rollover is passed on as it is. */
+TEST(Lock_FullArray_DeleteWaits)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    uint8_t six[6] = { 4, 5, 6, 7, 8, 9 }, five[5] = { 4, 5, 6, 7, 8 }, roll[6] = { 1, 1, 1, 1, 1, 1 };
+    uint8_t r[10], copy[10];
+    MakeLockReport(r, 0, six, 6, 0, 1);
+    memcpy(copy, r, 10);
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 10), 1);
+    CHECK(memcmp(r, copy, 10) == 0);
+    MakeLockReport(r, 0, five, 5, 0, 1);
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 10), 1);
+    CHECK_EQ(r[8], 0x4C);
+    MakeLockReport(r, 0, roll, 6, 0, 1);
+    memcpy(copy, r, 10);
+    copy[9] = 0;
+    CHECK_EQ(FnRemapApply(&l, FnRemapLeftCtrl, r, 10), 1);
+    CHECK(memcmp(r, copy, 10) == 0);
+}
+
+/* The key-state guard covers the lock key too: a lost release is put right by two polls that agree, the
+   kill switch (LockMapping=None) and the keys-up report release Delete at once. */
+TEST(Lock_Guard_LostRelease_KillSwitch_KeysUp)
+{
+    FNREMAP_LAYOUT l = ParseBluetooth0320();
+    FNREMAP_GUARD g;
+    WINDOWS_VIEW w;
+    uint8_t down[10], up[10], out[FNREMAP_GUARD_REPORT_BYTES];
+    uint32_t next = 0;
+
+    memset(&w, 0, sizeof(w));
+    FnRemapGuardInit(&g);
+    MakeLockReport(down, 0, NULL, 0, 0, 1);
+    MakeLockReport(up, 0, NULL, 0, 0, 0);
+    CHECK_EQ(Send(&g, &l, FnRemapLeftCtrl, &w, down), FNREMAP_GUARD_FIRST_POLL_MS);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 1);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, down, &next), 0); /* GET_REPORT shows the lock key: trusted */
+    CHECK_EQ(g.Trust, FnRemapTrustYes);
+    CHECK_EQ(next, FNREMAP_GUARD_POLL_MS);
+    /* the release report is lost */
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next), 0); /* first answer: wait for a second */
+    CHECK_EQ(w.Down[0x4C], 1);
+    CHECK_EQ(Poll(&g, &l, FnRemapLeftCtrl, &w, up, &next), 10);
+    CHECK_EQ(w.Down[0x4C], 0);
+    CHECK_EQ(next, 0);
+    CHECK_EQ(g.Stats.Corrections, 1);
+
+    /* Kill switch while held. */
+    Send(&g, &l, FnRemapLeftCtrl, &w, down);
+    CHECK_EQ(w.Down[0x4C], 1);
+    WindowsGets(&w, out, FnRemapGuardRemap(&g, &l, FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1), out, sizeof(out)));
+    CHECK_EQ(w.Down[0x4C], 0);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FNREMAP_MAKE_MODE(FnRemapLeftCtrl, 1)), 0);
+    WindowsGets(&w, out, FnRemapGuardRemap(&g, &l, FnRemapLeftCtrl, out, sizeof(out))); /* and back */
+    CHECK_EQ(w.Down[0x4C], 1);
+
+    /* Keys-up on stop or removal. */
+    WindowsGets(&w, out, FnRemapGuardKeysUp(&g, &l, 1, out, sizeof(out)));
+    CHECK_EQ(WindowsAnyDown(&w), 0);
+    CHECK_EQ(FnRemapGuardWantsPoll(&g, FnRemapLeftCtrl), 0);
+    CHECK_EQ(w.TranslateFailures, 0);
+}
+
+/* Random lock/globe/modifier/key sequences on both layouts: Windows holds exactly the keyboard's keys, plus
+   Ctrl while globe is down and Delete while the lock key is down (if a slot is free). */
+TEST(Lock_RandomSequences_WindowsMatchesKeyboard)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t, lockNone, step, i;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        for (lockNone = 0; lockNone < 2; lockNone++) {
+            FNREMAP_MODE m = FNREMAP_MAKE_MODE(FnRemapLeftCtrl, lockNone);
+            FNREMAP_GUARD g;
+            WINDOWS_VIEW w;
+            memset(&w, 0, sizeof(w));
+            FnRemapGuardInit(&g);
+            for (step = 0; step < 10000; step++) {
+                uint8_t keys[5], r[10], expect[256];
+                int nkeys = (int)(NextRand() % 6), fn = (NextRand() % 3) == 0, lock = (NextRand() % 3) == 0, ok = 1;
+                uint8_t mods = (uint8_t)(NextRand() & 0xFF);
+                for (i = 0; i < nkeys; i++) {
+                    keys[i] = (uint8_t)(4 + NextRand() % 0x60); /* 0x04-0x63, Backspace among them */
+                    if (keys[i] == 0x4C) keys[i] = 0x2A;
+                }
+                if (step % 7 == 6) { nkeys = 0; mods = 0; fn = 0; lock = 0; }
+                MakeLockReport(r, mods, keys, nkeys, fn, lock);
+                Send(&g, &layouts[t], m, &w, r);
+                memset(expect, 0, sizeof(expect));
+                for (i = 0; i < 8; i++) {
+                    if (mods & (1u << i)) expect[0xE0 + i] = 1;
+                }
+                for (i = 0; i < nkeys; i++) {
+                    expect[keys[i]] = 1;
+                }
+                if (fn) expect[0xE0] = 1;
+                if (lock && !lockNone && nkeys < 6) expect[0x4C] = 1;
+                for (i = 0; i < 256; i++) {
+                    if (expect[i] != w.Down[i]) ok = 0;
+                }
+                CHECK(ok);
+            }
+            CHECK_EQ(w.TranslateFailures, 0);
+        }
+    }
+}
+
+TEST(Lock_ParseLockMode_Names)
+{
+    CHECK_EQ(FnRemapParseLockMode(NULL), 0);
+    CHECK_EQ(FnRemapParseLockMode(""), 0);
+    CHECK_EQ(FnRemapParseLockMode("Delete"), 0);
+    CHECK_EQ(FnRemapParseLockMode("delete"), 0);
+    CHECK_EQ(FnRemapParseLockMode("0"), 0);
+    CHECK_EQ(FnRemapParseLockMode("None"), 1);
+    CHECK_EQ(FnRemapParseLockMode(" none "), 1);
+    CHECK_EQ(FnRemapParseLockMode("OFF"), 1);
+    CHECK_EQ(FnRemapParseLockMode("Nothing"), 1);
+    CHECK_EQ(FnRemapParseLockMode("1"), 1);
+    CHECK_EQ(FnRemapParseLockMode("Backspace"), 0);
+    CHECK_EQ(FnRemapParseLockMode("a-very-long-value-that-is-not-a-mapping-name"), 0);
+    CHECK_EQ(FnRemapLockModeFromNumber(0), 0);
+    CHECK_EQ(FnRemapLockModeFromNumber(1), 1);
+    CHECK_EQ(FnRemapLockModeFromNumber(7), 0);
+    CHECK_EQ(FNREMAP_FN_MODE(FNREMAP_MAKE_MODE(FnRemapF24, 1)), FnRemapF24);
+    CHECK_EQ(FNREMAP_LOCK_DELETE(FNREMAP_MAKE_MODE(FnRemapF24, 1)), 0);
+    CHECK_EQ(FNREMAP_LOCK_DELETE(FnRemapNone), 1);
+    CHECK(strcmp(FnRemapModeName(FNREMAP_MAKE_MODE(FnRemapNone, 1)), "None") == 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
@@ -1741,6 +2124,15 @@ int main(void)
     RUN(ModeNone_GlobeDoesNothing_NoKeyStuck);
     RUN(Guard_KillSwitch_WhileGlobeAndKeyHeld);
     RUN(Trace_FnBitIdAndLengthOnly);
+    RUN(Lock_Parse_UsbAndBluetoothLayouts);
+    RUN(Lock_DeleteDownUp_CableAndBluetooth);
+    RUN(Lock_Kbdhid_Repro_LockBitLeftIn_KeyStuck);
+    RUN(Lock_BackspaceUntouched);
+    RUN(Lock_GlobeAndFnUnchanged);
+    RUN(Lock_FullArray_DeleteWaits);
+    RUN(Lock_Guard_LostRelease_KillSwitch_KeysUp);
+    RUN(Lock_RandomSequences_WindowsMatchesKeyboard);
+    RUN(Lock_ParseLockMode_Names);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

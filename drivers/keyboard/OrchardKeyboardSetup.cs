@@ -831,10 +831,12 @@ namespace OrchardKeyboardSetup
             return false;
         }
 
-        // FnMapping=None under HKLM\<parametersKey>. Returns 0 or a Win32 error.
+        // FnMapping=None (and, for driver 1.6.0.0, LockMapping=None: no added Delete either) under
+        // HKLM\<parametersKey>. Returns 0 or a Win32 error (of FnMapping, the one that matters most).
         public static int SetMappingNone(string parametersKey)
         {
             byte[] data = Encoding.Unicode.GetBytes("None\0");
+            RegSetKeyValueW(HKEY_LOCAL_MACHINE, parametersKey, "LockMapping", 1 /* REG_SZ */, data, (uint)data.Length);
             return RegSetKeyValueW(HKEY_LOCAL_MACHINE, parametersKey, "FnMapping", 1 /* REG_SZ */, data, (uint)data.Length);
         }
 

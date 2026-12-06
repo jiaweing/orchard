@@ -69,13 +69,19 @@ The top-right lock key of newer Magic Keyboards (the Touch ID key on Touch ID mo
 (data bit 67, wire byte 9 mask 0x08, in the 207-byte descriptor the keyboard returned on 4 December 2026), next
 to Fn and Eject, over the cable and over Bluetooth. The keyboard's own consumer collection (report 0x52) has only
 play/pause, fast forward, rewind, next and previous. So, like Fn, the lock key is only visible to Windows'
-keyboard driver (kbdhid; whether it turns 0x019E into any key at all is not confirmed) or to Orchard's globe key
-driver, which passes that bit through unchanged.
+keyboard driver (kbdhid) or to Orchard's globe key driver.
 
-Orchard 0.3.6 has a "Lock key" setting (Delete = forward delete, or Nothing) that works wherever Raw Input can
+kbdhid makes no key of it: `hidparse.sys` (10.0.26100.9974) translates only eight consumer usages (0x18A and
+0x221-0x22A), so 0x019E fails with `HIDP_STATUS_I8042_TRANS_UNKNOWN`, and like the Fn usage that also makes kbdhid
+skip its key-state update (a key typed while lock is held stays down). Checked in the file with `dumpbin`; details
+in [keyboard-driver.md](keyboard-driver.md), "The lock key".
+
+Orchard 0.3.6 added a "Lock key" setting (Delete = forward delete, or Nothing) that works wherever Raw Input can
 read 0x019E: a collection outside the keyboard collection that declares it (`FnProbe.CollectionReportsLock`).
-On the A3203 that needs a globe key driver release that turns the bit into a key Windows understands; the driver
-was not changed in 0.3.6.
+On the A3203 there is none, so **globe key driver 1.6.0.0 (Orchard 0.3.7)** does it in the report itself: it
+removes the 0x019E bit and adds keyboard usage 0x4C (Delete Forward) while the key is held, so Windows gets a
+plain Delete key (VK_DELETE). The registry value `LockMapping` (Delete or None) chooses; Orchard's "Lock key"
+setting writes it when the driver is installed. One driver install covers one transport (cable or Bluetooth).
 Known workarounds outside Orchard's user-mode scope: patching the cached Bluetooth SDP descriptor under
 `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\<MAC>\CachedServices` so FF01:0003
 becomes keyboard usage 0x73 (F24) (admin, Bluetooth only; <https://github.com/Mrlouder/magic-keyboard-helper-windows>),

@@ -43,6 +43,13 @@ internal static class Program
             return KeyboardDriverClient.ApplyMappingFromArgument(globeIndex + 1 < args.Length ? args[globeIndex + 1] : null);
         }
 
+        int lockIndex = Array.FindIndex(args, a => a.Equals(KeyboardDriverControl.SetLockSwitch, StringComparison.OrdinalIgnoreCase));
+        if (lockIndex >= 0)
+        {
+            // Elevated helper started by the Keyboard tab: write the globe key driver's LockMapping value (1.6.0.0).
+            return KeyboardDriverClient.ApplyLockFromArgument(lockIndex + 1 < args.Length ? args[lockIndex + 1] : null);
+        }
+
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {
             // Release check: can this build run WPF bindings (the crash of 0.3.0 and 0.3.1)? Exit code 0 = yes.
