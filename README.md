@@ -21,7 +21,7 @@
 </p>
 
 - **Mac shortcuts**: Command+C, Command+Tab, Command+Space and the top row work the way your hands expect, also in admin windows if you want.
-- **Globe key**: an optional driver makes globe work as Ctrl or as Fn on the Magic Keyboard with USB-C.
+- **Globe key**: an optional driver makes globe work as Ctrl or as Fn on the Magic Keyboard with USB-C, over the cable or over Bluetooth (one at a time).
 - **Trackpad gestures**: one button installs a Precision Touchpad driver, with Mac-style presets.
 - **Battery**: click the tray icon to see every device's level, and get an alert before one runs out.
 - **Only your Apple devices** are changed. No account, no telemetry, one small exe.

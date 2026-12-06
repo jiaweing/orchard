@@ -5,10 +5,13 @@ it. This small driver fixes that for the **Magic Keyboard USB-C (2024) connected
 (PID 0x0320), and the Touch ID models (PID 0x0321, and 0x0322 with numeric keypad). The globe key works
 as **Left Ctrl** by default, or as **F24** so Orchard's Fn layer ("treat F24 as Fn") can use it.
 
-Over **Bluetooth**, driver **1.5.0.0** (not yet run live) puts the same user-mode DLL on the keyboard's
-Bluetooth HID collection in place of Windows' kbdhid, with the same Fn rewriting and guard. It is
-installed separately, with the cable unplugged (`-Transport Bluetooth`); see "Bluetooth" below. The
-cable path is unchanged from 1.4.0.0.
+Over **Bluetooth**, driver **1.5.0.0** puts the same user-mode DLL on the keyboard's Bluetooth HID
+collection in place of Windows' kbdhid, with the same Fn rewriting and guard. **Run live on 6 December
+2026: works over Bluetooth** (globe gives Left Ctrl through the driver, install confirmed and kept; see
+"What has been verified"). It is installed separately, with the cable unplugged (`-Transport
+Bluetooth`); see "Bluetooth" below. The cable path is unchanged from 1.4.0.0. One install covers one
+transport: after a Bluetooth install the cable runs on Windows' own driver, so globe does nothing over
+the cable until the cable install is run again.
 
 Files: `drivers/keyboard/` (driver source, INF, prebuilt x64 and ARM64 DLLs, install and uninstall
 scripts with their C# helper, tests).
@@ -274,7 +277,8 @@ also stall on a busy PC. The script now:
   /delete-driver` gets 15 minutes before the uninstall script stops waiting for it);
 - shows its window again (restores and flashes it) for the confirmation if it was minimised or hidden.
 
-Options: `-FnMapping F24` (or `None`) to start with another mapping; `-ConfirmSeconds 120`; `-Force` to
+Options: `-FnMapping F24` (or `None`) to start with another mapping; `-ConfirmSeconds 300` for a longer
+confirmation wait (30 to 600, default 90; the safety task is moved out by the extra time); `-Force` to
 install despite another keyboard driver (not recommended); `-SkipWinUsb` to leave MI_00 alone;
 `-Diagnostics` to log the driver's report trace (report IDs, lengths and the Fn bit only) and guard
 counters at the end of the check:
@@ -300,21 +304,29 @@ from the INF before it builds the catalog, so a cable install never touches the 
 the reverse. A new install replaces the previous one, so switching between cable and Bluetooth means
 running the installer again.
 
-### Install for Bluetooth (driver 1.5.0.0, not yet run live)
+### Install for Bluetooth (driver 1.5.0.0, run live on 6 December 2026)
+
+Stay at the keyboard for the whole run (about 5 minutes on a slow PC). The first live run on 6 December
+was undone only because nobody pressed globe at the confirmation; the second, with a press, worked.
 
 1. Unplug the keyboard's cable, switch it on, and check it types over Bluetooth.
 2. Run (one line):
 
    ```powershell
-   Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Transport Bluetooth -Diagnostics'
+   Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Transport Bluetooth -Diagnostics -ConfirmSeconds 300'
    ```
 
-3. When it says **CONFIRM ON THE APPLE KEYBOARD**, press the **globe key once and let go** on its own,
-   within 90 seconds, then leave the keyboards alone for 2 seconds. The check reads the key from the
+3. Before it changes anything, it asks you to press **Left Shift** on the Apple keyboard (60 seconds),
+   to check the keyboard really types over Bluetooth on Windows' own driver. No press: it stops with
+   exit code 8 and nothing is installed.
+4. When it says **CONFIRM ON THE APPLE KEYBOARD** (it beeps, shows a Windows notification and beeps
+   again every 20 seconds while it waits), press the **globe key once and let go** on its own, within
+   the confirmation time (90 seconds, or `-ConfirmSeconds`), then leave the keyboards alone for 2
+   seconds. If nothing happens, press it again. The check reads the key from the
    keyboard device the driver creates (`...&Col01&Col01`), so it proves the key went through the driver.
-4. If the Apple keyboard stops typing at any point, **plug in its USB-C cable**: the keyboard switches
+5. If the Apple keyboard stops typing at any point, **plug in its USB-C cable**: the keyboard switches
    to USB and types at once on Windows' own driver (the Bluetooth package has no USB lines). The install
-   undoes itself if it is not confirmed within 90 seconds; the safety task also removes it after 10
+   undoes itself if it is not confirmed in time; the safety task also removes it after 10
    minutes or at the next start-up. A Bluetooth collection that is not connected at removal time is
    reset by the uninstall script, so the next connection gets Windows' own driver.
 
@@ -399,9 +411,12 @@ USB (HIDClass + mshidumdf, WUDFRd + OrchardKeyboard.dll) but no USB dispatcher:
 
 What is proven and what is not: the descriptor handling, the SDP parser and the Bluetooth report
 pipeline are unit-tested (`tests/BtHidTests.c`, with the keyboard's real SDP record, 46,538 checks under
-AddressSanitizer, 40,000 fuzz rounds). **Not yet run live:** whether HIDClass starts mshidumdf on top of
-its own collection device, and whether the open and reads through the UMDF reflector succeed. If either
-fails, the install stops at "Windows did not start the keyboard on the new driver" and undoes itself.
+AddressSanitizer, 40,000 fuzz rounds). **Run live on 6 December 2026** (A3203, Windows 11 26200 x64):
+HIDClass starts mshidumdf on top of its own collection device, the open through the UMDF reflector
+succeeds (`open=0x00000000`, descriptor from the SDP record, guard report 0xFE), and globe reaches
+Windows as Left Ctrl through the driver's keyboard child (see "What has been verified"). Not yet seen
+live: a GET_REPORT answer over Bluetooth that proves the guard (`trust=unknown` after the run), a
+reconnect or sleep, and the Touch ID models.
 
 Places that remain closed to a user-mode driver (Orchard adds no kernel code and does not use test
 signing):
@@ -418,7 +433,9 @@ keyboard collection. COL02 is only the battery report (0x90).
 
 ## Limits
 
-- **Bluetooth is new in 1.5.0.0 and not yet run live** (see "Bluetooth"). One transport per install.
+- **One transport per install.** After a Bluetooth install the cable has Windows' own driver (no globe),
+  and after a cable install Bluetooth has. Run the installer again to switch. Bluetooth (1.5.0.0) has
+  had one confirmed live run so far; reconnects and sleep over Bluetooth are not yet tested.
 - **Touch ID models untested.** PIDs 0x0321 and 0x0322 are in the INF (MI_01, the keyboard interface,
   as MagicFn uses for 0x0321). The driver reads each keyboard's own descriptor, and the confirmation
   step reverts the install if the keyboard does not type, but no Touch ID keyboard has been tried yet.
@@ -450,8 +467,8 @@ keyboard collection. COL02 is only the battery report (0x90).
 | Driver 1.4.0.0 package | x64 and ARM64 build warning-free; 571,952 unit checks (ASan); setup-script tests 53/53 in PowerShell 5.1 and 7; InfVerif valid; per-PC signing dry run without admin (DLL and catalog signed, catalog holds both hashes, test certificate and key deleted) |
 | GET_REPORT answer of a live keyboard, loading with Secure Boot on, the 1.4.0.0 trace of a globe tap | **not yet**: needs the user present (run the install with `-Diagnostics`). |
 | Driver 1.5.0.0 Bluetooth path (`tests/BtHidTests.c`) | 11 tests, 46,538 checks (ASan): transport from the hardware ID (USB IDs keep the USB path; the driver's own `&Col01&Col01` child is not Bluetooth), the keyboard's real 416-byte SDP record (descriptor 189 bytes, country 0x21, HID 1.11), the keyboard-plus-guard descriptor gives the same Fn layout as the whole-device descriptor (Fn bit 65, 10-byte report), free guard report ID, malformed and fuzzed records and descriptors, globe as Left Ctrl both ways and long holds through the Bluetooth descriptor |
-| Driver 1.5.0.0 package | x64 and ARM64 warning-free; INF valid (InfVerif) in full and as the one-transport INFs the installer makes; setup-script tests 97/97 in PowerShell 5.1 and 7, including: the USB install sections, model lines and WDF settings identical to 1.4.0.0, the cable package keeps only USB lines, Raw Input patterns for both transports |
-| Driver 1.5.0.0 over Bluetooth on real hardware | **not yet** |
+| Driver 1.5.0.0 package | x64 and ARM64 warning-free; INF valid (InfVerif) in full and as the one-transport INFs the installer makes; setup-script tests 97/97 in PowerShell 5.1 and 7 (119/119 with the 0.3.3 installer additions: Left Shift pre-check, beep and notification, `-ConfirmSeconds` and the safety task, Bluetooth diagnostics), including: the USB install sections, model lines and WDF settings identical to 1.4.0.0, the cable package keeps only USB lines, Raw Input patterns for both transports |
+| Driver 1.5.0.0 over Bluetooth on real hardware | **Works, 6 December 2026** (A3203, Windows 11 26200.9974 x64, Secure Boot off, no test signing). Run 1 (01:22, log `install-20261206-012204.log`): installed and started (`open=0x00000000`), but no key at all reached the check because nobody was at the keyboard; undone by the safety task, PC left clean. Run 2 (02:55, log `install-20261206-025551.log`): pnputil 97 s, driver running on MsHidUmdf with the keyboard child OK; layout report 0x01, Fn bit 65, 10-byte report; `bluetooth descriptor=sdp guardreport=0xFE open=0x00000000`; at the confirmation 2 key events from the Apple keyboard over Bluetooth through the driver (cable 0, other keyboards 0), 1 press of Left Ctrl from globe; guard polls 1, poll failures 0, reader failures 0; **confirmed**, driver 1.5.0.0 stays installed, globe = Left Ctrl. Not yet: `OrchardTrace` was not written on that run (follow-up), the guard's GET_REPORT trust, reconnect and sleep. |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard
 (report 1, 10 bytes, key array at data bit 16, Fn page 0x00FF usage 3 at data bit 65), the keyboard's

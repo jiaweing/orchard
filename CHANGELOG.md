@@ -5,7 +5,18 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
-- Globe key driver 1.5.0.0 (preview, not yet run live): globe as Left Ctrl over **Bluetooth** too, still with no kernel code and no test signing. The same user-mode driver goes on the keyboard's Bluetooth HID collection in place of Windows' keyboard driver, reads the keyboard's reports from the collection below, takes the Fn bit out and sets Left Ctrl, with the same key-state guard as over the cable. Install it with the cable unplugged: `Install-OrchardKeyboardDriver.ps1 -Transport Bluetooth`. If the keyboard stops typing, plug in the cable; an unconfirmed install undoes itself. Over the cable the driver works exactly as 1.4.0.0; each install covers one transport. See docs/keyboard-driver.md, "Bluetooth".
+## [0.3.3] - 2026-12-06
+
+Preview build. The globe key now works over Bluetooth too.
+
+- Globe key driver 1.5.0.0: globe as Left Ctrl (or F24, or nothing) over **Bluetooth**, still with no kernel code and no test signing. The same user-mode driver goes on the keyboard's Bluetooth HID collection in place of Windows' keyboard driver, reads the keyboard's reports from the collection below, takes the Fn bit out and sets Left Ctrl, with the same key-state guard as over the cable. **Run live on 6 December 2026 and works over Bluetooth** (Magic Keyboard USB-C A3203, Windows 11 26200 x64, log `install-20261206-025551.log`): at the confirmation 2 key events came from the Apple keyboard over Bluetooth through the driver and globe gave 1 press of Left Ctrl; the install was confirmed and driver 1.5.0.0 stays installed with globe as Left Ctrl. The first run that night (`install-20261206-012204.log`) was undone only because nobody pressed globe at the confirmation; it left the PC clean.
+- Install it with the cable unplugged: `Install-OrchardKeyboardDriver.ps1 -Transport Bluetooth`. Each install covers one transport: after a Bluetooth install the cable runs on Windows' own driver (no globe) until you run the cable install again. Over the cable the driver works exactly as 1.4.0.0. If the keyboard stops typing, plug in the cable; an unconfirmed install undoes itself. See docs/keyboard-driver.md, "Bluetooth".
+- The installer is easier to catch: it beeps and shows a Windows notification when it asks for the globe press (and beeps every 20 seconds while it waits), `-ConfirmSeconds` gives a longer wait (up to 600 seconds, the safety task moves out to match), and for Bluetooth it first asks for a Left Shift press to check the keyboard types, before it changes anything. It prints more about the Bluetooth reader if a run fails.
+- Keyboard tab: shows the globe key driver as running when it runs on the Bluetooth keyboard, instead of asking for a USB-C cable.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver for the cable, use the Keyboard tab; for Bluetooth, see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
 
 ## [0.3.2] - 2026-12-05
 
