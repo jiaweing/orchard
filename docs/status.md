@@ -9,7 +9,10 @@ What has been checked, and how.
 
 ## By unit tests (fake input)
 
-- Apple device detection from USB and Bluetooth device paths.
+- Apple device detection from USB and Bluetooth device paths, including the Magic Keyboard with USB-C over
+  Bluetooth with the globe key driver (its keyboard is the driver's child collection, `...&Col01&Col01`).
+- The settings window: every drop-down on the Keyboard and Trackpad tabs opens and closes the way a click does,
+  in the tests and in the release build (`--self-check`).
 - Remapping only keys that come from the Apple keyboard, with no feedback loops and no stray Start menu.
 - Command and Control swap and the other layouts, Command+Tab, Command+Q, Command+Space, Command+Shift+3/4/5,
   Command and Option with arrows and Backspace.

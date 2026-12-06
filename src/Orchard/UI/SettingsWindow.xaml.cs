@@ -489,7 +489,7 @@ internal sealed partial class SettingsWindow : Window
         {
             string status = d.Kind switch
             {
-                AppleDeviceKind.Keyboard => S.Paused || !S.Keyboard.Enabled ? "Remapping off" : app.HookInstalled ? "Remapping active" : "Keyboard hook failed",
+                AppleDeviceKind.Keyboard => S.Paused ? "Paused" : !S.Keyboard.Enabled ? "Remapping off" : app.HookInstalled ? "Remapping active" : "Keyboard hook failed",
                 AppleDeviceKind.Trackpad => d.HasPrecisionTouchpad ? "Precision Touchpad" : "Basic mouse (no driver)",
                 AppleDeviceKind.Mouse => "Basic mouse",
                 _ => string.Empty,

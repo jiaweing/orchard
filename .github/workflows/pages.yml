@@ -1,12 +1,16 @@
 name: Pages
 
-# Publishes the landing page in site/ to GitHub Pages (https://jiaweing.github.io/orchard/).
-# Static files only, no build step. Free while the repo is public.
+# Publishes the landing page in site/ to GitHub Pages (https://orchard.jiaweing.com).
+# Static files; the only build step writes the GitHub star count into the page (tools/stamp_site_stars.py), so
+# the browser never calls GitHub and no token reaches it. Runs every 6 hours to keep the count fresh.
+# Free while the repo is public.
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', '.github/workflows/pages.yml', 'tools/stamp_site_stars.py']
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,12 +24,19 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: GitHub star count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count="$(gh api "repos/${{ github.repository }}" --jq .stargazers_count 2>/dev/null || true)"
+          python3 tools/stamp_site_stars.py site/index.html "$count"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

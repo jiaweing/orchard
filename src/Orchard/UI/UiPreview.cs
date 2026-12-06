@@ -6,7 +6,7 @@ namespace Orchard.UI;
 /// Entry point for <c>Orchard.exe --ui-preview</c>, a developer switch for working on the UI. It shows the settings window
 /// with example devices and no input engine, tray icon, autostart or real settings file (see <see cref="PreviewHost"/>).
 /// Options: <c>--theme light|dark</c>, <c>--scale 1.5</c>, <c>--scan-devices</c> (list the real devices instead of the
-/// examples), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
+/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
 /// </summary>
 internal static class UiPreview
 {
@@ -70,6 +70,8 @@ internal static class UiPreview
             return 0;
         }
 
+        // --paused: show the window as it looks while Orchard is paused.
+        host.Settings.Paused = args.Contains("--paused", StringComparer.OrdinalIgnoreCase);
         var window = new SettingsWindow(host);
         if (double.TryParse(Value(args, "--scale"), NumberStyles.Float, CultureInfo.InvariantCulture, out double scale) && scale is > 0.5 and < 4)
         {

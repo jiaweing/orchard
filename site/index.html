@@ -58,6 +58,10 @@
   .btn.primary:hover { background: var(--primary-hover); }
   .btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
   .btn svg { width: 17px; height: 17px; }
+  /* GitHub star count: written into the page when it is published (.github/workflows/pages.yml), hidden if that failed. */
+  .stars { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 2px; }
+  .stars svg { width: 14px; height: 14px; }
+  .stars[hidden] { display: none; }
 
   /* Hero */
   .hero { text-align: center; padding: 88px 0 0; }
@@ -149,7 +153,7 @@
     <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
-    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol> viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
@@ -159,7 +163,7 @@
     <nav aria-label="Main">
       <a href="#features">Features</a>
       <a href="#install">Install</a>
-      <a href="https://github.com/jiaweing/orchard" class="keep">GitHub</a>
+      <a href="https://github.com/jiaweing/orchard" class="keep">GitHub <span class="stars" data-stars hidden><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count></span></span></a>
     </nav>
     <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases">Download</a>
   </div>
@@ -167,12 +171,12 @@
 
 <main id="top">
   <div class="wrap hero">
-    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.2</b> Free and open source</a>
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.4</b> Free and open source</a>
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
-      <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>View on GitHub</a>
+      <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>View on GitHub<span class="stars" data-stars hidden><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count></span></span></a>
     </div>
     <div class="facts"><span>No account</span><span>No telemetry</span><span>No admin rights to install</span><span>x64 and Arm</span></div>
 
@@ -306,7 +310,7 @@
         <p class="sub">Free and open source, for Windows 10 and 11.</p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
-          <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>Star on GitHub</a>
+          <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>Star on GitHub<span class="stars" data-stars hidden><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count></span></span></a>
         </div>
       </div>
     </div>

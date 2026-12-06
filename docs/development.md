@@ -14,7 +14,8 @@ pwsh tools/release.ps1 -Runtimes win-x64
 ```
 
 `tools/release.ps1` takes the release notes from the matching section of `CHANGELOG.md`, and runs
-`Orchard.exe --self-check` on the published exe for this machine's CPU (exit 0 when WPF bindings work).
+`Orchard.exe --self-check` on the published exe for this machine's CPU (exit 0 when WPF bindings work and every
+drop-down on the real Keyboard and Trackpad tabs opens and closes the way a click does).
 
 Never publish with `InvariantGlobalization`: WPF bindings need culture data (0.3.0 and 0.3.1 crashed on the first
 drop-down or hover). `tests/Orchard.Tests` runs without cultures on purpose to prove the start-up fallback works.
@@ -25,6 +26,7 @@ Orchard writes start-up checks and exceptions it caught (never keys) to `%LOCALA
 
 `Orchard.exe --ui-preview` opens the settings window with sample devices, no input engine, no tray icon and a
 throwaway settings file. Options: `--theme light|dark`, `--scale 1.5`, `--scan-devices` (read the real devices),
+`--paused` (as while Orchard is paused),
 `--flyout` (the battery panel only), `--tray-menu`, and `--save-png <folder or file>` to save PNGs and quit.
 
 The look lives in `src/Orchard/UI/Theme.xaml`: zinc black and white, fills instead of borders, Segoe UI Variable,

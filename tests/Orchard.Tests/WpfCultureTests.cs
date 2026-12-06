@@ -25,10 +25,19 @@ public class WpfCultureTests
             Assert.NotNull(before);
             Assert.Contains("Cannot find non-neutral culture related to 'en-us'", before, StringComparison.Ordinal);
 
+            // The crash as Jia Wei met it on 6 December 2026 (Orchard 0.3.1): Keyboard tab, open the drop-down.
+            string? keyboardTabBefore = SettingsWindow.CheckDropDownsOnPage("Keyboard");
+            Assert.NotNull(keyboardTabBefore);
+            Assert.Contains("Cannot find non-neutral culture related to 'en-us'", keyboardTabBefore, StringComparison.Ordinal);
+
             string note = WpfCulture.Ensure();
             Assert.Contains("does not resolve", note, StringComparison.Ordinal);
             Assert.Null(WpfCulture.CheckBindings());
             Assert.Equal(note, WpfCulture.Ensure()); // a second call changes nothing
+
+            // After the fix every drop-down on the Keyboard and Trackpad tabs opens and closes.
+            Assert.Null(SettingsWindow.CheckDropDownsOnPage("Keyboard"));
+            Assert.Null(SettingsWindow.CheckDropDownsOnPage("Trackpad"));
         });
     }
 

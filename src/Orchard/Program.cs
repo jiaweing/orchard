@@ -158,7 +158,12 @@ internal static class Program
     {
         string culture = WpfCulture.Ensure();
         string? problem = WpfCulture.CheckBindings();
-        string line = problem is null ? $"OK: {culture}; WPF bindings work" : $"FAILED: {culture}; {problem}";
+
+        // The crash as people met it: the Keyboard tab, then a drop-down (also the other tabs with drop-downs).
+        problem ??= SettingsWindow.CheckDropDownsOnPage("Keyboard") ?? SettingsWindow.CheckDropDownsOnPage("Trackpad");
+        string line = problem is null
+            ? $"OK: {culture}; WPF bindings work; every drop-down on the Keyboard and Trackpad tabs opens and closes"
+            : $"FAILED: {culture}; {problem}";
         try
         {
             Console.Out.WriteLine(line);

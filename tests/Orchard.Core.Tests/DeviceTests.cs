@@ -28,6 +28,25 @@ public class DeviceTests
         Assert.True(id.IsApple);
     }
 
+    /// <summary>
+    /// The keyboards Raw Input names for the Magic Keyboard with USB-C (A3203) on Jia Wei's PC, 6 December 2026: over
+    /// Bluetooth with globe key driver 1.5.0.0 Windows' keyboard driver sits on the driver's child collection
+    /// (...&amp;Col01&amp;Col01), and over the cable on MI_01. Both must count as the Apple keyboard, or the Command and
+    /// Option swap would not apply to them.
+    /// </summary>
+    [Theory]
+    [InlineData(@"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01&Col01#9&3ad40d2&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}", DeviceTransport.Bluetooth)]
+    [InlineData(@"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01#8&1a9f02e7&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}", DeviceTransport.Bluetooth)]
+    [InlineData(@"\\?\HID#VID_05AC&PID_0320&MI_01&Col01#8&2d1d6b5&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}", DeviceTransport.Usb)]
+    public void MagicKeyboardUsbC_IsApple_OverBluetoothWithTheGlobeDriver_AndOverTheCable(string path, DeviceTransport transport)
+    {
+        Assert.True(HidDeviceId.TryParse(path, out var id));
+        Assert.True(id.IsApple);
+        Assert.Equal(0x0320, id.ProductId);
+        Assert.Equal(transport, id.Transport);
+        Assert.Equal(1, id.Collection);
+    }
+
     [Fact]
     public void ParsesBluetoothLowEnergyPath()
     {

@@ -62,7 +62,17 @@ internal sealed partial class SettingsWindow
             Section("General"),
             Card(
                 StartRows(),
-                Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v => S.Paused = v),
+                Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v =>
+                {
+                    S.Paused = v;
+
+                    // After the save: the Keyboard tab's paused notice and the keyboard's status follow.
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        RefreshFromSettings();
+                        OnDevicesUpdated();
+                    });
+                }),
                 Check("Notify me when a device battery is low", null, () => S.Battery.LowBatteryNotification, v => S.Battery.LowBatteryNotification = v),
                 Row("Low battery level", null, thresholdControl)));
     }
@@ -126,7 +136,7 @@ internal sealed partial class SettingsWindow
 
         var globe = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
         globe.Children.Add(globeStatus);
-        globe.Children.Add(WithMargin(Text("A small driver for the Magic Keyboard with USB-C (2024) on its cable, so the globe key reaches Windows.", "Hint"), new Thickness(0, 2, 0, 0)));
+        globe.Children.Add(WithMargin(Text("A small driver for the Magic Keyboard with USB-C (2024), over its cable or Bluetooth, so the globe key reaches Windows.", "Hint"), new Thickness(0, 2, 0, 0)));
         globe.Children.Add(WithMargin(Buttons(installGlobe, removeGlobe), new Thickness(0, 14, 0, 0)));
         globe.Children.Add(WithMargin(globeResult, new Thickness(0, 10, 0, 0)));
         globeResult.Visibility = Visibility.Collapsed;
@@ -137,6 +147,7 @@ internal sealed partial class SettingsWindow
     private FrameworkElement KeyboardPageContent(FrameworkElement globe) => Page(
         "Keyboard",
         "Make an Apple keyboard behave on Windows the way it does on a Mac.",
+        PausedNotice(),
         Spacer(22),
         Card(Check("Use Orchard for Apple keyboards", null, () => S.Keyboard.Enabled, v => S.Keyboard.Enabled = v)),
 
@@ -146,7 +157,7 @@ internal sealed partial class SettingsWindow
              (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
             () => S.Keyboard.ModifierLayout, v => S.Keyboard.ModifierLayout = v, 380))),
-        Note("Option is Alt. Changes apply only to keys typed on an Apple keyboard."),
+        Note("Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused."),
 
         Section("Globe key"),
         Card(globe, Row("Globe key acts as", "Fn layer sends F24, which Orchard turns into Fn.", globeMapping)),
@@ -183,6 +194,42 @@ internal sealed partial class SettingsWindow
 
         Section("Other keyboards"),
         Card(Check("Also apply these settings to non-Apple keyboards", null, () => S.Keyboard.ApplyToAllKeyboards, v => S.Keyboard.ApplyToAllKeyboards = v)));
+
+    /// <summary>
+    /// "Orchard is paused" at the top of the Keyboard tab, with a Resume button. While paused every key behaves as
+    /// without Orchard, so the layout and shortcuts below do nothing; this says so where people set them.
+    /// </summary>
+    private Border PausedNotice()
+    {
+        TextBlock title = Text("Orchard is paused", "Body");
+        title.FontWeight = FontWeights.SemiBold;
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(title);
+        text.Children.Add(Text("Every key works as without Orchard, so the settings on this tab do nothing until you resume.", "Hint"));
+
+        Button resume = Btn("Resume Orchard", "BtnPrimary");
+        resume.VerticalAlignment = VerticalAlignment.Center;
+        resume.Margin = new Thickness(20, 0, 0, 0);
+        resume.Click += (_, _) =>
+        {
+            Changed(() => S.Paused = false);
+            RefreshFromSettings();
+            OnDevicesUpdated();
+        };
+        Grid.SetColumn(resume, 1);
+
+        var grid = new Grid { Margin = new Thickness(18, 10, 18, 10) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(text);
+        grid.Children.Add(resume);
+
+        Border notice = CardAround(grid);
+        notice.Margin = new Thickness(0, 22, 0, 0);
+        AutomationProperties.SetName(notice, "Orchard is paused");
+        refreshers.Add(() => notice.Visibility = S.Paused ? Visibility.Visible : Visibility.Collapsed);
+        return notice;
+    }
 
     private FrameworkElement TrackpadPage()
     {

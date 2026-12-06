@@ -82,6 +82,34 @@ public class KeyRemapEngineTests
         Assert.Equal(LShift, KeyRemapEngine.MapModifier(LShift, ModifierLayout.SwapCommandControl));
     }
 
+    /// <summary>
+    /// Jia Wei's settings file (6 December 2026): Command = Alt, Option = Windows key, Right Option = Fn, the Mac
+    /// shortcuts off, globe = Left Ctrl from the driver. Command + Tab is Alt + Tab, Left Option is the Windows key,
+    /// globe's Left Ctrl passes through.
+    /// </summary>
+    [Fact]
+    public void SwapCommandOption_WithShortcutsOff_CommandTabIsAltTab_AndOptionIsWindows()
+    {
+        var e = Engine(s =>
+        {
+            s.ModifierLayout = ModifierLayout.SwapCommandOption;
+            s.FnSubstitute = FnSubstitute.RightOption;
+            s.ShortcutAppSwitcher = s.ShortcutQuit = s.ShortcutSearch = s.ShortcutScreenshot = false;
+            s.ShortcutLineNavigation = s.ShortcutWordNavigation = false;
+        });
+
+        Assert.Equal("suppress [LAlt↓]", Press(e, LWin));
+        Assert.Equal("pass", Press(e, Tab));
+        Assert.Equal("pass", Release(e, Tab));
+        Assert.Equal("suppress [LAlt↑]", Release(e, LWin));
+
+        Assert.Equal("suppress [LWin↓]", Press(e, LMenu));
+        Assert.Equal("suppress [LWin↑]", Release(e, LMenu));
+
+        Assert.Equal("pass", Press(e, LControl));
+        Assert.Equal("pass", Release(e, LControl));
+    }
+
     [Fact]
     public void CommandTab_OpensAppSwitcher_AndKeepsItOpenUntilCommandReleased()
     {

@@ -5,10 +5,13 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
-## [0.3.3] - 2026-12-06
+## [0.3.4] - 2026-12-06
 
-Preview build. The globe key now works over Bluetooth too.
+Preview build. The globe key now works over Bluetooth too, and the Keyboard tab says when Orchard is paused.
 
+- Keyboard tab: when Orchard is paused, a notice at the top says so, with a **Resume Orchard** button. While paused every key works as without Orchard, so the layout (for example Command = Alt, Option = Windows key) and the shortcuts do nothing; until now that was only visible on the Devices tab, so a paused Orchard looked like a broken layout. The Devices tab shows the keyboard as "Paused".
+- The drop-down crash ("open the Keyboard tab, open a drop-down, Orchard closes"): that is the crash of 0.3.0 and 0.3.1, fixed in 0.3.2. A PC still running 0.3.0 or 0.3.1 has it until it updates. The release check (`Orchard.exe --self-check`) and the tests now open and close every drop-down on the real Keyboard and Trackpad tabs the way a click does, so a build with that crash cannot be released.
+- Tests: the Magic Keyboard with USB-C counts as the Apple keyboard over Bluetooth with the globe key driver (its keyboard is the driver's child collection) and over the cable, and the Command = Alt, Option = Windows key layout gives Alt + Tab for Command + Tab with the Mac shortcuts off.
 - Globe key driver 1.5.0.0: globe as Left Ctrl (or F24, or nothing) over **Bluetooth**, still with no kernel code and no test signing. The same user-mode driver goes on the keyboard's Bluetooth HID collection in place of Windows' keyboard driver, reads the keyboard's reports from the collection below, takes the Fn bit out and sets Left Ctrl, with the same key-state guard as over the cable. **Run live on 6 December 2026 and works over Bluetooth** (Magic Keyboard USB-C A3203, Windows 11 26200 x64, log `install-20261206-025551.log`): at the confirmation 2 key events came from the Apple keyboard over Bluetooth through the driver and globe gave 1 press of Left Ctrl; the install was confirmed and driver 1.5.0.0 stays installed with globe as Left Ctrl. The first run that night (`install-20261206-012204.log`) was undone only because nobody pressed globe at the confirmation; it left the PC clean.
 - Install it with the cable unplugged: `Install-OrchardKeyboardDriver.ps1 -Transport Bluetooth`. Each install covers one transport: after a Bluetooth install the cable runs on Windows' own driver (no globe) until you run the cable install again. Over the cable the driver works exactly as 1.4.0.0. If the keyboard stops typing, plug in the cable; an unconfirmed install undoes itself. See docs/keyboard-driver.md, "Bluetooth".
 - The installer is easier to catch: it beeps and shows a Windows notification when it asks for the globe press (and beeps every 20 seconds while it waits), `-ConfirmSeconds` gives a longer wait (up to 600 seconds, the safety task moves out to match), and for Bluetooth it first asks for a Left Shift press to check the keyboard types, before it changes anything. It prints more about the Bluetooth reader if a run fails.
@@ -17,6 +20,10 @@ Preview build. The globe key now works over Bluetooth too.
 Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver for the cable, use the Keyboard tab; for Bluetooth, see docs/keyboard-driver.md.
 
 Not affiliated with Apple Inc. or with Magic Utilities.
+
+## [0.3.3] - 2026-12-06
+
+Never published as a release. Its changes (globe key driver 1.5.0.0 over Bluetooth) are in 0.3.4.
 
 ## [0.3.2] - 2026-12-05
 
