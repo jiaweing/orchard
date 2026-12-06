@@ -41,8 +41,19 @@ public sealed class KeyDeviceCorrelator
     /// <summary><see cref="RawKeyEvent.Sequence"/> of the raw event the last <see cref="Resolve"/> matched, or 0 when it fell back.</summary>
     public long LastMatchSequence { get; private set; }
 
+    /// <summary>
+    /// A Raw Input key event. Injected input (Orchard's own SendInput keys, or another app's) comes with no device
+    /// and is ignored: it must neither become the "most recently active keyboard" nor match a real key later.
+    /// Until 0.3.5 it did both, so a Command key pressed right after Orchard sent Alt counted as a key from an
+    /// unknown keyboard and reached Windows unchanged, as the Windows key (Command + Tab became Windows + Tab).
+    /// </summary>
     public void AddRaw(RawKeyEvent raw)
     {
+        if (raw.Device == 0)
+        {
+            return;
+        }
+
         LastDevice = raw.Device;
         pending.AddLast(raw);
         while (pending.Count > capacity)

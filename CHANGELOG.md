@@ -5,6 +5,19 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-06
+
+Preview build. Fixes a fast Command + Tab opening Task View.
+
+- Fix: a quick Command + Tab (with Command as Alt) sometimes reached Windows as Windows + Tab and opened Task View. Cause: Orchard tells keyboards apart by matching each key with its Raw Input event, and when that event is not there yet it uses the keyboard typed on last. The keys Orchard sends itself (Alt for Command) also show up in Raw Input, with no keyboard, and Orchard took them as "the keyboard typed on last". So a Command pressed right after the previous Command + Tab could count as a key from an unknown keyboard and went through unchanged, as the Windows key. Orchard now ignores its own keys there.
+- Keys stay in order on a busy PC. Orchard sends Alt for Command with SendInput, which Windows queues behind keys already waiting, so a Tab typed a few milliseconds after Command could overtake Alt. Each key Orchard sends comes back through its hook, tagged, so Orchard knows when some are still queued; a key typed meanwhile is held back and sent right behind them (its key-up too). If Windows did not wait for Orchard and passed Command on as the Windows key, the next key lets go of the Windows key first, and so does the Command key-up.
+- Tests: a model of Windows' key queue drives the hook's real code with Command down and Tab 1 to 5 ms later, 400 times per run, 25 runs each on an idle and a busy PC (the hook taking up to 150 ms): every Tab arrives once, with Alt, never with the Windows key. With Windows sometimes not waiting for the hook, Windows + Tab only happens where Windows decided before Orchard could act.
+- Diagnostics: the live key list says when a key was sent behind Orchard's own keys.
+
+Install: download the zip for your PC (win-x64 for most PCs, win-arm64 for Arm PCs), unzip it, then run `powershell -ExecutionPolicy Bypass -File install.ps1`. To install the globe key driver for the cable, use the Keyboard tab; for Bluetooth, see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.4] - 2026-12-06
 
 Preview build. The globe key now works over Bluetooth too, and the Keyboard tab says when Orchard is paused.

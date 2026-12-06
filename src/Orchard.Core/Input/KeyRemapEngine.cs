@@ -116,6 +116,9 @@ public sealed class KeyRemapEngine
         }
     }
 
+    /// <summary>Modifiers Orchard has sent down and not yet up (for example Alt for a held Command key).</summary>
+    public IReadOnlyList<ushort> EmittedModifiers => [.. emitted.Keys.Order()];
+
     /// <summary>
     /// Physical keys held now whose key-down Orchard swallowed (it sent something else instead), so
     /// Windows should not hold them, unless Orchard itself sent them down.

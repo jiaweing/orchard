@@ -37,7 +37,8 @@ internal sealed class InputService : IDisposable
     private readonly ManualResetEventSlim started = new();
     private readonly Dictionary<nint, AppleKeyState> lastHidState = [];
 
-    private KeyRemapEngine engine;
+    private readonly KeyRemapEngine engine;
+    private readonly KeyHookProcessor processor;
     private Thread? thread;
     private uint threadId;
     private nint hwnd;
@@ -49,6 +50,7 @@ internal sealed class InputService : IDisposable
     {
         engine = new KeyRemapEngine(settings);
         applyToAll = settings.ApplyToAllKeyboards;
+        processor = new KeyHookProcessor(engine, correlator, guard, SourceOf, vk => (User32.GetAsyncKeyState(vk) & 0x8000) != 0);
         hookProc = HookCallback;
         wndProc = WindowProc;
     }
@@ -263,6 +265,14 @@ internal sealed class InputService : IDisposable
             g.CheckOnTimer(e, 10_000);
             e.ReleaseAll();
             new KeyDeviceCorrelator().Resolve(0x5B, VirtualKeys.LWin, false, 0);
+
+            // The hook's own path, order guard included.
+            var p = new KeyHookProcessor(new KeyRemapEngine(engine.Settings), new KeyDeviceCorrelator(), new StuckKeyGuard(), _ => KeySource.Apple, _ => false);
+            p.OnRaw(new RawKeyEvent(1, 0x5B, VirtualKeys.LWin, false, 1) { E0 = true });
+            p.OnHook(KeyInput.Down(VirtualKeys.LWin, 0x5B), 1);
+            p.OnHook(KeyInput.Down(VirtualKeys.Tab, 0x0F), 2);
+            p.OnHook(KeyInput.Up(VirtualKeys.Tab, 0x0F), 3);
+            p.OnHook(KeyInput.Up(VirtualKeys.LWin, 0x5B), 4);
         }
         catch (Exception ex)
         {
@@ -351,7 +361,7 @@ internal sealed class InputService : IDisposable
             {
                 E0 = (kb.Flags & User32.RI_KEY_E0) != 0,
             };
-            correlator.AddRaw(raw with { Sequence = guard.OnRawKey(raw) });
+            processor.OnRaw(raw);
         }
         else if (header.dwType == User32.RIM_TYPEHID)
         {
@@ -436,6 +446,19 @@ internal sealed class InputService : IDisposable
         }
     }
 
+    /// <summary>Apple keyboard or not, for a Raw Input device; also picks the top-row layout of that keyboard.</summary>
+    private KeySource SourceOf(nint device)
+    {
+        RawDeviceInfo? info = devices.Get(device);
+        if (info?.IsAppleKeyboard == true)
+        {
+            engine.ActiveProductId = info.Id?.ProductId;
+            return KeySource.Apple;
+        }
+
+        return applyToAll ? KeySource.Apple : KeySource.Other;
+    }
+
     private nint HookCallback(int nCode, nint wParam, nint lParam)
     {
         if (nCode != User32.HC_ACTION)
@@ -453,46 +476,28 @@ internal sealed class InputService : IDisposable
 
             if (paused)
             {
-                guard.OnHookKey(input, now);
+                processor.OnHookWhilePaused(input, now);
                 return User32.CallNextHookEx(hook, nCode, wParam, lParam);
             }
 
-            KeySource source = KeySource.Other;
-            RawDeviceInfo? info = null;
-            if (injected)
-            {
-                guard.OnHookKey(input, now);
-            }
-            else
+            if (!injected)
             {
                 DrainRawInputBuffer();
-                nint device = correlator.Resolve((ushort)k.scanCode, (ushort)k.vkCode, up, now);
-                guard.OnHookKey(input, now);
-
-                // A key-up Windows skipped before this event: let go of it before this key is remapped.
-                IReadOnlyList<KeyOutput> missed = guard.CheckBeforeEvent(engine, correlator.LastMatchSequence);
-                if (missed.Count > 0)
-                {
-                    Inject(missed);
-                    Log("Stuck-key guard: the hook missed a key-up, released " + string.Join(" ", missed));
-                }
-
-                info = devices.Get(device);
-                if (info?.IsAppleKeyboard == true)
-                {
-                    source = KeySource.Apple;
-                    engine.ActiveProductId = info.Id?.ProductId;
-                }
-                else if (applyToAll)
-                {
-                    source = KeySource.Apple;
-                }
             }
 
-            RemapResult result = engine.Process(input, source);
+            HookOutcome outcome = processor.OnHook(input, now);
+            if (outcome.Released.Count > 0)
+            {
+                Inject(outcome.Released);
+                Log("Stuck-key guard: the hook missed a key-up, released " + string.Join(" ", outcome.Released));
+            }
+
+            RemapResult result = outcome.Result;
             if (DiagnosticsEnabled && !injected)
             {
-                Log($"Key {VirtualKeys.Name(input.Vk)}{(up ? "↑" : "↓")} scan {k.scanCode:X3} from {(info?.Id?.ToString() ?? "unknown device")} as {source} -> {result}");
+                RawDeviceInfo? info = devices.Get(outcome.Device);
+                Log($"Key {VirtualKeys.Name(input.Vk)}{(up ? "↑" : "↓")} scan {k.scanCode:X3} from {(info?.Id?.ToString() ?? "unknown device")} as {outcome.Source} -> {result}"
+                    + (outcome.Reordered ? " (order guard: sent after Orchard's own keys)" : string.Empty));
             }
 
             Inject(result.Keys);
@@ -593,6 +598,7 @@ internal sealed class InputService : IDisposable
         }
 
         uint sent = User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<User32.INPUT>());
+        processor.OnSent((int)sent, Environment.TickCount64); // each comes back through the hook, tagged
         if (sent != inputs.Length)
         {
             Log(string.Create(CultureInfo.InvariantCulture, $"SendInput sent {sent}/{inputs.Length} (blocked by UIPI or another app?)"));

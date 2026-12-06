@@ -14,6 +14,9 @@ What has been checked, and how.
 - The settings window: every drop-down on the Keyboard and Trackpad tabs opens and closes the way a click does,
   in the tests and in the release build (`--self-check`).
 - Remapping only keys that come from the Apple keyboard, with no feedback loops and no stray Start menu.
+- Fast Command + Tab on a busy PC: a model of Windows' key queue (keys typed while the hook is busy queue ahead of
+  Orchard's own, Raw Input before or after the hook, Windows sometimes not waiting for the hook) drives the hook's
+  real code; every Tab arrives once with Alt and never with the Windows key when the hook decides.
 - Command and Control swap and the other layouts, Command+Tab, Command+Q, Command+Space, Command+Shift+3/4/5,
   Command and Option with arrows and Backspace.
 - Top row as media keys or F1 to F12, Mission Control, Launchpad, Spotlight, Dictation, Do Not Disturb.
