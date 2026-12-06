@@ -236,5 +236,42 @@ Check ([regex]::IsMatch($cable, 'vid_05ac&pid_032[0-2]', $opt) -and [regex]::IsM
 $p = New-Object $P
 Check ($p.TargetText -eq 'the Apple keyboard is typing over the cable' -and $p.OtherAppleText -match 'over Bluetooth, not the cable') 'probe log texts default to the cable install'
 
+# 16. Driver 1.5.1.0 diagnostics (6 December: the Bluetooth check saw no key and could not say why).
+#     Before anything changes, Left Shift from the Apple keyboard over Bluetooth on Windows' own driver.
+$preTarget = '_vid&0001004c_pid&032[0-2]&col01#'
+Check ($install.Contains("`$pre.Run(60, '$preTarget', '$btOther')")) 'pre-install check uses the tested patterns'
+Check ([regex]::IsMatch($original, $preTarget, $opt)) 'pre-install check: the collection Windows'' kbdhid reads'
+Check (-not [regex]::IsMatch($nested, $preTarget, $opt) -and -not [regex]::IsMatch($cable, $preTarget, $opt)) 'pre-install check: not the driver''s child, not the cable'
+$preIdx = $install.IndexOf('Check the Apple keyboard types over Bluetooth now')
+$removeIdx = $install.IndexOf("Start-Step 'Remove the earlier Orchard keyboard driver'")
+Check ($preIdx -gt 0 -and $removeIdx -gt $preIdx) 'pre-install check runs before anything is removed or installed'
+Check ($install -match "Exit-With 8 'No key came from the Apple keyboard over Bluetooth in 60 seconds") 'no key before the install: exit 8, nothing changed'
+$p = New-Object $P
+$p.KeyMake = 0x2A; $p.KeyVk = [OrchardKeyboardSetup.Keys]::LeftShift
+$p.Accept($Target, [uint16]0x2A, $Down, 100); $p.Accept($Target, [uint16]0x2A, $Up, 200)
+Check ($p.SawPress -and $p.SawRelease -and [OrchardKeyboardSetup.Keys]::LeftShift -eq 0xA0) 'pre-install probe sees Left Shift'
+$p = New-Object $P
+$p.KeyMake = 0x2A
+$p.Accept($Bluetooth, [uint16]0x2A, $Down, 100); $p.Accept($Other, [uint16]0x2A, $Down, 150)
+Check (-not $p.SawPress -and $p.AppleBluetoothEvents -eq 1 -and $p.OtherEvents -eq 1) 'pre-install probe: cable and other keyboards do not count'
+# Leftover values of an earlier run are cleared before the driver goes on, and the reader counts are logged.
+$clearIdx = $install.IndexOf('foreach ($d in @($devices)) { if ($d -and $d.InstanceId) { Clear-DriverValues $d.InstanceId } }')
+$pnpIdx = $install.IndexOf("Start-Step 'Add the driver package (pnputil /add-driver /install)'")
+Check ($clearIdx -gt 0 -and $pnpIdx -gt $clearIdx) 'earlier driver values cleared before pnputil'
+Check ($install -match "\`$_ -like 'Orchard\*'") 'only Orchard* values are cleared'
+Check (([regex]::Matches($install, 'Write-BluetoothReader \$iface\.InstanceId')).Count -eq 2) 'reader counts logged before and after the Bluetooth check'
+Check ($install -match "'OrchardTransport', 'OrchardBtReader', 'OrchardGuardStats', 'OrchardTrace'") '-Diagnostics prints OrchardBtReader'
+foreach ($v in 'noread', 'silent', 'failing', 'notreadabove', 'ok') { Check ($install -match "'$v' \{ Write-Log") "verdict '$v' explained" }
+# Calling the person back: beep and notification at both prompts, reminder beeps, a longer wait that
+# keeps the safety task out of the check.
+Check (([regex]::Matches($install, '(?m)^\s*Invoke-Attention ''Orchard: ')).Count -eq 2) 'beep and notification at the Shift and the globe prompt'
+Check (([regex]::Matches($install, 'BeepEverySeconds = 20')).Count -eq 2) 'reminder beep every 20 s while waiting'
+Check ($null -ne [OrchardKeyboardSetup.Attention].GetMethod('Beep') -and (New-Object $P).BeepEverySeconds -eq 0) 'Attention.Beep exists; probes are silent unless asked'
+Check ($install -match 'ToastNotificationManager' -and $install -match 'ShowBalloonTip') 'notification: toast, tray balloon as fallback'
+Check ($install -match [regex]::Escape('AddMinutes(10).AddSeconds([Math]::Max(0, $ConfirmSeconds - 90))') -and $install -match '\[ValidateRange\(30, 600\)\]') '-ConfirmSeconds up to 600; the safety task moves out by the extra time'
+$m = 0
+$summary = [OrchardKeyboardSetup.ConfirmProbe]::KeyboardSummary('_vid&0001004c_pid&032[0-2]&col01&col\d\d', [ref] $m)
+Check ($summary -match 'keyboard\(s\) in Raw Input|no Raw Input devices' -and $m -ge 0) "Raw Input keyboard list works without admin ($summary)"
+
 Write-Host ("{0} checks, {1} failed" -f $script:checks, $script:failures)
 if ($script:failures -gt 0) { exit 1 }

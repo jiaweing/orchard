@@ -732,7 +732,7 @@ namespace OrchardKeyboardSetup
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
 
-        public const int LeftCtrl = 0xA2, F24 = 0x87;
+        public const int LeftCtrl = 0xA2, F24 = 0x87, LeftShift = 0xA0;
         // Left/right Ctrl, Shift, Alt, Win: always sent a key-up.
         public static readonly int[] Modifiers = { 0xA2, 0xA3, 0xA0, 0xA1, 0xA4, 0xA5, 0x5B, 0x5C };
         static readonly string[] ModifierNames = { "Left Ctrl", "Right Ctrl", "Left Shift", "Right Shift", "Left Alt", "Right Alt", "Left Win", "Right Win" };
@@ -865,6 +865,28 @@ namespace OrchardKeyboardSetup
     // or F24), matched by its Raw Input device name, then a short check that Windows really lets go of
     // it. Keeps no record of keys: only whether that one key is down, and counts of events per source.
     // ------------------------------------------------------------------------------------------
+    // Sound to call the person back to the keyboard when the installer needs a key press (the install can
+    // take a quarter of an hour on a busy PC). Plays on a pool thread, so the Raw Input loop never waits.
+    public static class Attention
+    {
+        [DllImport("user32.dll")] static extern bool MessageBeep(uint type);
+        public static int Played;   // for the tests
+
+        public static void Beep(int times)
+        {
+            Interlocked.Increment(ref Played);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                for (int i = 0; i < times; i++)
+                {
+                    try { MessageBeep(0x30); } catch { }          // MB_ICONEXCLAMATION: the system sound
+                    try { Console.Beep(1000, 250); } catch { }   // and a tone, in case sounds are muted per app
+                    Thread.Sleep(200);
+                }
+            });
+        }
+    }
+
     public sealed class ConfirmProbe
     {
         public const int SourceTarget = 0, SourceAppleBluetooth = 1, SourceOther = 2;
@@ -876,6 +898,7 @@ namespace OrchardKeyboardSetup
         public int HoldLimitMs = 5000;      // pressed longer than this: treated as stuck
         public int SettleMs = 1500;         // after the release the key must stay up this long
         public int GraceMs = 200;           // before Windows' view is checked after the release
+        public int BeepEverySeconds = 0;    // reminder beep while waiting for the press (multiple of 10; 0 = off)
 
         // Log lines for the first key from the target and from the Apple keyboard's other connection.
         // (SourceAppleBluetooth means "the Apple keyboard, not through the driver": Bluetooth for a cable
@@ -1001,10 +1024,12 @@ namespace OrchardKeyboardSetup
                             ushort makeCode = (ushort)Marshal.ReadInt16(buf, (int)headerSize);
                             ushort flags = (ushort)Marshal.ReadInt16(buf, (int)headerSize + 2);
                             int source = SourceOf(device);
-                            int targetBefore = TargetEvents, bluetoothBefore = AppleBluetoothEvents;
+                            int targetBefore = TargetEvents, bluetoothBefore = AppleBluetoothEvents, otherBefore = OtherEvents;
                             bool pressBefore = SawPress, releaseBefore = SawRelease;
                             Accept(source, makeCode, flags, clock.ElapsedMilliseconds);
                             if (targetBefore == 0 && TargetEvents > 0) Log.Write("    ... " + TargetText, "info");
+                            // So a failed check shows whether anyone typed at all (counts only, no key).
+                            if (otherBefore == 0 && OtherEvents > 0) Log.Write("    ... a key from another keyboard (does not count)", "info");
                             if (bluetoothBefore == 0 && AppleBluetoothEvents > 0)
                                 Log.Write("    ... " + OtherAppleText, "warn");
                             if (!pressBefore && SawPress) Log.Write("    ... key down seen from the Apple keyboard", "info");
@@ -1015,6 +1040,36 @@ namespace OrchardKeyboardSetup
                 }
             }
             return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RAWINPUTDEVICELIST { public IntPtr Device; public uint Type; }
+        [DllImport("user32.dll", SetLastError = true)] static extern uint GetRawInputDeviceList([In, Out] RAWINPUTDEVICELIST[] list, ref uint count, uint size);
+
+        // The keyboards Windows' Raw Input knows now, and how many of them match a pattern (for example
+        // the driver's own keyboard ...&Col01&Col01). Device names only; no input is read.
+        public static string KeyboardSummary(string devicePattern, out int matching)
+        {
+            matching = 0;
+            var re = new Regex(devicePattern, RegexOptions.IgnoreCase);
+            uint count = 0, size = (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICELIST));
+            if (GetRawInputDeviceList(null, ref count, size) != 0 || count == 0) return "no Raw Input devices listed";
+            var list = new RAWINPUTDEVICELIST[count + 8];
+            count = (uint)list.Length;
+            uint got = GetRawInputDeviceList(list, ref count, size);
+            if (got == uint.MaxValue) return "Raw Input device list failed";
+            int keyboards = 0;
+            for (int i = 0; i < got; i++)
+            {
+                if (list[i].Type != RIM_TYPEKEYBOARD) continue;
+                keyboards++;
+                uint n = 0;
+                GetRawInputDeviceInfoW(list[i].Device, RIDI_DEVICENAME, null, ref n);
+                var sb = new StringBuilder((int)n + 1);
+                GetRawInputDeviceInfoW(list[i].Device, RIDI_DEVICENAME, sb, ref n);
+                if (re.IsMatch(sb.ToString())) matching++;
+            }
+            return keyboards + " keyboard(s) in Raw Input, " + matching + " of them matching";
         }
 
         // 0 = confirmed, 1 = timed out, 2 = Raw Input could not be set up, 3 = the key stayed held
@@ -1044,7 +1099,13 @@ namespace OrchardKeyboardSetup
                     if (now >= end && !SawPress) break;
                     if (now >= end + HoldLimitMs + SettleMs + 1000) break;
                     int whole = (int)Math.Ceiling((end - now) / 1000.0);
-                    if (!SawPress && whole > 0 && whole % 10 == 0 && whole != lastShown) { Log.ToConsole("    " + whole + " s left", null); lastShown = whole; }
+                    if (!SawPress && whole > 0 && whole % 10 == 0 && whole != lastShown)
+                    {
+                        Log.ToConsole("    " + whole + " s left", null);
+                        lastShown = whole;
+                        // A short beep every BeepEverySeconds while nobody has pressed yet (0 = never).
+                        if (BeepEverySeconds > 0 && whole % BeepEverySeconds == 0 && now > 0) Attention.Beep(1);
+                    }
                     MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 100, QS_ALLINPUT);
                     MSG m;
                     while (PeekMessageW(out m, IntPtr.Zero, 0, 0, PM_REMOVE)) { TranslateMessage(ref m); DispatchMessageW(ref m); }
