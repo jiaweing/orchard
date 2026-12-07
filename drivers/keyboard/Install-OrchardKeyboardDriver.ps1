@@ -34,12 +34,18 @@
       7. after a confirmed install over the cable, binds the keyboard's MI_00 interface ("Device
          Management", battery reports) to Microsoft's in-box WinUSB so Orchard can read the battery level;
       8. Auto only: asks you to switch the keyboard to the other connection (unplug the cable for Bluetooth,
-         plug it in for USB), checks it types there on Windows' own driver (Left Shift), arms the safety
-         task again, adds a second package signed in step 3 with both connections' model lines, and waits
-         for globe from the keyboard over that connection. Not switched in time, not confirmed, a stuck
-         key, the window closed or a restart: only that second package is removed again (the uninstall
-         script with -IfNotConfirmed), so the first connection keeps its confirmed driver and the other
-         one Windows' own (exit code 12).
+         plug it in for USB; Esc in the window skips it), checks it types there on Windows' own driver (Left
+         Shift), arms the safety task again, adds a second package signed in step 3 with both connections'
+         model lines, and waits for globe from the keyboard over that connection. Skipped, not switched in
+         time, not confirmed, a stuck key, the window closed or a restart: only that second package is
+         removed again (the uninstall script with -IfNotConfirmed), so the first connection keeps its
+         confirmed driver and the other one Windows' own (exit code 12).
+
+    A connection whose keyboard device is not there at install time (cable unplugged, or Bluetooth not
+    connected) keeps Windows' own driver until it has been confirmed in step 8. A device node an earlier
+    Orchard install left on that connection is reset first, so it cannot come back on an old, unconfirmed
+    configuration. FnMapping, LockMapping and ModifierLayout are written again after each package is added
+    (adding a package can reset the driver's Parameters key).
 
     Built not to hang: QuickEdit is turned off for this window, console output is written from a
     background thread, device queries use cfgmgr32 directly (no WMI) with time limits, child processes
@@ -377,6 +383,35 @@ function Test-AppleKeyboardTypes([string] $M, [string] $When) {
     $null
 }
 
+# Keyboard device nodes that are not connected now but still name Orchard's stack (MsHidUmdf, or WUDFRd as
+# lower filter), left by an earlier install whose package is gone (before 0.3.8 the uninstall reset only the
+# Bluetooth ones). Such a node would start on that old configuration when the keyboard next connects that
+# way, unconfirmed. Removed, so Windows sets the connection up afresh. Connected devices are never touched.
+function Reset-AbsentKeyboardNodes {
+    foreach ($hwKey in @($UsbKeyboardIds + $BluetoothKeyboardIds)) {
+        foreach ($inst in @(Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$hwKey" -ErrorAction SilentlyContinue)) {
+            $instanceId = "$hwKey\$($inst.PSChildName)"
+            if ([OrchardKeyboardSetup.Pnp]::Get($instanceId)) { continue }   # connected: not touched here
+            $props = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
+            $service = if ($props -and $props.PSObject.Properties['Service']) { "$($props.Service)" } else { '' }
+            $lower = if ($props -and $props.PSObject.Properties['LowerFilters']) { @($props.LowerFilters) } else { @() }
+            if ($service -ne 'MsHidUmdf' -and -not ($lower -contains 'WUDFRd')) { continue }
+            Write-Log "$instanceId is not connected and still names the Orchard stack (service $service); removing the device node so Windows sets it up afresh."
+            $code = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') "/remove-device `"$instanceId`"" 300
+            if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" 'warn' }
+        }
+    }
+}
+
+# Paired over Bluetooth with this PC, connected or not: Windows keeps the keyboard's Bluetooth HID device
+# under Enum\BTHENUM from pairing until it is removed. (While the cable is in, the keyboard is not connected
+# over Bluetooth, so its present devices say nothing.)
+function Test-BluetoothPaired {
+    @(Get-ChildItem -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Enum\BTHENUM' -ErrorAction SilentlyContinue | Where-Object {
+            $_.PSChildName -match '^\{00001124-0000-1000-8000-00805f9b34fb\}_VID&0001004c_PID&032[0-2]$' -and $_.SubKeyCount -gt 0
+        }).Count -gt 0
+}
+
 Start-Step 'Find the keyboard (cfgmgr32, no WMI)'
 try {
     $usbDevices = @(Get-Devices $UsbKeyboardIds)
@@ -461,6 +496,11 @@ if ($earlier.Count -gt 0) {
     Stop-Step
 }
 
+Start-Step 'Reset keyboard device nodes an earlier install left on the Orchard stack (not connected now)'
+if (@(Get-OrchardPackages).Count -eq 0) { Reset-AbsentKeyboardNodes }
+else { Write-Log 'An Orchard driver package is still in the Driver Store, so no device node is reset here.' 'warn' }
+Stop-Step
+
 Start-Step 'Look for other keyboard drivers'
 $conflicts = @(Get-DriverConflicts $devices $Mode)
 if ($conflicts.Count -gt 0) {
@@ -499,6 +539,25 @@ function Invoke-EmergencyStop([string] $Why) {
     catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" 'warn' }
     Start-Sleep -Milliseconds 300
     Invoke-ReleaseKeys $Why
+}
+
+# FnMapping, LockMapping, ModifierLayout (and DiagTrace for -Diagnostics) under the driver's Parameters key.
+# Written before the first package goes on (so the driver never starts without them) and again after each
+# package: adding a package can recreate the service key with an empty Parameters key under it (the 7 December
+# Bluetooth install ran with no values left, which only went unnoticed because the defaults were asked for).
+# The driver opens the key again on every change (1.7.0.0) and applies the values to the next report.
+function Write-DriverSettings([string] $When) {
+    if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
+    New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
+    New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value $LockMapping -Force | Out-Null
+    # Driver 1.7.0.0: the modifier swap. It adds no key and every report carries the whole modifier state, so
+    # nothing can stay held because of it; the emergency stops leave it as it is.
+    New-ItemProperty -Path $ParametersKey -Name ModifierLayout -PropertyType String -Value $ModifierLayout -Force | Out-Null
+    if ($Diagnostics) { New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null }
+    else { Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue }
+    $now = Get-ItemProperty -Path $ParametersKey -ErrorAction SilentlyContinue
+    $read = foreach ($n in 'FnMapping', 'LockMapping', 'ModifierLayout') { '{0}={1}' -f $n, $(if ($now -and $now.PSObject.Properties[$n]) { $now.$n } else { '(missing)' }) }
+    Write-Log ("Driver settings ${When}: " + ($read -join ', ') + $(if ($Diagnostics) { ', DiagTrace=1' } else { '' }))
 }
 
 # A value the driver writes under the device's hardware key (OrchardFnLayout, OrchardGuardStats).
@@ -769,6 +828,7 @@ function Install-OrchardPackage([string] $InfPath, [string] $M, [switch] $Second
         throw $script:exitMessage
     }
     Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $published, $iface.Service) 'ok'
+    Write-DriverSettings "after adding $published"
 
     # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
     $layout = Get-DriverValue $iface.InstanceId 'OrchardFnLayout'
@@ -925,11 +985,15 @@ function Wait-SecondConnection([string] $M) {
     else {
         $text = "Globe works over Bluetooth now. NEXT, FOR THE CABLE: PLUG THE APPLE KEYBOARD INTO THIS PC with its USB-C data cable, within $SwitchSeconds seconds."
     }
-    Write-Log ($text + [Environment]::NewLine + "If you do nothing, only $firstName stays set up (run the install again later to add the other connection).") 'big'
+    Write-Log ($text + [Environment]::NewLine + "To skip it, press Esc in this window. If you skip it or do nothing, only $firstName stays set up (run the install again later to add the other connection).") 'big'
     Invoke-Attention 'Orchard: switch the Apple keyboard over' $text
+    try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
     $deadline = (Get-Date).AddSeconds($SwitchSeconds)
     $lastShown = -1
     while ((Get-Date) -lt $deadline) {
+        $skip = $false
+        try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq [ConsoleKey]::Escape) { $skip = $true } } } catch { }
+        if ($skip) { Write-Log "Esc pressed: $(Get-ConnectionName $M) skipped." 'warn'; return 'skipped' }
         $up = $false
         try {
             if ($M -eq 'Bluetooth') { $up = @(Get-Devices $BluetoothKeyboardIds | Where-Object { $_.Ok }).Count -gt 0 -and @(Get-Devices $UsbKeyboardIds).Count -eq 0 }
@@ -939,7 +1003,7 @@ function Wait-SecondConnection([string] $M) {
         if ($up) {
             Write-Log "The Apple keyboard is connected over $(Get-ConnectionName $M)." 'ok'
             Start-Sleep -Seconds 2   # let Windows finish starting its keyboard device there
-            return $true
+            return 'up'
         }
         $tens = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds / 10)
         if ($tens -ne $lastShown) {
@@ -949,7 +1013,7 @@ function Wait-SecondConnection([string] $M) {
         }
         Start-Sleep -Milliseconds 1000
     }
-    $false
+    'timeout'
 }
 
 try {
@@ -1075,17 +1139,8 @@ try {
     # -----------------------------------------------------------------------------------------
     Start-Step 'Write FnMapping, LockMapping and ModifierLayout and arm the safety task'
     $exitCode = 1; $exitMessage = 'Install failed.'
-    if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
-    New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
-    New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value $LockMapping -Force | Out-Null
-    # Driver 1.7.0.0: the modifier swap. A swap adds no key and every report carries the whole modifier state, so
-    # nothing can stay held because of it; the emergency stops leave it as it is.
-    New-ItemProperty -Path $ParametersKey -Name ModifierLayout -PropertyType String -Value $ModifierLayout -Force | Out-Null
-    if ($Diagnostics) {
-        New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null
-        Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.'
-    }
-    else { Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue }
+    Write-DriverSettings 'before the install'
+    if ($Diagnostics) { Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.' }
     Register-SafetyTask
     $script:TaskArmed = $true
     Write-Log "Safety net armed: task '$TaskName' removes the driver in 10 minutes or at the next start-up unless confirmed."
@@ -1157,11 +1212,13 @@ if ($confirmed -and $Second) {
     $script:LastIface = $null
     try {
         Start-Step "Switch the keyboard to $secondName"
-        if ($Second -eq 'Bluetooth' -and @(Get-Devices $BluetoothIds | Where-Object { $_.Ok }).Count -eq 0) {
+        if ($Second -eq 'Bluetooth' -and -not (Test-BluetoothPaired)) {
             $secondWhy = 'The keyboard is not paired with this PC over Bluetooth (Settings > Bluetooth & devices > Add device), so only the cable was set up.'
         }
-        elseif (-not (Wait-SecondConnection $Second)) {
-            $secondWhy = "The keyboard did not come up over $secondName within $SwitchSeconds seconds, so only $firstName was set up."
+        else {
+            $switched = Wait-SecondConnection $Second
+            if ($switched -eq 'skipped') { $secondWhy = "$secondName was skipped (Esc), so only $firstName was set up." }
+            elseif ($switched -ne 'up') { $secondWhy = "The keyboard did not come up over $secondName within $SwitchSeconds seconds, so only $firstName was set up." }
         }
         Stop-Step
         if (-not $secondWhy) {
@@ -1189,7 +1246,7 @@ if ($confirmed -and $Second) {
             Start-Step "Arm the safety task for $secondName"
             $state['pendingTransport'] = $Second
             Write-State $state
-            if ($Diagnostics) { New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null }
+            Write-DriverSettings "before adding $secondName"
             Register-SafetyTask
             $script:TaskArmed = $true
             Write-Log "Safety net armed again: unless $secondName is confirmed, task '$TaskName' removes what is added for it (in 10 minutes or at the next start-up). Over $firstName the confirmed driver stays."

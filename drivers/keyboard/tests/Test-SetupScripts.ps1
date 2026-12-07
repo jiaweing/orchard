@@ -120,7 +120,7 @@ Check ($install -notmatch 'press K') 'no globe+K confirmation any more'
 Check ($install -match 'Invoke-EmergencyStop' -and $install -match "Value 'None'") 'stuck key: FnMapping=None at once'
 Check ($install -match 'Emergency\]::Arm' -and $install -match 'Emergency\]::Disarm') 'window-close emergency stop armed and disarmed'
 Check ($install -match 'Invoke-ReleaseKeys ''after the revert''') 'keys released after a revert'
-Check ($install -match '\$exitCode = 11') 'exit code 11 for a stuck key'
+Check ($install -match '\$(script:)?exitCode = 11') 'exit code 11 for a stuck key'
 Check ($uninstall -match "Value 'None'" -and $uninstall -match 'ReleaseStuck') 'uninstall stops the remap first and releases keys'
 
 # 11b. Revert on a busy PC (5 December): the removal runs as the safety task and is never killed for
@@ -312,12 +312,57 @@ Check ($uninstall -match 'pendingTransport' -and $uninstall -match '\$removed = 
 Check ($uninstall -match 'DriverDatabase\\DriverInfFiles\\\$keep' -and $uninstall -match 'Set-ItemProperty -Path \$ServiceKey -Name ImagePath') 'shared UMDF service file pointed back at the kept package'
 Check ($uninstall -match 'Leave pendingTransport and the task') 'a partial undo that did not finish runs again'
 Check ($uninstall.Contains('Remove-StaleNodes ($BluetoothKeyboardIds + $KeyboardIds)')) 'full uninstall resets stale nodes for both connections'
-Check ($install -match "`\$SwitchSeconds = \[Math\]::Max\(120, `\$ConfirmSeconds\)") 'at least two minutes to switch the keyboard over'
+Check ($install.Contains('$SwitchSeconds = [Math]::Max(120, $ConfirmSeconds)')) 'at least two minutes to switch the keyboard over'
+Check ($install -match '\[ConsoleKey\]::Escape' -and $install -match "return 'skipped'" -and $install -match "\(Esc\), so only \`$firstName was set up") 'Esc in the window skips the second connection (exit 12, first one kept)'
+Check ($install.Contains("if (`$Second -eq 'Bluetooth' -and -not (Test-BluetoothPaired))")) 'not paired over Bluetooth: no wait for a switch that cannot happen'
+Check ($install -match "Enum\\BTHENUM" -and $install -match '\$_\.SubKeyCount -gt 0') 'pairing read from the registry (the cable keeps Bluetooth disconnected)'
+
+# 17b. A connection whose device node is not there at install time: a node an earlier install left on the Orchard
+#      stack is reset before anything is installed (only nodes that are not connected, and only when no Orchard
+#      package is left), and the second connection's device must be up before its package goes on.
+$resetIdx = $install.IndexOf('if (@(Get-OrchardPackages).Count -eq 0) { Reset-AbsentKeyboardNodes }')
+$removeEarlierIdx = $install.IndexOf("Start-Step 'Remove the earlier Orchard keyboard driver'")
+$firstPkgIdx = $install.IndexOf('$first = Install-OrchardPackage $stagedInf $Mode')
+Check ($resetIdx -gt $removeEarlierIdx -and $firstPkgIdx -gt $resetIdx) 'absent nodes reset after the earlier package is removed and before the install'
+Check ($install.IndexOf('function Reset-AbsentKeyboardNodes') -lt $resetIdx -and $install.IndexOf('function Test-BluetoothPaired') -lt $install.IndexOf('if ($confirmed -and $Second) {')) 'helpers defined before they run'
+Check ($install -match "if \(\[OrchardKeyboardSetup\.Pnp\]::Get\(\`$instanceId\)\) \{ continue \}") 'a connected device is never reset by the installer'
+Check ($install -match '\$UsbKeyboardIds \+ \$BluetoothKeyboardIds') 'absent nodes of both connections are checked'
+$waitIdx = $install.IndexOf('$switched = Wait-SecondConnection $Second')
+Check ($waitIdx -gt $phaseBIdx -and $pnp2Idx -gt $waitIdx) 'second package only once the keyboard is up over the second connection'
+
+# 17c. The driver settings are written again after every package (adding a package can empty the Parameters key;
+#      the 7 December install ran with no values). Run Write-DriverSettings itself against a test key.
+Check (([regex]::Matches($install, 'Write-DriverSettings "after adding \$published"')).Count -eq 1 -and $install.IndexOf('Write-DriverSettings "after adding $published"') -gt $install.IndexOf('function Install-OrchardPackage')) 'settings written again inside Install-OrchardPackage (both packages)'
+Check ($install.Contains("Write-DriverSettings 'before the install'") -and $install.Contains('Write-DriverSettings "before adding $secondName"')) 'settings written before each package too'
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($install, [ref] $null, [ref] $null)
+$fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-DriverSettings' }, $true)
+$testKey = 'HKCU:\Software\OrchardSetupTest-' + [Guid]::NewGuid().ToString('N')
+$script:logged = New-Object 'System.Collections.Generic.List[string]'
+try {
+    & {
+        function Write-Log([string] $Message, [string] $Level = 'info') { $script:logged.Add($Message) }
+        $ParametersKey = Join-Path $testKey 'Parameters'
+        $FnMapping = 'F24'; $LockMapping = 'None'; $ModifierLayout = 'SwapCommandOption'; $Diagnostics = $true
+        . ([scriptblock]::Create($fn.Extent.Text))
+        Write-DriverSettings 'test'
+        $v = Get-ItemProperty $ParametersKey
+        Check ($v.FnMapping -eq 'F24' -and $v.LockMapping -eq 'None' -and $v.ModifierLayout -eq 'SwapCommandOption' -and $v.DiagTrace -eq 1) 'Write-DriverSettings writes all four values'
+        Remove-ItemProperty $ParametersKey -Name FnMapping, ModifierLayout   # what adding a package can do
+        $Diagnostics = $false
+        Write-DriverSettings 'again'
+        $v = Get-ItemProperty $ParametersKey
+        Check ($v.FnMapping -eq 'F24' -and $v.ModifierLayout -eq 'SwapCommandOption' -and -not $v.PSObject.Properties['DiagTrace']) 'written again after they were lost; DiagTrace only with -Diagnostics'
+        Check (($script:logged | Select-Object -Last 1) -eq 'Driver settings again: FnMapping=F24, LockMapping=None, ModifierLayout=SwapCommandOption') 'the values read back are logged'
+    }
+}
+finally { Remove-Item $testKey -Recurse -Force -ErrorAction SilentlyContinue }
+Check ($uninstall -match "New-ItemProperty -Path \`$parametersKey -Name ModifierLayout -PropertyType String -Value \`$layout" -and $uninstall -match "\`$state\.PSObject\.Properties\['modifierLayout'\]") 'undoing the second connection restores ModifierLayout of the confirmed install'
 
 # 18. Driver 1.7.0.0: the modifier layout. The installer writes ModifierLayout (Native by default); a swap
 #     adds no key, so the emergency stops leave it alone.
 Check ($install -match "\[ValidateSet\('Native', 'SwapCommandOption', 'SwapCommandControl'\)\]" -and $install -match '\[string\] \$ModifierLayout = ''Native''') '-ModifierLayout Native|SwapCommandOption|SwapCommandControl, default Native'
 Check ($install -match '-Name ModifierLayout -PropertyType String -Value \$ModifierLayout') 'installer writes ModifierLayout'
+Check ($install -match 'modifierLayout = \$ModifierLayout')'state.json records the modifier layout (restored if the second connection is undone)'
 Check ($install -notmatch "-Name ModifierLayout -PropertyType String -Value 'Native'") 'emergency stops do not touch ModifierLayout'
 $driverH = Get-Content -Raw (Join-Path $root 'src\Driver.h')
 Check ($driverH -match 'ORCHARD_MODIFIER_VALUE L"ModifierLayout"') 'the driver reads the same value name'

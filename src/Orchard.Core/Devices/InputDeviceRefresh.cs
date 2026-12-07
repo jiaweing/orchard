@@ -1,3 +1,5 @@
+using Orchard.Core.Drivers;
+
 namespace Orchard.Core.Devices;
 
 /// <summary>
@@ -58,8 +60,38 @@ public static class RawDeviceDetails
     /// Whether details read for a device are complete enough to cache: its type was read, and for an Apple HID
     /// collection its report descriptor (preparsed data) too. Incomplete details are used once and read again next time.
     /// </summary>
-    public static bool IsComplete(uint type, bool isApple, bool preparsedRead) =>
-        (type is TypeMouse or TypeKeyboard or TypeHid) && !(type == TypeHid && isApple && !preparsedRead);
+    /// <param name="driverKnown">
+    /// For an Apple keyboard: whether Orchard could tell if the globe key driver runs above it (see <see cref="DriverAppliesLayout"/>).
+    /// Not knowing would leave the modifier swap done twice or not at all until Orchard restarted.
+    /// </param>
+    public static bool IsComplete(uint type, bool isApple, bool preparsedRead, bool driverKnown = true) =>
+        (type is TypeMouse or TypeKeyboard or TypeHid) && !(type == TypeHid && isApple && !preparsedRead)
+        && !(type == TypeKeyboard && isApple && !driverKnown);
+
+    /// <summary>
+    /// Whether the keyboard device's driver already applies the ModifierLayout swap: true when the nearest of its parent
+    /// device nodes that runs Orchard's globe key driver has version 1.7.0.0 or later, false when none runs it (Windows'
+    /// own driver) or an older version does, null when it cannot be told yet (a node could not be read, or Orchard's
+    /// driver has no version yet because the device is still starting).
+    /// </summary>
+    /// <param name="ancestors">Parent first, then grandparent: (driver provider, driver version), or null if that node could not be read.</param>
+    public static bool? DriverAppliesLayout(IEnumerable<(string? Provider, string? Version)?> ancestors)
+    {
+        foreach ((string? Provider, string? Version)? node in ancestors)
+        {
+            if (node is not { } n)
+            {
+                return null;
+            }
+
+            if (string.Equals(n.Provider, KeyboardDriverControl.DriverProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.IsNullOrWhiteSpace(n.Version) ? null : KeyboardDriverSettings.AppliesModifierLayout(n.Version);
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The device instance ID behind a Raw Input device name (a device interface path), e.g.

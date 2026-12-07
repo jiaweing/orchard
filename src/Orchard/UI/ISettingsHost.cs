@@ -48,9 +48,7 @@ internal interface ISettingsHost
     void Rescan();
 
     /// <summary>Have the input engine read every keyboard and the globe key driver's settings again (after a driver install or removal).</summary>
-    void RefreshInputDevices()
-    {
-    }
+    void RefreshInputDevices();
 
     /// <summary>The gestures Windows has now (HKCU Precision Touchpad settings).</summary>
     TouchpadGestureConfig ReadGestures() => Touchpad.Read();

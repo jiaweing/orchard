@@ -286,17 +286,20 @@ if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -an
         else { [void](Invoke-Program $pnputil '/scan-devices' 300) }
         Stop-Step
 
-        # The globe and lock key settings of the confirmed install (the removal set them to None).
+        # The globe, lock key and modifier settings of the confirmed install (the removal set the first two to
+        # None, and adding the second package may have emptied the Parameters key).
         $fn = if ($state.PSObject.Properties['fnMapping'] -and @('LeftCtrl', 'F24', 'None') -contains $state.fnMapping) { [string]$state.fnMapping } else { 'LeftCtrl' }
         $lock = if ($state.PSObject.Properties['lockMapping'] -and @('Delete', 'None') -contains $state.lockMapping) { [string]$state.lockMapping } else { 'Delete' }
+        $layout = if ($state.PSObject.Properties['modifierLayout'] -and @('Native', 'SwapCommandOption', 'SwapCommandControl') -contains $state.modifierLayout) { [string]$state.modifierLayout } else { 'Native' }
         try {
             if (-not (Test-Path $parametersKey)) { New-Item -Path $parametersKey -Force | Out-Null }
             New-ItemProperty -Path $parametersKey -Name FnMapping -PropertyType String -Value $fn -Force | Out-Null
             New-ItemProperty -Path $parametersKey -Name LockMapping -PropertyType String -Value $lock -Force | Out-Null
+            New-ItemProperty -Path $parametersKey -Name ModifierLayout -PropertyType String -Value $layout -Force | Out-Null
             Remove-ItemProperty -Path $parametersKey -Name DiagTrace -ErrorAction SilentlyContinue
-            Write-Log "FnMapping=$fn and LockMapping=$lock restored for the first connection."
+            Write-Log "FnMapping=$fn, LockMapping=$lock and ModifierLayout=$layout restored for the first connection."
         }
-        catch { Write-Log "Could not restore FnMapping and LockMapping: $($_.Exception.Message)" -Warn; $problems++ }
+        catch { Write-Log "Could not restore FnMapping, LockMapping and ModifierLayout: $($_.Exception.Message)" -Warn; $problems++ }
 
         Invoke-ReleaseKeys 'after the removal'
         if ($problems -gt 0) {

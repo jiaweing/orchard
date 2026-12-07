@@ -136,6 +136,7 @@ internal sealed class RawDeviceRegistry : IDisposable
             canLock = FnProbe.CollectionReportsLock(caps);
         }
 
+        bool? throughDriver = id?.IsApple == true && type == User32.RIM_TYPEKEYBOARD ? OrchardDriverAbove(name) : false;
         return new RawDeviceInfo
         {
             Handle = handle,
@@ -148,43 +149,48 @@ internal sealed class RawDeviceRegistry : IDisposable
             CanReportFn = canFn,
             CanReportEject = canEject,
             CanReportLock = canLock,
-            ThroughOrchardDriver = id?.IsApple == true && type == User32.RIM_TYPEKEYBOARD && OrchardDriverAbove(name),
-            Complete = RawDeviceDetails.IsComplete(type, id?.IsApple == true, preparsedRead),
+            ThroughOrchardDriver = throughDriver == true,
+            Complete = RawDeviceDetails.IsComplete(type, id?.IsApple == true, preparsedRead, driverKnown: throughDriver is not null),
         };
     }
 
-    /// <summary>The parent (or grandparent) device node of this Raw Input device runs Orchard's keyboard driver, a version that swaps modifiers.</summary>
-    private static bool OrchardDriverAbove(string name)
+    /// <summary>
+    /// Whether the parent (or grandparent) device node of this Raw Input keyboard runs Orchard's keyboard driver in a version
+    /// that swaps modifiers (see <see cref="RawDeviceDetails.DriverAppliesLayout"/>); null when that cannot be read yet.
+    /// </summary>
+    private static bool? OrchardDriverAbove(string name)
     {
+        if (RawDeviceDetails.InstanceIdFromInterfacePath(name) is not { } instanceId)
+        {
+            return false; // not a device interface path: no driver of ours
+        }
+
         try
         {
-            if (RawDeviceDetails.InstanceIdFromInterfacePath(name) is not { } instanceId
-                || CfgMgr.CM_Locate_DevNodeW(out uint node, instanceId, 0) != CfgMgr.CR_SUCCESS)
+            if (CfgMgr.CM_Locate_DevNodeW(out uint node, instanceId, 0) != CfgMgr.CR_SUCCESS)
             {
-                return false;
+                return null; // still starting, or just gone
             }
 
+            var ancestors = new List<(string? Provider, string? Version)?>(2);
             for (int level = 0; level < 2; level++)
             {
                 if (CfgMgr.CM_Get_Parent(out uint parent, node, 0) != CfgMgr.CR_SUCCESS)
                 {
-                    return false;
+                    ancestors.Add(null);
+                    break;
                 }
 
-                if (string.Equals(CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverProvider), KeyboardDriverControl.DriverProvider, StringComparison.OrdinalIgnoreCase))
-                {
-                    return KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverVersion));
-                }
-
+                ancestors.Add((CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverProvider), CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverVersion)));
                 node = parent;
             }
+
+            return RawDeviceDetails.DriverAppliesLayout(ancestors);
         }
         catch (Exception ex) when (ex is ExternalException or ArgumentException)
         {
-            // Treat as Windows' own driver: the app then swaps the modifiers itself, as before driver 1.7.0.0.
+            return null; // read again with the next refresh
         }
-
-        return false;
     }
 
     private static string? GetName(nint handle)

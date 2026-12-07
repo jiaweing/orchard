@@ -123,6 +123,19 @@ static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance,
     if (ctx == NULL || InterlockedCompareExchange(&ctx->WatchStopping, 0, 0)) {
         return;
     }
+    /* 1.7.0.0: open the key again before reading it. Adding a driver package (pnputil) can delete and recreate
+       the service key with Parameters under it; a handle to the old key would never see the values written
+       into the new one (the installer writes them again after each package, the app when a setting changes). */
+    {
+        HKEY fresh = NULL;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY, &fresh) == ERROR_SUCCESS) {
+            HKEY old = ctx->ParametersKey;
+            ctx->ParametersKey = fresh;
+            if (old != NULL) {
+                RegCloseKey(old);
+            }
+        }
+    }
     ReadMode(ctx);
     /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
        None releases an added Left Ctrl at once (the installer uses this as its emergency stop). */
