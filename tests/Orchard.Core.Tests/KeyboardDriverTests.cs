@@ -1,4 +1,5 @@
 using Orchard.Core.Drivers;
+using Orchard.Core.Settings;
 
 namespace Orchard.Core.Tests;
 
@@ -56,6 +57,19 @@ public class KeyboardDriverTests
         string settingsC = File.ReadAllText(Path.Combine(root, "drivers", "keyboard", "src", "Driver.h"));
         Assert.Contains(KeyboardDriverSettings.ParametersKey.Replace(@"\", @"\\"), settingsC);
         Assert.Contains($"L\"{KeyboardDriverSettings.MappingValueName}\"", settingsC);
+        Assert.Contains($"L\"{KeyboardDriverSettings.LockValueName}\"", settingsC);
+        Assert.Contains($"L\"{KeyboardDriverSettings.ModifierLayoutValueName}\"", settingsC);
+
+        // The installer takes the same names as Orchard's setting, and the INF is the version that reads them.
+        string install = File.ReadAllText(Path.Combine(root, "drivers", "keyboard", "Install-OrchardKeyboardDriver.ps1"));
+        foreach (ModifierLayout layout in Enum.GetValues<ModifierLayout>())
+        {
+            Assert.Contains($"'{KeyboardDriverSettings.ToRegistryString(layout)}'", install);
+        }
+
+        Assert.Contains("-Name ModifierLayout", install);
+        var driverVer = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(root, "drivers", "keyboard", "OrchardKeyboard.inf")), @"DriverVer\s*=\s*[0-9/]+,([0-9.]+)");
+        Assert.True(KeyboardDriverSettings.AppliesModifierLayout(driverVer.Groups[1].Value), driverVer.Value);
 
         string inf = File.ReadAllText(Path.Combine(root, "drivers", "keyboard", "OrchardKeyboard.inf"));
         foreach (string id in KeyboardDriverSettings.HardwareIds.Concat(KeyboardDriverSettings.BluetoothHardwareIds))
@@ -88,7 +102,7 @@ public class KeyboardDriverTests
             KeyboardDriverScriptResult.SigningFailed, KeyboardDriverScriptResult.Conflict, KeyboardDriverScriptResult.Unsupported,
             KeyboardDriverScriptResult.NeedsAdmin, KeyboardDriverScriptResult.KeyboardNotOnUsb,
             KeyboardDriverScriptResult.DriverDidNotStart, KeyboardDriverScriptResult.NotConfirmed,
-            KeyboardDriverScriptResult.KeyStuck,
+            KeyboardDriverScriptResult.KeyStuck, KeyboardDriverScriptResult.OneConnectionOnly,
         ];
         var texts = codes.Select(c => KeyboardDriverScriptResult.Describe(c)).ToList();
         Assert.Equal(texts.Count, texts.Distinct().Count());

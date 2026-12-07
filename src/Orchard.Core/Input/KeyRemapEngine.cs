@@ -12,7 +12,8 @@ namespace Orchard.Core.Input;
 /// </summary>
 public sealed class KeyRemapEngine
 {
-    private readonly HashSet<ushort> physicalModifiers = [];
+    // Modifier vk from the hook -> the physical Apple key it came from (differs when the driver swapped it).
+    private readonly Dictionary<ushort, ushort> physicalModifiers = [];
 
     // Physical modifier vk -> the vk Orchard emitted for it when it went down.
     private readonly Dictionary<ushort, ushort> modifierMap = [];
@@ -49,6 +50,14 @@ public sealed class KeyRemapEngine
     /// <summary>Product ID of the Apple keyboard that produced the latest key (selects the top-row layout).</summary>
     public ushort? ActiveProductId { get; set; }
 
+    /// <summary>
+    /// The modifier swap the keyboard that produced the latest key already applies (the globe key driver's
+    /// ModifierLayout, driver 1.7.0.0), Native for every other keyboard. Orchard works out the physical key from it
+    /// and only changes what is still different from <see cref="KeyboardSettings.ModifierLayout"/>, so the driver's
+    /// swap is never undone or done twice: with both the same, modifier keys pass through as the real key presses.
+    /// </summary>
+    public ModifierLayout HardwareLayout { get; set; }
+
     public KeyboardSettings Settings => settings.Clone();
 
     public TopRowLayout ActiveTopRow => AppleDeviceCatalog.ResolveTopRow(ActiveProductId, settings.TopRow);
@@ -66,10 +75,16 @@ public sealed class KeyRemapEngine
         FnDown = down || fnStandIns.Count > 0;
     }
 
-    private bool IsFnStandIn(ushort vk) =>
-        (vk == VirtualKeys.F24 && settings.TreatF24AsFn) ||
-        (settings.FnSubstitute == FnSubstitute.RightOption && vk == VirtualKeys.RMenu) ||
-        (settings.FnSubstitute == FnSubstitute.RightCommand && vk == VirtualKeys.RWin);
+    /// <summary>The physical Apple key behind a hook vk: the driver's swap undone (each swap is its own inverse).</summary>
+    private ushort Physical(ushort vk) => MapModifier(vk, HardwareLayout);
+
+    private bool IsFnStandIn(ushort hookVk)
+    {
+        ushort vk = Physical(hookVk);
+        return (vk == VirtualKeys.F24 && settings.TreatF24AsFn) ||
+            (settings.FnSubstitute == FnSubstitute.RightOption && vk == VirtualKeys.RMenu) ||
+            (settings.FnSubstitute == FnSubstitute.RightCommand && vk == VirtualKeys.RWin);
+    }
 
     /// <summary>Eject key (from the Apple vendor or consumer HID report).</summary>
     public RemapResult Eject(bool down)
@@ -360,8 +375,9 @@ public sealed class KeyRemapEngine
                 return RemapResult.PassThrough;
             }
 
-            ushort mapped = MapModifier(vk, settings.ModifierLayout);
-            physicalModifiers.Add(vk);
+            ushort physical = Physical(vk);
+            ushort mapped = MapModifier(physical, settings.ModifierLayout);
+            physicalModifiers[vk] = physical;
             modifierMap[vk] = mapped;
             if (!emitted.ContainsKey(mapped))
             {
@@ -558,7 +574,7 @@ public sealed class KeyRemapEngine
     private MacModifiers Held()
     {
         MacModifiers m = MacModifiers.None;
-        foreach (ushort vk in physicalModifiers)
+        foreach (ushort vk in physicalModifiers.Values)
         {
             m |= vk switch
             {

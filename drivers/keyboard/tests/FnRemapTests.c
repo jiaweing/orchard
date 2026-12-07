@@ -2074,6 +2074,315 @@ TEST(Lock_ParseLockMode_Names)
     CHECK(strcmp(FnRemapModeName(FNREMAP_MAKE_MODE(FnRemapNone, 1)), "None") == 0);
 }
 
+/* --- The modifier swap (driver 1.7.0.0) ------------------------------------------------------- */
+
+/* What the swap should do to the modifier byte (bit n = usage 0xE0 + n). */
+static uint8_t SwappedMods(uint8_t m, int swap)
+{
+    int a = -1, b = -1, c = -1, d = -1;
+    uint8_t out = m;
+    if (swap == (int)FnRemapSwapCommandOption) { a = 3; b = 2; c = 7; d = 6; }
+    if (swap == (int)FnRemapSwapCommandControl) { a = 3; b = 0; c = 7; d = 4; }
+    if (a < 0) {
+        return m;
+    }
+    out = (uint8_t)(out & ~((1u << a) | (1u << b) | (1u << c) | (1u << d)));
+    if (m & (1u << a)) out |= (uint8_t)(1u << b);
+    if (m & (1u << b)) out |= (uint8_t)(1u << a);
+    if (m & (1u << c)) out |= (uint8_t)(1u << d);
+    if (m & (1u << d)) out |= (uint8_t)(1u << c);
+    return out;
+}
+
+static const int kSwaps[3] = { 0, (int)FnRemapSwapCommandOption, (int)FnRemapSwapCommandControl };
+
+TEST(Mods_Parse_UsbAndBluetoothLayouts)
+{
+    FNREMAP_LAYOUT layouts[3];
+    int t, i;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    layouts[2] = Parse0320();
+    for (t = 0; t < 3; t++) {
+        CHECK_EQ(layouts[t].HasModifiers, 1);
+        for (i = 0; i < 8; i++) {
+            CHECK_EQ(layouts[t].ModifierBit[i], (uint32_t)i); /* data byte 0, bit n = usage 0xE0 + n */
+        }
+    }
+}
+
+/* Every globe mode, both lock settings, every swap, all 256 modifier states, globe and the lock key up or down,
+   over the cable and over Bluetooth: the modifiers trade places, globe adds Left Ctrl after the swap, the lock
+   key adds Delete, and nothing else in the report changes. */
+TEST(Mods_Swap_EveryModeAndModifierState)
+{
+    FNREMAP_LAYOUT layouts[2];
+    uint8_t k = 0x0E;
+    int t, fi, lockNone, si, mods, fn, lock;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        for (fi = 0; fi < 3; fi++) {
+            FNREMAP_MODE fnMode = fi == 0 ? FnRemapLeftCtrl : fi == 1 ? FnRemapF24 : FnRemapNone;
+            for (lockNone = 0; lockNone < 2; lockNone++) {
+                for (si = 0; si < 3; si++) {
+                    FNREMAP_MODE m = FNREMAP_WITH_LAYOUT(FNREMAP_MAKE_MODE(fnMode, lockNone), kSwaps[si]);
+                    CHECK_EQ(FNREMAP_MOD_LAYOUT(m), kSwaps[si]);
+                    CHECK_EQ(FNREMAP_FN_MODE(m), fnMode);
+                    CHECK_EQ(FNREMAP_LOCK_DELETE(m), !lockNone);
+                    for (mods = 0; mods < 256; mods++) {
+                        for (fn = 0; fn < 2; fn++) {
+                            for (lock = 0; lock < 2; lock++) {
+                                uint8_t r[10], before[10], expectMods;
+                                int ret;
+                                MakeLockReport(r, (uint8_t)mods, &k, 1, fn, lock);
+                                memcpy(before, r, 10);
+                                ret = FnRemapApply(&layouts[t], m, r, 10);
+                                expectMods = SwappedMods((uint8_t)mods, kSwaps[si]);
+                                if (fn && fnMode == FnRemapLeftCtrl) expectMods |= 0x01;
+                                CHECK_EQ(r[1], expectMods);
+                                CHECK_EQ(r[3], 0x0E);
+                                CHECK_EQ(r[4], (lock && !lockNone) ? 0x4C
+                                                                    : (fn && fnMode == FnRemapF24 && t == 0) ? 0x73 : 0x00);
+                                CHECK_EQ(r[9], 0x00);
+                                CHECK_EQ(ret, memcmp(before, r, 10) != 0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Swap Command and Option: a lone tap of Option is a real Left GUI press and release in Windows (Start opens),
+   and Command is Alt; the keys Windows holds never include the physical ones. */
+TEST(Mods_LoneOptionTap_IsRealLeftGui)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t, i;
+    FNREMAP_MODE m = FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, FnRemapSwapCommandOption);
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        uint8_t r[10], tab = 0x2B;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        for (i = 0; i < 20; i++) {
+            MakeReport(r, 0x04, NULL, 0, 0); /* Left Option down */
+            CHECK_EQ(Send(&g, &layouts[t], m, &w, r), 0); /* nothing for the guard to watch */
+            CHECK_EQ(w.Down[0xE3], 1);
+            CHECK_EQ(w.Down[0xE2], 0);
+            CHECK_EQ(w.Report[1], 0x08);
+            MakeReport(r, 0x00, NULL, 0, 0);
+            Send(&g, &layouts[t], m, &w, r);
+            CHECK_EQ(WindowsAnyDown(&w), 0);
+        }
+        MakeReport(r, 0x08, &tab, 1, 0); /* Left Command + Tab = Alt + Tab */
+        Send(&g, &layouts[t], m, &w, r);
+        CHECK_EQ(w.Down[0xE2], 1); CHECK_EQ(w.Down[0xE3], 0); CHECK_EQ(w.Down[0x2B], 1);
+        MakeReport(r, 0x80, NULL, 0, 0); /* Right Command alone = Right Alt */
+        Send(&g, &layouts[t], m, &w, r);
+        CHECK_EQ(w.Down[0xE6], 1); CHECK_EQ(w.Down[0xE7], 0); CHECK_EQ(w.Down[0xE2], 0);
+        MakeReport(r, 0x40, NULL, 0, 0); /* Right Option alone = Right GUI */
+        Send(&g, &layouts[t], m, &w, r);
+        CHECK_EQ(w.Down[0xE7], 1); CHECK_EQ(w.Down[0xE6], 0);
+        MakeReport(r, 0x00, NULL, 0, 0);
+        Send(&g, &layouts[t], m, &w, r);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* Globe stays Left Ctrl in every layout, also when the physical Control key is swapped away; globe + the lock
+   key is still Ctrl + Delete; Shift is never touched. */
+TEST(Mods_GlobeAndLock_WithSwap)
+{
+    FNREMAP_LAYOUT l = ParseReal0320();
+    uint8_t r[10];
+    FNREMAP_MODE cc = FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, FnRemapSwapCommandControl);
+    FNREMAP_MODE co = FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, FnRemapSwapCommandOption);
+
+    MakeLockReport(r, 0x01, NULL, 0, 1, 0); /* physical Control + globe, Command/Control swapped */
+    CHECK_EQ(FnRemapApply(&l, cc, r, 10), 1);
+    CHECK_EQ(r[1], 0x09);                   /* Left GUI (from Control) + Left Ctrl (from globe) */
+    MakeLockReport(r, 0x08, NULL, 0, 1, 0); /* physical Command + globe */
+    CHECK_EQ(FnRemapApply(&l, cc, r, 10), 1);
+    CHECK_EQ(r[1], 0x01);                   /* Command is Ctrl and globe is Ctrl: one Left Ctrl */
+    MakeLockReport(r, 0x04, NULL, 0, 1, 1); /* Option + globe + lock, Command/Option swapped */
+    CHECK_EQ(FnRemapApply(&l, co, r, 10), 1);
+    CHECK_EQ(r[1], 0x09); CHECK_EQ(r[3], 0x4C); CHECK_EQ(r[9], 0x00);
+    MakeLockReport(r, 0x22, NULL, 0, 0, 0); /* both Shifts: as sent in every layout */
+    CHECK_EQ(FnRemapApply(&l, co, r, 10), 0);
+    CHECK_EQ(r[1], 0x22);
+    CHECK_EQ(FnRemapApply(&l, cc, r, 10), 0);
+    CHECK_EQ(r[1], 0x22);
+    MakeLockReport(r, 0x0C, NULL, 0, 0, 0); /* Command and Option together: still both, the swap changes nothing */
+    CHECK_EQ(FnRemapApply(&l, co, r, 10), 0);
+    CHECK_EQ(r[1], 0x0C);
+
+    /* Without all eight modifier fields the swap does nothing (globe and lock still work). */
+    l.HasModifiers = 0;
+    MakeLockReport(r, 0x04, NULL, 0, 1, 1);
+    CHECK_EQ(FnRemapApply(&l, co, r, 10), 1);
+    CHECK_EQ(r[1], 0x05); CHECK_EQ(r[3], 0x4C);
+    MakeLockReport(r, 0x04, NULL, 0, 0, 0);
+    CHECK_EQ(FnRemapApply(&l, co, r, 10), 0);
+    CHECK_EQ(r[1], 0x04);
+
+    /* Other reports are never touched. */
+    {
+        uint8_t battery[3] = { 0x90, 0x08, 0x04 };
+        FNREMAP_LAYOUT bt = ParseBluetooth0320();
+        CHECK_EQ(FnRemapApply(&bt, co, battery, sizeof(battery)), 0);
+        CHECK_EQ(battery[1], 0x08); CHECK_EQ(battery[2], 0x04);
+    }
+}
+
+/* The layout changes while keys are held (the app writes ModifierLayout): the resend moves a held modifier
+   to its new meaning at once, so nothing stays down; the guard's lost-release fix and the keys-up report work
+   with a swap; the poll only runs for globe and the lock key, never for a swapped modifier. */
+TEST(Mods_Guard_ChangeWhileHeld_LostRelease_KeysUp)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        const FNREMAP_LAYOUT* l = &layouts[t];
+        FNREMAP_MODE native = FnRemapLeftCtrl;
+        FNREMAP_MODE co = FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, FnRemapSwapCommandOption);
+        FNREMAP_MODE cc = FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, FnRemapSwapCommandControl);
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        uint8_t r[10], up[10], out[FNREMAP_GUARD_REPORT_BYTES];
+        uint32_t next = 0;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        MakeReport(up, 0, NULL, 0, 0);
+
+        MakeReport(r, 0x04, NULL, 0, 0); /* Left Option held, no swap: Alt */
+        Send(&g, l, native, &w, r);
+        CHECK_EQ(w.Down[0xE2], 1);
+        WindowsGets(&w, out, FnRemapGuardRemap(&g, l, co, out, sizeof(out)));
+        CHECK_EQ(w.Down[0xE2], 0); CHECK_EQ(w.Down[0xE3], 1); /* now Left GUI */
+        WindowsGets(&w, out, FnRemapGuardRemap(&g, l, cc, out, sizeof(out)));
+        CHECK_EQ(w.Down[0xE2], 1); CHECK_EQ(w.Down[0xE3], 0); /* Option is Alt again under Command/Control */
+        CHECK_EQ(FnRemapGuardRemap(&g, l, native, out, sizeof(out)), 0); /* same bytes: nothing to send */
+        CHECK_EQ(FnRemapGuardWantsPoll(&g, co), 0);
+        Send(&g, l, co, &w, up);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+
+        /* Globe + Option held under the swap, then every release is lost: two polls that agree fix it. */
+        MakeReport(r, 0x04, NULL, 0, 1);
+        CHECK_EQ(Send(&g, l, co, &w, r), FNREMAP_GUARD_FIRST_POLL_MS);
+        CHECK_EQ(w.Down[0xE0], 1); CHECK_EQ(w.Down[0xE3], 1);
+        CHECK_EQ(Poll(&g, l, co, &w, r, &next), 0);
+        CHECK_EQ(g.Trust, FnRemapTrustYes);
+        CHECK_EQ(Poll(&g, l, co, &w, up, &next), 0);
+        CHECK_EQ(Poll(&g, l, co, &w, up, &next), 10);
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+
+        /* Kill switch (globe None) while globe + Command are held under the swap: Ctrl goes, Alt stays. */
+        MakeReport(r, 0x08, NULL, 0, 1);
+        Send(&g, l, co, &w, r);
+        CHECK_EQ(w.Down[0xE0], 1); CHECK_EQ(w.Down[0xE2], 1);
+        WindowsGets(&w, out, FnRemapGuardRemap(&g, l, FNREMAP_WITH_LAYOUT(FnRemapNone, FnRemapSwapCommandOption), out,
+                                               sizeof(out)));
+        CHECK_EQ(w.Down[0xE0], 0); CHECK_EQ(w.Down[0xE2], 1);
+
+        /* Keys-up on stop or removal releases the swapped keys too. */
+        WindowsGets(&w, out, FnRemapGuardKeysUp(&g, l, 0, out, sizeof(out)));
+        CHECK_EQ(WindowsAnyDown(&w), 0);
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+/* Random sequences with random layout changes: Windows holds exactly the keyboard's keys with the modifiers
+   swapped, plus Ctrl while globe is down and Delete while the lock key is down. */
+TEST(Mods_RandomSequences_WindowsMatchesKeyboard)
+{
+    FNREMAP_LAYOUT layouts[2];
+    int t, step, i;
+    layouts[0] = ParseReal0320();
+    layouts[1] = ParseBluetooth0320();
+    for (t = 0; t < 2; t++) {
+        FNREMAP_GUARD g;
+        WINDOWS_VIEW w;
+        int swap = 0;
+        uint8_t mods = 0, keys[5], r[10], out[FNREMAP_GUARD_REPORT_BYTES];
+        int nkeys = 0, fn = 0, lock = 0;
+        memset(&w, 0, sizeof(w));
+        FnRemapGuardInit(&g);
+        for (step = 0; step < 20000; step++) {
+            uint8_t expect[256], em;
+            int ok = 1;
+            if (NextRand() % 10 == 0) {
+                swap = kSwaps[NextRand() % 3]; /* the app changed ModifierLayout: the driver resends */
+                WindowsGets(&w, out, FnRemapGuardRemap(&g, &layouts[t], FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, swap), out,
+                                                       sizeof(out)));
+            } else {
+                nkeys = (int)(NextRand() % 6);
+                fn = (NextRand() % 3) == 0;
+                lock = (NextRand() % 4) == 0;
+                mods = (uint8_t)(NextRand() & 0xFF);
+                for (i = 0; i < nkeys; i++) {
+                    keys[i] = (uint8_t)(4 + NextRand() % 0x60);
+                    if (keys[i] == 0x4C) keys[i] = 0x2A;
+                }
+                if (step % 7 == 6) { nkeys = 0; mods = 0; fn = 0; lock = 0; }
+                MakeLockReport(r, mods, keys, nkeys, fn, lock);
+                Send(&g, &layouts[t], FNREMAP_WITH_LAYOUT(FnRemapLeftCtrl, swap), &w, r);
+            }
+            memset(expect, 0, sizeof(expect));
+            em = SwappedMods(mods, swap);
+            for (i = 0; i < 8; i++) {
+                if (em & (1u << i)) expect[0xE0 + i] = 1;
+            }
+            for (i = 0; i < nkeys; i++) {
+                expect[keys[i]] = 1;
+            }
+            if (fn) expect[0xE0] = 1;
+            if (lock && nkeys < 6) expect[0x4C] = 1;
+            for (i = 0; i < 256; i++) {
+                if (expect[i] != w.Down[i]) ok = 0;
+            }
+            CHECK(ok);
+        }
+        CHECK_EQ(w.TranslateFailures, 0);
+    }
+}
+
+TEST(Mods_ParseModifierLayout_Names)
+{
+    CHECK_EQ(FnRemapParseModifierLayout(NULL), 0);
+    CHECK_EQ(FnRemapParseModifierLayout(""), 0);
+    CHECK_EQ(FnRemapParseModifierLayout("Native"), 0);
+    CHECK_EQ(FnRemapParseModifierLayout("None"), 0);
+    CHECK_EQ(FnRemapParseModifierLayout("0"), 0);
+    CHECK_EQ(FnRemapParseModifierLayout("SwapCommandOption"), FnRemapSwapCommandOption);
+    CHECK_EQ(FnRemapParseModifierLayout(" swapcommandoption "), FnRemapSwapCommandOption);
+    CHECK_EQ(FnRemapParseModifierLayout("2"), FnRemapSwapCommandOption);
+    CHECK_EQ(FnRemapParseModifierLayout("SwapCommandControl"), FnRemapSwapCommandControl);
+    CHECK_EQ(FnRemapParseModifierLayout("1"), FnRemapSwapCommandControl);
+    CHECK_EQ(FnRemapParseModifierLayout("SwapOptionCommand"), 0);
+    CHECK_EQ(FnRemapParseModifierLayout("a-very-long-value-that-is-not-a-layout-name"), 0);
+    CHECK_EQ(FnRemapModifierLayoutFromNumber(0), 0);
+    CHECK_EQ(FnRemapModifierLayoutFromNumber(1), FnRemapSwapCommandControl);
+    CHECK_EQ(FnRemapModifierLayoutFromNumber(2), FnRemapSwapCommandOption);
+    CHECK_EQ(FnRemapModifierLayoutFromNumber(3), 0);
+    CHECK(strcmp(FnRemapModifierLayoutName(FNREMAP_WITH_LAYOUT(FnRemapF24, FnRemapSwapCommandOption)), "SwapCommandOption") == 0);
+    CHECK(strcmp(FnRemapModifierLayoutName(FNREMAP_WITH_LAYOUT(FnRemapF24, FnRemapSwapCommandControl)), "SwapCommandControl") == 0);
+    CHECK(strcmp(FnRemapModifierLayoutName(FnRemapNone), "Native") == 0);
+    /* The swap does not change the globe and lock parts, and the globe name ignores it. */
+    CHECK_EQ(FNREMAP_FN_MODE(FNREMAP_WITH_LAYOUT(FNREMAP_MAKE_MODE(FnRemapNone, 1), FnRemapSwapCommandControl)), FnRemapNone);
+    CHECK_EQ(FNREMAP_LOCK_DELETE(FNREMAP_WITH_LAYOUT(FNREMAP_MAKE_MODE(FnRemapNone, 1), FnRemapSwapCommandControl)), 0);
+    CHECK_EQ(FNREMAP_MOD_LAYOUT(FNREMAP_WITH_LAYOUT(FNREMAP_WITH_LAYOUT(FnRemapF24, FnRemapSwapCommandControl), 0)), 0);
+    CHECK(strcmp(FnRemapModeName(FNREMAP_WITH_LAYOUT(FnRemapF24, FnRemapSwapCommandOption)), "F24") == 0);
+}
+
 int main(void)
 {
     RUN(Parse_MagicKeyboard0320_Layout);
@@ -2133,6 +2442,13 @@ int main(void)
     RUN(Lock_Guard_LostRelease_KillSwitch_KeysUp);
     RUN(Lock_RandomSequences_WindowsMatchesKeyboard);
     RUN(Lock_ParseLockMode_Names);
+    RUN(Mods_Parse_UsbAndBluetoothLayouts);
+    RUN(Mods_Swap_EveryModeAndModifierState);
+    RUN(Mods_LoneOptionTap_IsRealLeftGui);
+    RUN(Mods_GlobeAndLock_WithSwap);
+    RUN(Mods_Guard_ChangeWhileHeld_LostRelease_KeysUp);
+    RUN(Mods_RandomSequences_WindowsMatchesKeyboard);
+    RUN(Mods_ParseModifierLayout_Names);
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

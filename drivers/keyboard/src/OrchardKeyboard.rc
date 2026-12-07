@@ -2,8 +2,8 @@
 #include <winver.h>
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,6,0,0
-PRODUCTVERSION  1,6,0,0
+FILEVERSION     1,7,0,0
+PRODUCTVERSION  1,7,0,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Orchard"
             VALUE "FileDescription",  "Orchard keyboard driver (Apple Magic Keyboard Fn and lock keys, UMDF)"
-            VALUE "FileVersion",      "1.6.0.0"
+            VALUE "FileVersion",      "1.7.0.0"
             VALUE "InternalName",     "OrchardKeyboard"
             VALUE "LegalCopyright",   "Copyright (c) Orchard contributors. MIT licence."
             VALUE "OriginalFilename", "OrchardKeyboard.dll"
             VALUE "ProductName",      "Orchard"
-            VALUE "ProductVersion",   "1.6.0.0"
+            VALUE "ProductVersion",   "1.7.0.0"
         END
     END
     BLOCK "VarFileInfo"

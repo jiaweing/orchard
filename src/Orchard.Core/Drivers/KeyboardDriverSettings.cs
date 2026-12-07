@@ -36,8 +36,8 @@ public static class KeyboardDriverSettings
     public static readonly IReadOnlyList<string> HardwareIds = [@"USB\VID_05AC&PID_0320&MI_01"];
 
     /// <summary>
-    /// The Bluetooth keyboard collection the driver binds to after an install with <c>-Transport Bluetooth</c>
-    /// (driver 1.5.0.0; keep in step with OrchardKeyboard.inf). One transport per install.
+    /// The Bluetooth keyboard collection the driver binds to (driver 1.5.0.0; keep in step with OrchardKeyboard.inf).
+    /// Since Orchard 0.3.8 one install covers the cable and Bluetooth (see <c>-Transport</c> in docs/keyboard-driver.md).
     /// </summary>
     public static readonly IReadOnlyList<string> BluetoothHardwareIds = [@"HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0320&Col01"];
 
@@ -100,6 +100,72 @@ public static class KeyboardDriverSettings
             : LockKeyBehavior.Delete;
     }
 
+    /// <summary>
+    /// Driver 1.7.0.0: which modifier keys the driver swaps in the keyboard report. REG_SZ "Native" | "SwapCommandOption" |
+    /// "SwapCommandControl" (REG_DWORD 0 | 2 | 1 is also accepted); missing or unknown means Native (no swap). Same key as
+    /// <see cref="MappingValueName"/>. Older drivers ignore it.
+    /// </summary>
+    public const string ModifierLayoutValueName = "ModifierLayout";
+
+    /// <summary>The first driver version that applies <see cref="ModifierLayoutValueName"/>.</summary>
+    public static readonly Version ModifierLayoutSince = new(1, 7, 0, 0);
+
+    /// <summary>Whether a driver of this version (DEVPKEY_Device_DriverVersion, e.g. "1.7.0.0") swaps the modifiers itself.</summary>
+    public static bool AppliesModifierLayout(string? driverVersion) =>
+        Version.TryParse(driverVersion?.Trim(), out Version? v) && v >= ModifierLayoutSince;
+
+    public static string ToRegistryString(ModifierLayout layout) => layout switch
+    {
+        ModifierLayout.SwapCommandOption => "SwapCommandOption",
+        ModifierLayout.SwapCommandControl => "SwapCommandControl",
+        _ => "Native",
+    };
+
+    /// <summary>The <c>-FnMapping</c>, <c>-LockMapping</c> and <c>-ModifierLayout</c> arguments for Install-OrchardKeyboardDriver.ps1.</summary>
+    public static string InstallArguments(FnKeyMapping mapping, LockKeyBehavior lockKey, ModifierLayout layout) =>
+        InstallArguments(mapping, lockKey) + " -ModifierLayout " + ToRegistryString(layout);
+
+    /// <summary>
+    /// Reads ModifierLayout the way the driver does (FnRemapParseModifierLayout / FnRemapModifierLayoutFromNumber in
+    /// drivers/keyboard/src/FnRemap.c): "SwapCommandOption" or 2, "SwapCommandControl" or 1; anything else, or no value, Native.
+    /// </summary>
+    public static ModifierLayout ParseModifierLayout(object? value) => value switch
+    {
+        int n => ModifierLayoutFromNumber(unchecked((uint)n)),
+        uint n => ModifierLayoutFromNumber(n),
+        long n => ModifierLayoutFromNumber(unchecked((uint)n)),
+        string s => ParseModifierLayoutText(s),
+        _ => ModifierLayout.Native,
+    };
+
+    private static ModifierLayout ModifierLayoutFromNumber(uint n) => n switch
+    {
+        1 => ModifierLayout.SwapCommandControl,
+        2 => ModifierLayout.SwapCommandOption,
+        _ => ModifierLayout.Native,
+    };
+
+    private static ModifierLayout ParseModifierLayoutText(string text)
+    {
+        if (text.Length > 30)
+        {
+            return ModifierLayout.Native;
+        }
+
+        string t = text.Trim(' ', '\t');
+        if (t.Equals("SwapCommandOption", StringComparison.OrdinalIgnoreCase) || t == "2")
+        {
+            return ModifierLayout.SwapCommandOption;
+        }
+
+        if (t.Equals("SwapCommandControl", StringComparison.OrdinalIgnoreCase) || t == "1")
+        {
+            return ModifierLayout.SwapCommandControl;
+        }
+
+        return ModifierLayout.Native;
+    }
+
     private static FnKeyMapping FromNumber(uint n) => n switch
     {
         1 => FnKeyMapping.F24,
@@ -146,6 +212,9 @@ public static class KeyboardDriverScriptResult
     public const int NotConfirmed = 10;
     public const int KeyStuck = 11;
 
+    /// <summary>The install worked and was confirmed on one connection (cable or Bluetooth) but not on the other, which keeps Windows' own driver.</summary>
+    public const int OneConnectionOnly = 12;
+
     public static string Describe(int code, bool uninstall = false) => code switch
     {
         Ok => uninstall
@@ -159,7 +228,8 @@ public static class KeyboardDriverScriptResult
         Conflict => "Another keyboard driver or filter is bound to the Magic Keyboard. Remove it first.",
         Unsupported => "The keyboard driver needs Windows 11 on an x64 PC.",
         NeedsAdmin => "Administrator rights are needed.",
-        KeyboardNotOnUsb => "Connect the Magic Keyboard with a USB-C data cable first. For Bluetooth, run the install script with -Transport Bluetooth (see docs/keyboard-driver.md).",
+        KeyboardNotOnUsb => "The Magic Keyboard was not found on a USB-C data cable or over Bluetooth. Connect it one way, then install again.",
+        OneConnectionOnly => "Installed and confirmed on one connection only. The other connection keeps Windows' own driver; install again to add it. See the log in %ProgramData%\\Orchard\\keyboard-driver\\logs.",
         DriverDidNotStart => "Windows did not start the keyboard on the new driver, so it was undone. The log has Windows' reason.",
         NotConfirmed => "The install was not confirmed from the keyboard in time, so it was undone.",
         KeyStuck => "Left Ctrl stayed held after globe was released, so the driver was removed at once and the stuck keys were released. See the log in %ProgramData%\\Orchard\\keyboard-driver\\logs.",

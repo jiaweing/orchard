@@ -99,6 +99,8 @@ typedef struct REPORT_INFO {
     uint32_t ArrayF24Value;
     uint32_t ArrayEmptyValue;
     uint32_t ArrayRolloverValue;
+    uint32_t ModifierMask;      /* 1.7.0.0: which of usages 0xE0..0xE7 (bit n = 0xE0 + n) have a 1-bit field */
+    uint32_t ModifierBit[8];
 } REPORT_INFO;
 
 typedef struct PARSER {
@@ -197,6 +199,11 @@ static int HandleInput(PARSER* P, uint32_t Flags)
             for (i = 0; i < fields; i++) {
                 uint32_t usage = UsageAt(&P->Local, i);
                 uint32_t bit = start + i * size;
+                if (usage >= FNREMAP_USAGE_LEFT_CTRL && usage <= FNREMAP_USAGE_LEFT_CTRL + 7 && size == 1 &&
+                    (r->ModifierMask & (1u << (usage - FNREMAP_USAGE_LEFT_CTRL))) == 0) {
+                    r->ModifierMask |= 1u << (usage - FNREMAP_USAGE_LEFT_CTRL);
+                    r->ModifierBit[usage - FNREMAP_USAGE_LEFT_CTRL] = bit;
+                }
                 if (IsFnUsage(usage) && !r->HasFn && size <= 8) {
                     r->HasFn = 1;
                     r->FnUsage = usage;
@@ -432,6 +439,10 @@ int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAY
             Layout->DeleteKind = r->DeleteKind;
             Layout->DeleteBit = r->DeleteBit;
             Layout->ArrayDeleteValue = r->ArrayDeleteValue;
+            Layout->HasModifiers = r->ModifierMask == 0xFFu ? 1 : 0;
+            if (Layout->HasModifiers) {
+                memcpy(Layout->ModifierBit, r->ModifierBit, sizeof(Layout->ModifierBit));
+            }
             break;
         }
     }
@@ -515,6 +526,44 @@ static void AddKey(const FNREMAP_LAYOUT* Layout, uint8_t* Data, uint8_t Kind, ui
     /* no field for this usage: the key does nothing, as with Windows' own driver */
 }
 
+/* Modifier usage offsets from 0xE0 (HID Usage Tables, keyboard page). */
+#define MOD_LEFT_CTRL 0
+#define MOD_LEFT_ALT 2
+#define MOD_LEFT_GUI 3
+#define MOD_RIGHT_CTRL 4
+#define MOD_RIGHT_ALT 6
+#define MOD_RIGHT_GUI 7
+
+static int SwapPair(const FNREMAP_LAYOUT* Layout, uint8_t* Data, int A, int B)
+{
+    uint32_t a = GetBits(Data, Layout->ModifierBit[A], 1);
+    uint32_t b = GetBits(Data, Layout->ModifierBit[B], 1);
+    if (a == b) {
+        return 0;
+    }
+    SetBits(Data, Layout->ModifierBit[A], 1, b);
+    SetBits(Data, Layout->ModifierBit[B], 1, a);
+    return 1;
+}
+
+/* Swaps Command (GUI) with Option (Alt) or with Control, left with left and right with right. Returns 1 if
+   a bit changed. Does nothing without all eight modifier fields. */
+static int SwapModifiers(const FNREMAP_LAYOUT* Layout, uint8_t* Data, int Swap)
+{
+    int changed = 0;
+    if (!Layout->HasModifiers) {
+        return 0;
+    }
+    if (Swap == (int)FnRemapSwapCommandOption) {
+        changed |= SwapPair(Layout, Data, MOD_LEFT_GUI, MOD_LEFT_ALT);
+        changed |= SwapPair(Layout, Data, MOD_RIGHT_GUI, MOD_RIGHT_ALT);
+    } else if (Swap == (int)FnRemapSwapCommandControl) {
+        changed |= SwapPair(Layout, Data, MOD_LEFT_GUI, MOD_LEFT_CTRL);
+        changed |= SwapPair(Layout, Data, MOD_RIGHT_GUI, MOD_RIGHT_CTRL);
+    }
+    return changed;
+}
+
 int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length)
 {
     uint8_t* data;
@@ -529,6 +578,12 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
         return 0;
     }
 
+    /* The modifier swap (1.7.0.0) comes first, on the keys as pressed; globe's Left Ctrl below is added after
+       it, so globe is Left Ctrl in every layout. */
+    if (SwapModifiers(Layout, data, FNREMAP_MOD_LAYOUT(Mode))) {
+        changed = 1;
+    }
+
     /* The lock key (1.6.0.0): its consumer usage never goes up either (hidparse cannot translate 0x019E,
        see FnRemap.h), and unless the mode says otherwise it is forward Delete while it is held. */
     if (Layout->HasLock && GetBits(data, Layout->LockBit, 1) != 0) {
@@ -540,7 +595,7 @@ int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Repor
     }
 
     if (GetBits(data, Layout->FnBit, Layout->FnSize) == 0) {
-        return changed; /* Fn up (and no lock key): the report goes up exactly as the keyboard sent it */
+        return changed; /* Fn up: the report goes up as the keyboard sent it, apart from the swap and the lock key */
     }
 
     /* The Fn bit itself never goes up, in any mode (see FnRemap.h, "Why the Fn bit is cleared"): kbdhid
@@ -660,6 +715,54 @@ int FnRemapParseLockMode(const char* Text)
         return 1;
     }
     return 0; /* "Delete", "Del", "0", empty, or unknown */
+}
+
+int FnRemapModifierLayoutFromNumber(uint32_t Value)
+{
+    switch (Value) {
+    case 1: return (int)FnRemapSwapCommandControl;
+    case 2: return (int)FnRemapSwapCommandOption;
+    default: return 0;
+    }
+}
+
+int FnRemapParseModifierLayout(const char* Text)
+{
+    char trimmed[32];
+    size_t n = 0;
+    if (Text == NULL) {
+        return 0;
+    }
+    while (*Text == ' ' || *Text == '\t') {
+        Text++;
+    }
+    while (Text[n] && n < sizeof(trimmed) - 1) {
+        trimmed[n] = Text[n];
+        n++;
+    }
+    if (Text[n] != 0) {
+        return 0; /* longer than any valid name: no swap */
+    }
+    while (n > 0 && (trimmed[n - 1] == ' ' || trimmed[n - 1] == '\t')) {
+        n--;
+    }
+    trimmed[n] = 0;
+    if (EqualsNoCase(trimmed, "SwapCommandOption") || EqualsNoCase(trimmed, "2")) {
+        return (int)FnRemapSwapCommandOption;
+    }
+    if (EqualsNoCase(trimmed, "SwapCommandControl") || EqualsNoCase(trimmed, "1")) {
+        return (int)FnRemapSwapCommandControl;
+    }
+    return 0; /* "Native", "None", "0", empty, or unknown */
+}
+
+const char* FnRemapModifierLayoutName(FNREMAP_MODE Mode)
+{
+    switch (FNREMAP_MOD_LAYOUT(Mode)) {
+    case FnRemapSwapCommandOption: return "SwapCommandOption";
+    case FnRemapSwapCommandControl: return "SwapCommandControl";
+    default: return "Native";
+    }
 }
 
 /* ---------------------------------------------------------------------------------------------

@@ -154,7 +154,7 @@ foreach ($a in 'x64', 'arm64') {
     Check ((Test-Path $dll) -and $want -and ((Get-FileHash $dll -Algorithm SHA256).Hash -eq $want)) "prebuilt $a DLL matches package.json"
 }
 
-# 13. INF: USB exactly as in 1.4.0.0, Bluetooth (1.5.0.0) beside it; 1.6.0.0 changes only the DLL.
+# 13. INF: USB exactly as in 1.4.0.0, Bluetooth (1.5.0.0) beside it; 1.6.0.0 and 1.7.0.0 change only the DLL.
 $infPath = Join-Path $root 'OrchardKeyboard.inf'
 $infLines = [IO.File]::ReadAllLines($infPath)
 function Get-InfSections([string[]] $Lines) {
@@ -195,9 +195,9 @@ foreach ($suffix in '.NT', '.NT.HW', '.NT.Services', '.NT.Filters') {
     Check ((($sec["OrchardKeyboardBt_Install$suffix"]) -join '|') -eq (($usb14["OrchardKeyboard_Install$suffix"]) -join '|')) "Bluetooth [$suffix] the same as USB"
 }
 $driverVer = @($sec['Version'] | Where-Object { $_ -match '^DriverVer = ' })[0] -replace '^DriverVer = ', ''
-Check ($driverVer -eq $manifest.driverVer -and $driverVer -match ',1\.6\.0\.0$') "INF DriverVer ($driverVer) matches package.json"
+Check ($driverVer -eq $manifest.driverVer -and $driverVer -match ',1\.7\.0\.0$') "INF DriverVer ($driverVer) matches package.json"
 $rcText = Get-Content -Raw (Join-Path $root 'src\OrchardKeyboard.rc')
-Check ($rcText -match 'FILEVERSION\s+1,6,0,0' -and $rcText -match '"FileVersion",\s+"1\.6\.0\.0"') 'DLL version resource is 1.6.0.0 like the INF'
+Check ($rcText -match 'FILEVERSION\s+1,7,0,0' -and $rcText -match '"FileVersion",\s+"1\.7\.0\.0"') 'DLL version resource is 1.7.0.0 like the INF'
 
 # 13b. Driver 1.6.0.0: the lock key. The installer writes LockMapping (Delete by default), and every
 #      emergency stop (installer, window close, uninstall) turns the added Delete off with FnMapping.
@@ -211,7 +211,7 @@ Check ($emergency -match '"LockMapping", 1 /\* REG_SZ \*/') 'window-close emerge
 #     the installer), so a cable install never binds the Bluetooth keyboard.
 Check ($install -match "\[ValidateSet\('Auto', 'Usb', 'Bluetooth'\)\]" -and $install -match '\[string\] \$Transport = ''Auto''') '-Transport Auto|Usb|Bluetooth'
 Check ($install -match [regex]::Escape("if (`$Transport -ne 'Bluetooth' -and `$usbDevices.Count -gt 0) { `$Mode = 'Usb' }")) 'Auto and Usb take the cable'
-Check ($install -match [regex]::Escape("elseif (`$Transport -eq 'Bluetooth' -and `$btCollections.Count -gt 0) { `$Mode = 'Bluetooth' }")) 'Bluetooth only when asked for by name (the app runs Auto)'
+Check ($install -match [regex]::Escape("elseif (`$Transport -ne 'Usb' -and `$btCollections.Count -gt 0) { `$Mode = 'Bluetooth' }")) 'Auto and Bluetooth start over Bluetooth when there is no cable'
 Check ($install -match 'HID\\\{00001124-0000-1000-8000-00805F9B34FB\}_VID&0001004C_PID&\$_&COL01') 'installer knows the Bluetooth keyboard collection'
 Check ($uninstall -match 'HID\\\{00001124-0000-1000-8000-00805F9B34FB\}_VID&0001004C_PID&\$_&COL01' -and $uninstall -match '\$KeyboardIds \+ \$BluetoothKeyboardIds') 'uninstall checks the Bluetooth keyboard collection'
 Check ($uninstall -match "'MsHidUmdf'" -and $uninstall -match '/remove-device') 'uninstall resets a disconnected Bluetooth collection still on the Orchard stack'
@@ -248,14 +248,17 @@ Check ($p.TargetText -eq 'the Apple keyboard is typing over the cable' -and $p.O
 
 # 16. Driver 1.5.1.0 diagnostics (6 December: the Bluetooth check saw no key and could not say why).
 #     Before anything changes, Left Shift from the Apple keyboard over Bluetooth on Windows' own driver.
-$preTarget = '_vid&0001004c_pid&032[0-2]&col01#'
-Check ($install.Contains("`$pre.Run(60, '$preTarget', '$btOther')")) 'pre-install check uses the tested patterns'
+#     0.3.8: keys through an earlier Orchard Bluetooth driver (its ...&Col01&Col01 child) count as well.
+$preTarget = '_vid&0001004c_pid&032[0-2]&col01(#|&col\d\d)|vid_004c&pid_032[0-2]'
+Check ($install.Contains("`$target = '$preTarget'") -and $install.Contains("`$other = '$btOther'") -and $install.Contains('$pre.Run(60, $target, $other)')) 'pre-install check uses the tested patterns'
 Check ([regex]::IsMatch($original, $preTarget, $opt)) 'pre-install check: the collection Windows'' kbdhid reads'
-Check (-not [regex]::IsMatch($nested, $preTarget, $opt) -and -not [regex]::IsMatch($cable, $preTarget, $opt)) 'pre-install check: not the driver''s child, not the cable'
+Check ([regex]::IsMatch($nested, $preTarget, $opt)) 'pre-install check: also keys through an earlier Orchard driver'
+Check (-not [regex]::IsMatch($cable, $preTarget, $opt)) 'pre-install check: not the cable'
+Check ($install.Contains("`$target = 'vid_05ac&pid_032[0-2]'") -and $install.Contains("`$other = '_vid&0001004c_pid&032[0-2]'")) 'pre-check before adding the cable: cable target, Bluetooth the other'
 $preIdx = $install.IndexOf('Check the Apple keyboard types over Bluetooth now')
 $removeIdx = $install.IndexOf("Start-Step 'Remove the earlier Orchard keyboard driver'")
 Check ($preIdx -gt 0 -and $removeIdx -gt $preIdx) 'pre-install check runs before anything is removed or installed'
-Check ($install -match "Exit-With 8 'No key came from the Apple keyboard over Bluetooth in 60 seconds") 'no key before the install: exit 8, nothing changed'
+Check ($install -match 'No key came from the Apple keyboard \$where in 60 seconds' -and $install -match 'if \(\$why\.Code -eq 8\) \{ Exit-With 8 \(\$why\.Message') 'no key before the install: exit 8, nothing changed'
 $p = New-Object $P
 $p.KeyMake = 0x2A; $p.KeyVk = [OrchardKeyboardSetup.Keys]::LeftShift
 $p.Accept($Target, [uint16]0x2A, $Down, 100); $p.Accept($Target, [uint16]0x2A, $Up, 200)
@@ -266,15 +269,18 @@ $p.Accept($Bluetooth, [uint16]0x2A, $Down, 100); $p.Accept($Other, [uint16]0x2A,
 Check (-not $p.SawPress -and $p.AppleBluetoothEvents -eq 1 -and $p.OtherEvents -eq 1) 'pre-install probe: cable and other keyboards do not count'
 # Leftover values of an earlier run are cleared before the driver goes on, and the reader counts are logged.
 $clearIdx = $install.IndexOf('foreach ($d in @($devices)) { if ($d -and $d.InstanceId) { Clear-DriverValues $d.InstanceId } }')
-$pnpIdx = $install.IndexOf("Start-Step 'Add the driver package (pnputil /add-driver /install)'")
-Check ($clearIdx -gt 0 -and $pnpIdx -gt $clearIdx) 'earlier driver values cleared before pnputil'
+$pnpIdx = $install.IndexOf('$first = Install-OrchardPackage $stagedInf $Mode')
+$clear2Idx = $install.IndexOf('foreach ($d in $secondDevices) { if ($d -and $d.InstanceId) { Clear-DriverValues $d.InstanceId } }')
+$pnp2Idx = $install.IndexOf('$secondResult = Install-OrchardPackage $bothInf $Second -SecondConnection')
+Check ($clearIdx -gt 0 -and $pnpIdx -gt $clearIdx -and $clear2Idx -gt 0 -and $pnp2Idx -gt $clear2Idx) 'earlier driver values cleared before pnputil (both connections)'
+Check ($install.IndexOf("Start-Step 'Add the driver package (pnputil /add-driver /install)'") -gt $install.IndexOf('function Install-OrchardPackage')) 'pnputil runs inside Install-OrchardPackage'
 Check ($install -match "\`$_ -like 'Orchard\*'") 'only Orchard* values are cleared'
 Check (([regex]::Matches($install, 'Write-BluetoothReader \$iface\.InstanceId')).Count -eq 2) 'reader counts logged before and after the Bluetooth check'
 Check ($install -match "'OrchardTransport', 'OrchardBtReader', 'OrchardGuardStats', 'OrchardTrace'") '-Diagnostics prints OrchardBtReader'
 foreach ($v in 'noread', 'silent', 'failing', 'notreadabove', 'ok') { Check ($install -match "'$v' \{ Write-Log") "verdict '$v' explained" }
 # Calling the person back: beep and notification at both prompts, reminder beeps, a longer wait that
 # keeps the safety task out of the check.
-Check (([regex]::Matches($install, '(?m)^\s*Invoke-Attention ''Orchard: ')).Count -eq 2) 'beep and notification at the Shift and the globe prompt'
+Check (([regex]::Matches($install, '(?m)^\s*Invoke-Attention ''Orchard: ')).Count -eq 3) 'beep and notification at the Shift prompt, the globe prompt and the switch to the other connection'
 Check (([regex]::Matches($install, 'BeepEverySeconds = 20')).Count -eq 2) 'reminder beep every 20 s while waiting'
 Check ($null -ne [OrchardKeyboardSetup.Attention].GetMethod('Beep') -and (New-Object $P).BeepEverySeconds -eq 0) 'Attention.Beep exists; probes are silent unless asked'
 Check ($install -match 'ToastNotificationManager' -and $install -match 'ShowBalloonTip') 'notification: toast, tray balloon as fallback'
@@ -282,6 +288,39 @@ Check ($install -match [regex]::Escape('AddMinutes(10).AddSeconds([Math]::Max(0,
 $m = 0
 $summary = [OrchardKeyboardSetup.ConfirmProbe]::KeyboardSummary('_vid&0001004c_pid&032[0-2]&col01&col\d\d', [ref] $m)
 Check ($summary -match 'keyboard\(s\) in Raw Input|no Raw Input devices' -and $m -ge 0) "Raw Input keyboard list works without admin ($summary)"
+
+# 17. Orchard 0.3.8: one install for both connections (-Transport Auto). The first connection uses a package
+#     with its own model lines only; after it is confirmed, the second gets the full INF (both connections),
+#     signed with the same certificate before the private key is deleted. A failure there removes only the
+#     second package (uninstall -IfNotConfirmed with pendingTransport), so the keyboard always types.
+Check ($install -match 'function Wait-SecondConnection' -and $install -match 'UNPLUG THE USB-C CABLE' -and $install -match 'PLUG THE APPLE KEYBOARD INTO THIS PC') 'Auto asks to switch the keyboard to the other connection'
+Check ($install.Contains('Copy-Item -LiteralPath $inf -Destination $bothDir')) 'second package: the INF exactly as shipped'
+Check ($install.Contains('$signList += @{ Inf = $bothInf; Dir = $bothDir }') -and $install.Contains('foreach ($pkg in $signList)')) 'both catalogs signed with the one certificate'
+$signIdx = $install.IndexOf('foreach ($pkg in $signList)')
+$keyGoneIdx = $install.IndexOf("Write-Log 'Private key deleted")
+Check ($signIdx -gt 0 -and $keyGoneIdx -gt $signIdx) 'private key deleted only after both catalogs are signed'
+$confirm1Idx = $install.IndexOf('$keyName = Confirm-GlobeKey $Mode $iface')
+$phaseBIdx = $install.IndexOf('if ($confirmed -and $Second) {')
+Check ($confirm1Idx -gt 0 -and $phaseBIdx -gt $confirm1Idx -and $pnp2Idx -gt $phaseBIdx) 'second connection only after the first is confirmed'
+$pendingIdx = $install.IndexOf("`$state['pendingTransport'] = `$Second")
+$taskIdx = $install.IndexOf('Register-SafetyTask', $pendingIdx)
+Check ($pendingIdx -gt $phaseBIdx -and $taskIdx -gt $pendingIdx -and $pnp2Idx -gt $taskIdx) 'pendingTransport written and safety task armed before the second package'
+Check ($install.Contains('$undo = Invoke-Revert $secondWhy -SecondOnly') -and $install.Contains("if (`$SecondOnly) { `$arguments += ' -IfNotConfirmed' }")) 'second connection not confirmed: undo only it'
+Check ($install -match '\$exitCode = 12' -and $install -match "run the install again to add it") 'exit 12: confirmed on the first connection only'
+Check ($install.Contains("`$state['transports'] = @(`$Mode, `$Second)") -and $install.Contains("`$state['transports'] = @(`$Mode)")) 'state.json lists the confirmed connections'
+Check ($uninstall -match 'pendingTransport' -and $uninstall -match '\$removed = @\(\$all \| Where-Object \{ \$_ -ne \$keep \}\)') 'uninstall -IfNotConfirmed after a confirmed first connection removes only the second package'
+Check ($uninstall -match 'DriverDatabase\\DriverInfFiles\\\$keep' -and $uninstall -match 'Set-ItemProperty -Path \$ServiceKey -Name ImagePath') 'shared UMDF service file pointed back at the kept package'
+Check ($uninstall -match 'Leave pendingTransport and the task') 'a partial undo that did not finish runs again'
+Check ($uninstall.Contains('Remove-StaleNodes ($BluetoothKeyboardIds + $KeyboardIds)')) 'full uninstall resets stale nodes for both connections'
+Check ($install -match "`\$SwitchSeconds = \[Math\]::Max\(120, `\$ConfirmSeconds\)") 'at least two minutes to switch the keyboard over'
+
+# 18. Driver 1.7.0.0: the modifier layout. The installer writes ModifierLayout (Native by default); a swap
+#     adds no key, so the emergency stops leave it alone.
+Check ($install -match "\[ValidateSet\('Native', 'SwapCommandOption', 'SwapCommandControl'\)\]" -and $install -match '\[string\] \$ModifierLayout = ''Native''') '-ModifierLayout Native|SwapCommandOption|SwapCommandControl, default Native'
+Check ($install -match '-Name ModifierLayout -PropertyType String -Value \$ModifierLayout') 'installer writes ModifierLayout'
+Check ($install -notmatch "-Name ModifierLayout -PropertyType String -Value 'Native'") 'emergency stops do not touch ModifierLayout'
+$driverH = Get-Content -Raw (Join-Path $root 'src\Driver.h')
+Check ($driverH -match 'ORCHARD_MODIFIER_VALUE L"ModifierLayout"') 'the driver reads the same value name'
 
 Write-Host ("{0} checks, {1} failed" -f $script:checks, $script:failures)
 if ($script:failures -gt 0) { exit 1 }

@@ -17,7 +17,11 @@
     Works in Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER IfNotConfirmed
-    Do nothing (except remove the safety task) if state.json says the install was confirmed.
+    Do nothing (except remove the safety task) if state.json says the install was confirmed. If it was
+    confirmed for the first connection but state.json still names a pendingTransport (an Auto install
+    whose second connection was not confirmed), remove only the packages added after the confirmed one
+    (publishedName), reset the second connection's device nodes, point the driver service back at the
+    package that stays, and restore FnMapping and LockMapping. The first connection keeps its driver.
 
 .PARAMETER KeepLogs
     Keep the logs folder under the state folder.
@@ -160,17 +164,12 @@ catch {
 $state = $null
 if (Test-Path $statePath) { try { $state = Get-Content -Raw $statePath | ConvertFrom-Json } catch { } }
 
-if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -and $state.confirmed) {
-    Write-Log 'Install was confirmed; the safety net is not needed. Removing the task only.'
-    Unregister-SafetyTask
-    Exit-With 0
-}
-
-# 0. Stop the driver adding Left Ctrl right away: with FnMapping=None it re-sends the keyboard's last
-#    report without it, so nothing stays held while pnputil takes its time. Then, before Windows lets go
-#    of the keyboard, the driver itself sends an all-keys-up report.
 $parametersKey = Join-Path $ServiceKey 'Parameters'
-if (Test-Path $parametersKey) {
+# Stop the driver adding Left Ctrl right away: with FnMapping=None it re-sends the keyboard's last report
+# without it, so nothing stays held while pnputil takes its time. Then, before Windows lets go of the
+# keyboard, the driver itself sends an all-keys-up report.
+function Set-MappingNone {
+    if (-not (Test-Path $parametersKey)) { return }
     try { New-ItemProperty -Path $parametersKey -Name FnMapping -PropertyType String -Value 'None' -Force | Out-Null; Write-Log 'FnMapping set to None for the removal.' }
     catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" -Warn }
     # Driver 1.6.0.0: no added Delete from the lock key either (older drivers ignore the value).
@@ -184,6 +183,138 @@ function Invoke-ReleaseKeys([string] $When) {
     if (-not $interactive -or -not $script:Helper) { return }
     try { Write-Log ("Release stuck keys ($When): " + [OrchardKeyboardSetup.Keys]::ReleaseStuck()) } catch { Write-Log "Could not release keys: $($_.Exception.Message)" -Warn }
 }
+
+# Device nodes under these hardware IDs that still name the Orchard stack (MsHidUmdf, or WUDFRd as lower
+# filter): removed, so the next connection is detected afresh with whatever driver ranks best then.
+# Found through the registry, so a keyboard that is not connected right now is covered too.
+function Remove-StaleNodes([string[]] $HardwareIds) {
+    foreach ($hwKey in $HardwareIds) {
+        foreach ($inst in @(Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$hwKey" -ErrorAction SilentlyContinue)) {
+            $props = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
+            $service = if ($props -and $props.PSObject.Properties['Service']) { "$($props.Service)" } else { '' }
+            $lower = if ($props -and $props.PSObject.Properties['LowerFilters']) { @($props.LowerFilters) } else { @() }
+            if ($service -ne 'MsHidUmdf' -and -not ($lower -contains 'WUDFRd')) { continue }
+            $instanceId = "$hwKey\$($inst.PSChildName)"
+            Write-Log "$instanceId still names the Orchard stack (service $service); removing the device node so Windows sets it up again."
+            $code = Invoke-Program $pnputil "/remove-device `"$instanceId`"" 300
+            if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" -Warn; $script:problems++ }
+        }
+    }
+}
+
+# Waits until no present device under $Ids runs on one of the removed packages (or fails to start); after
+# 45 s the stragglers are removed and enumerated afresh. Needs the helper's device queries.
+function Wait-WindowsDriver([string[]] $Ids, [string[]] $Removed) {
+    [void](Invoke-Program $pnputil '/scan-devices' 300)
+    $deadline = (Get-Date).AddSeconds(120)
+    $retried = $false
+    $pending = @()
+    do {
+        Start-Sleep -Milliseconds 750
+        try {
+            $pending = @(Get-Devices $Ids | Where-Object { -not $_.Ok -or ($_.InfPath -and $Removed -contains $_.InfPath) })
+        }
+        catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
+        if ($pending.Count -gt 0 -and -not $retried -and (Get-Date) -gt $deadline.AddSeconds(-75)) {
+            # Still not settled after 45 s: remove the device node and let Windows enumerate it afresh.
+            foreach ($d in $pending) {
+                Write-Log "Re-enumerating $($d.InstanceId)"
+                [void](Invoke-Program $pnputil "/remove-device `"$($d.InstanceId)`"" 300)
+            }
+            [void](Invoke-Program $pnputil '/scan-devices' 300)
+            $retried = $true
+        }
+    } while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
+    $pending
+}
+
+if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -and $state.confirmed) {
+    $pendingTransport = if ($state.PSObject.Properties['pendingTransport'] -and $state.pendingTransport) { [string]$state.pendingTransport } else { '' }
+    $keep = if ($state.PSObject.Properties['publishedName'] -and $state.publishedName) { [string]$state.publishedName } else { '' }
+    if (-not $pendingTransport) {
+        Write-Log 'Install was confirmed; the safety net is not needed. Removing the task only.'
+        Unregister-SafetyTask
+        Exit-With 0
+    }
+    $all = @(Get-OrchardPackages)
+    if ($keep -and $all -contains $keep) {
+        # Auto install: the first connection was confirmed with package $keep; the second ($pendingTransport)
+        # was not. Take away only what was added for the second one.
+        Write-Log "The install was confirmed for its first connection ($keep) but not for $pendingTransport. Removing only what was added for $pendingTransport; the first connection keeps its driver."
+        Set-MappingNone
+        Invoke-ReleaseKeys 'before the removal'
+        Start-Step "Remove the package added for $pendingTransport"
+        $removed = @($all | Where-Object { $_ -ne $keep })
+        foreach ($p in $removed) {
+            Write-Log "pnputil /delete-driver $p /uninstall /force"
+            $code = Invoke-Program $pnputil "/delete-driver $p /uninstall /force" 900
+            if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil exit code $code for $p" -Warn; $problems++ }
+        }
+        if ($removed.Count -eq 0) { Write-Log "No package beyond $keep in the Driver Store (the second one was never added)." }
+        Stop-Step
+
+        # Both packages install the same UMDF service, and its ImagePath names the folder of the package
+        # installed last. If that was the one just removed, point it at the package that stays, or the
+        # first connection's driver would not load next time.
+        Start-Step 'Point the driver service at the package that stays'
+        $image = (Get-ItemProperty -Path $ServiceKey -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
+        if ($image -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables([string]$image)))) { Write-Log "Driver service file: $image (present)." }
+        else {
+            $folder = @((Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\DriverDatabase\DriverInfFiles\$keep" -Name Active -ErrorAction SilentlyContinue).Active)[0]
+            $dllPath = if ($folder) { Join-Path $env:SystemRoot "System32\DriverStore\FileRepository\$folder\OrchardKeyboard.dll" } else { $null }
+            if (-not $dllPath -or -not (Test-Path -LiteralPath $dllPath)) {
+                $found = @(Get-ChildItem (Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository') -Directory -Filter 'orchardkeyboard.inf_*' -ErrorAction SilentlyContinue |
+                        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'OrchardKeyboard.dll') })
+                $dllPath = if ($found.Count -eq 1) { Join-Path $found[0].FullName 'OrchardKeyboard.dll' } else { $null }
+            }
+            if ($dllPath) {
+                try { Set-ItemProperty -Path $ServiceKey -Name ImagePath -Value $dllPath -ErrorAction Stop; Write-Log "Driver service file pointed at $dllPath (package $keep)." }
+                catch { Write-Log "Could not set the driver service file: $($_.Exception.Message)" -Warn; $problems++ }
+            }
+            else { Write-Log "The driver file of $keep was not found in the Driver Store (service file was $image)." -Warn; $problems++ }
+        }
+        Stop-Step
+
+        $pendingIds = if ($pendingTransport -eq 'Bluetooth') { $BluetoothKeyboardIds } else { $KeyboardIds }
+        Start-Step "Check the keyboard over $pendingTransport is back on Windows' driver"
+        Remove-StaleNodes $pendingIds
+        if ($script:Helper) {
+            $left = @(Wait-WindowsDriver $pendingIds $removed)
+            foreach ($d in @(Get-Devices $pendingIds)) { Write-Log ("Interface {0}: {1}, driver {2}, service {3}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Service) }
+            if ($left.Count -gt 0) { Write-Log "The keyboard over $pendingTransport is not back on Windows' driver yet. Unplug it and plug it in again." -Warn; $problems++ }
+        }
+        else { [void](Invoke-Program $pnputil '/scan-devices' 300) }
+        Stop-Step
+
+        # The globe and lock key settings of the confirmed install (the removal set them to None).
+        $fn = if ($state.PSObject.Properties['fnMapping'] -and @('LeftCtrl', 'F24', 'None') -contains $state.fnMapping) { [string]$state.fnMapping } else { 'LeftCtrl' }
+        $lock = if ($state.PSObject.Properties['lockMapping'] -and @('Delete', 'None') -contains $state.lockMapping) { [string]$state.lockMapping } else { 'Delete' }
+        try {
+            if (-not (Test-Path $parametersKey)) { New-Item -Path $parametersKey -Force | Out-Null }
+            New-ItemProperty -Path $parametersKey -Name FnMapping -PropertyType String -Value $fn -Force | Out-Null
+            New-ItemProperty -Path $parametersKey -Name LockMapping -PropertyType String -Value $lock -Force | Out-Null
+            Remove-ItemProperty -Path $parametersKey -Name DiagTrace -ErrorAction SilentlyContinue
+            Write-Log "FnMapping=$fn and LockMapping=$lock restored for the first connection."
+        }
+        catch { Write-Log "Could not restore FnMapping and LockMapping: $($_.Exception.Message)" -Warn; $problems++ }
+
+        Invoke-ReleaseKeys 'after the removal'
+        if ($problems -gt 0) {
+            # Leave pendingTransport and the task (its start-up trigger) in place, so this runs again.
+            Write-Log "Finished with $problems problem(s); the safety task tries again at the next start-up." -Warn
+            Exit-With 1
+        }
+        $state.pendingTransport = $null
+        try { $state | ConvertTo-Json | Set-Content -Path $statePath -Encoding UTF8 } catch { Write-Log "Could not update state.json: $($_.Exception.Message)" -Warn }
+        Unregister-SafetyTask
+        Write-Log "Done: $pendingTransport is back on Windows' own driver; the first connection keeps the confirmed Orchard driver ($keep)."
+        Exit-With 0
+    }
+    Write-Log "state.json names no package to keep ('$keep' is not in the Driver Store); removing everything." -Warn
+}
+
+# 0. FnMapping and LockMapping off, keys up (see Set-MappingNone).
+Set-MappingNone
 Invoke-ReleaseKeys 'before the removal'
 
 # 1. Driver packages (this also takes the driver off the keyboard).
@@ -220,48 +351,18 @@ if (-not $KeepWinUsb) {
     Stop-Step
 }
 
-# 2b. Bluetooth keyboard collection that is not connected right now (for example the cable was plugged in
-#     to get typing back) and still names Orchard's stack: remove the device node, so the next Bluetooth
-#     connection is detected afresh with Windows' own keyboard driver. Found through the registry.
-Start-Step 'Check the Bluetooth keyboard collection'
-foreach ($pid_ in $Pids) {
-    $btKey = "HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$pid_&COL01"
-    foreach ($inst in @(Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$btKey" -ErrorAction SilentlyContinue)) {
-        $props = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
-        $service = if ($props -and $props.PSObject.Properties['Service']) { "$($props.Service)" } else { '' }
-        $lower = if ($props -and $props.PSObject.Properties['LowerFilters']) { @($props.LowerFilters) } else { @() }
-        if ($service -ne 'MsHidUmdf' -and -not ($lower -contains 'WUDFRd')) { continue }
-        $instanceId = "$btKey\$($inst.PSChildName)"
-        Write-Log "$instanceId still names the Orchard stack (service $service); removing the device node so Windows sets it up again."
-        $code = Invoke-Program $pnputil "/remove-device `"$instanceId`"" 300
-        if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" -Warn; $problems++ }
-    }
-}
+# 2b. Keyboard devices that are not connected right now (for example the cable was plugged in to get
+#     typing back, or an Auto install covered both connections) and still name Orchard's stack: remove
+#     the device node, so the next connection is detected afresh with Windows' own keyboard driver.
+#     Bluetooth keyboard collection and, since 0.3.8, the cable's keyboard interface.
+Start-Step 'Check the Bluetooth keyboard collection and the cable''s keyboard interface'
+Remove-StaleNodes ($BluetoothKeyboardIds + $KeyboardIds)
 Stop-Step
 
 # 3. Make sure the keyboard is back on Windows' own driver (needs the helper's device queries).
 if ($script:Helper) {
     Start-Step 'Check the keyboard is back on Windows'' driver'
-    [void](Invoke-Program $pnputil '/scan-devices' 300)
-    $deadline = (Get-Date).AddSeconds(120)
-    $retried = $false
-    $pending = @()
-    do {
-        Start-Sleep -Milliseconds 750
-        try {
-            $pending = @(Get-Devices ($KeyboardIds + $BluetoothKeyboardIds) | Where-Object { -not $_.Ok -or ($_.InfPath -and $packages -contains $_.InfPath) })
-        }
-        catch { Write-Log "Device query: $($_.Exception.Message)" -Warn }
-        if ($pending.Count -gt 0 -and -not $retried -and (Get-Date) -gt $deadline.AddSeconds(-75)) {
-            # Still not settled after 45 s: remove the device node and let Windows enumerate it afresh.
-            foreach ($d in $pending) {
-                Write-Log "Re-enumerating $($d.InstanceId)"
-                [void](Invoke-Program $pnputil "/remove-device `"$($d.InstanceId)`"" 300)
-            }
-            [void](Invoke-Program $pnputil '/scan-devices' 300)
-            $retried = $true
-        }
-    } while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
+    $pending = @(Wait-WindowsDriver ($KeyboardIds + $BluetoothKeyboardIds) $packages)
     try {
         foreach ($d in Get-Devices ($KeyboardIds + $BluetoothKeyboardIds + @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" }))) {
             Write-Log ("Interface {0}: {1}, driver {2}, service {3}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Service)

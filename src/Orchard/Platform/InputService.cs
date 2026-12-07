@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Orchard.Core.Battery;
+using Orchard.Core.Devices;
 using Orchard.Core.Hid;
 using Orchard.Core.Input;
 using Orchard.Core.Settings;
@@ -26,6 +27,7 @@ internal sealed class InputService : IDisposable
     private const int RawBufferSize = 16 * 1024;
     private const nuint GuardTimerId = 1;
     private const uint GuardTimerMs = 250;
+    private const nuint RefreshTimerId = 2;
 
     private readonly ConcurrentQueue<Action> commands = new();
     private readonly KeyDeviceCorrelator correlator = new();
@@ -36,6 +38,10 @@ internal sealed class InputService : IDisposable
     private readonly nint rawBuffer = Marshal.AllocHGlobal(RawBufferSize);
     private readonly ManualResetEventSlim started = new();
     private readonly Dictionary<nint, AppleKeyState> lastHidState = [];
+    private readonly InputDeviceRefreshSchedule refreshSchedule = new();
+
+    // The globe key driver's ModifierLayout (driver 1.7.0.0): already applied to keys from a keyboard on the driver.
+    private ModifierLayout driverLayout;
 
     private readonly KeyRemapEngine engine;
     private readonly KeyHookProcessor processor;
@@ -90,6 +96,17 @@ internal sealed class InputService : IDisposable
     {
         engine.Configure(settings);
         applyToAll = settings.ApplyToAllKeyboards;
+        driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
+    });
+
+    /// <summary>
+    /// Read every input device and the globe key driver's settings again: now, and once more when device changes have
+    /// settled. For after a driver install or removal, and the Keyboard tab's refresh.
+    /// </summary>
+    public void RefreshDevices() => Post(() =>
+    {
+        RefreshNow("requested");
+        ScheduleRefresh();
     });
 
     public void SetPaused(bool value) => Post(() =>
@@ -150,6 +167,7 @@ internal sealed class InputService : IDisposable
         hwnd = User32.CreateWindowEx(0, className, "Orchard", 0, 0, 0, 0, 0, User32.HWND_MESSAGE, 0, instance, 0);
 
         RegisterRawInput();
+        driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
         PrepareDevices();
         WarmUp();
         hook = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, hookProc, instance, 0);
@@ -175,6 +193,7 @@ internal sealed class InputService : IDisposable
 
         RunCommands();
         User32.KillTimer(hwnd, GuardTimerId);
+        User32.KillTimer(hwnd, RefreshTimerId);
         if (hook != 0)
         {
             User32.UnhookWindowsHookEx(hook);
@@ -296,6 +315,9 @@ internal sealed class InputService : IDisposable
                 case User32.WM_TIMER when wParam == (nint)GuardTimerId:
                     OnGuardTimer();
                     return 0;
+                case User32.WM_TIMER when wParam == (nint)RefreshTimerId:
+                    OnRefreshTimer();
+                    return 0;
                 case User32.WM_INPUT_DEVICE_CHANGE:
                     devices.Invalidate(lParam);
                     lastHidState.Remove(lParam);
@@ -308,6 +330,9 @@ internal sealed class InputService : IDisposable
                         devices.Get(lParam); // read it now, not in the hook
                     }
 
+                    // A keyboard that just arrived may not have answered every query yet, and a driver install
+                    // restarts it on another driver: read everything again once the changes settle.
+                    ScheduleRefresh();
                     DevicesChanged?.Invoke();
                     return 0;
             }
@@ -456,17 +481,51 @@ internal sealed class InputService : IDisposable
         }
     }
 
-    /// <summary>Apple keyboard or not, for a Raw Input device; also picks the top-row layout of that keyboard.</summary>
+    /// <summary>
+    /// Apple keyboard or not, for a Raw Input device; also picks the top-row layout of that keyboard and the modifier swap
+    /// its driver already applies.
+    /// </summary>
     private KeySource SourceOf(nint device)
     {
         RawDeviceInfo? info = devices.Get(device);
         if (info?.IsAppleKeyboard == true)
         {
             engine.ActiveProductId = info.Id?.ProductId;
+            engine.HardwareLayout = info.ThroughOrchardDriver ? driverLayout : ModifierLayout.Native;
             return KeySource.Apple;
         }
 
+        engine.HardwareLayout = ModifierLayout.Native;
         return applyToAll ? KeySource.Apple : KeySource.Other;
+    }
+
+    private void ScheduleRefresh()
+    {
+        long wait = refreshSchedule.Request(Environment.TickCount64);
+        User32.SetTimer(hwnd, RefreshTimerId, (uint)Math.Max(10, wait), 0);
+    }
+
+    private void OnRefreshTimer()
+    {
+        long now = Environment.TickCount64;
+        User32.KillTimer(hwnd, RefreshTimerId);
+        if (refreshSchedule.TakeDue(now))
+        {
+            RefreshNow("devices changed");
+        }
+        else if (refreshSchedule.RemainingMs(now) is { } wait)
+        {
+            User32.SetTimer(hwnd, RefreshTimerId, (uint)Math.Max(10, wait), 0);
+        }
+    }
+
+    /// <summary>Forget every cached device and read them all again, with the driver's ModifierLayout.</summary>
+    private void RefreshNow(string why)
+    {
+        devices.Clear();
+        driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
+        PrepareDevices();
+        Log($"Devices read again ({why}): {devices.Count} devices, driver modifier layout {driverLayout}");
     }
 
     private nint HookCallback(int nCode, nint wParam, nint lParam)

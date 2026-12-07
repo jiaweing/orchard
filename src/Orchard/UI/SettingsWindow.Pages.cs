@@ -22,7 +22,11 @@ internal sealed partial class SettingsWindow
     private FrameworkElement DevicesPage()
     {
         Button refresh = Btn("Refresh", "Btn");
-        refresh.Click += (_, _) => app.Rescan();
+        refresh.Click += (_, _) =>
+        {
+            app.Rescan();
+            app.RefreshInputDevices();
+        };
         refresh.HorizontalAlignment = HorizontalAlignment.Right;
         refresh.Height = 30;
         refresh.Padding = new Thickness(12, 0, 12, 0);
@@ -156,7 +160,7 @@ internal sealed partial class SettingsWindow
             [(ModifierLayout.SwapCommandControl, "Mac: Command = Ctrl, Control = Windows key"),
              (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
-            () => S.Keyboard.ModifierLayout, v => S.Keyboard.ModifierLayout = v, 380))),
+            () => S.Keyboard.ModifierLayout, v => { S.Keyboard.ModifierLayout = v; _ = SetDriverModifierLayoutAsync(v); }, 380))),
         Note("Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused."),
 
         Section("Globe key"),

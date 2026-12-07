@@ -157,6 +157,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         form?.RefreshFromSettings();
     }
 
+    public void RefreshInputDevices() => input.RefreshDevices();
+
     public void Rescan()
     {
         Task.Run(DeviceScanner.Scan).ContinueWith(

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Orchard.Core.Devices;
+using Orchard.Core.Drivers;
 using Orchard.Core.Hid;
 using Orchard.Native;
 
@@ -35,6 +36,15 @@ internal sealed class RawDeviceInfo : IDisposable
     /// <summary>This collection declares the lock key (Consumer 0x0C/0x19E) outside the keyboard collection.</summary>
     public bool CanReportLock { get; init; }
 
+    /// <summary>
+    /// The keyboard reaches Windows through Orchard's globe key driver (drivers/keyboard) 1.7.0.0 or later: the device
+    /// node above this collection runs it, so its ModifierLayout swap is already in the keys.
+    /// </summary>
+    public bool ThroughOrchardDriver { get; init; }
+
+    /// <summary>All details were read (see <see cref="RawDeviceDetails.IsComplete"/>); otherwise not cached.</summary>
+    public bool Complete { get; init; } = true;
+
     public void Dispose() => Decoder?.Dispose();
 }
 
@@ -42,6 +52,9 @@ internal sealed class RawDeviceInfo : IDisposable
 internal sealed class RawDeviceRegistry : IDisposable
 {
     private readonly Dictionary<nint, RawDeviceInfo> cache = [];
+
+    /// <summary>Number of devices whose details are cached.</summary>
+    public int Count => cache.Count;
 
     public RawDeviceInfo? Get(nint handle)
     {
@@ -56,7 +69,9 @@ internal sealed class RawDeviceRegistry : IDisposable
         }
 
         info = Load(handle);
-        if (info is not null)
+        // Read only part way (the device is still starting): use it this once and read it again next time. Such
+        // details never hold a decoder (that needs the preparsed data), so there is nothing to dispose.
+        if (info is { Complete: true })
         {
             cache[handle] = info;
         }
@@ -108,9 +123,10 @@ internal sealed class RawDeviceRegistry : IDisposable
         }
 
         HidDecoder? decoder = null;
-        bool canFn = false, canEject = false, canLock = false;
+        bool canFn = false, canEject = false, canLock = false, preparsedRead = false;
         if (type == User32.RIM_TYPEHID && id?.IsApple == true && GetBytes(handle, User32.RIDI_PREPARSEDDATA) is { Length: > 0 } preparsed)
         {
+            preparsedRead = true;
             decoder = HidDecoder.FromBytes(preparsed);
 
             // Only trust Fn/Eject from a collection whose descriptor declares them (runtime probe).
@@ -132,7 +148,43 @@ internal sealed class RawDeviceRegistry : IDisposable
             CanReportFn = canFn,
             CanReportEject = canEject,
             CanReportLock = canLock,
+            ThroughOrchardDriver = id?.IsApple == true && type == User32.RIM_TYPEKEYBOARD && OrchardDriverAbove(name),
+            Complete = RawDeviceDetails.IsComplete(type, id?.IsApple == true, preparsedRead),
         };
+    }
+
+    /// <summary>The parent (or grandparent) device node of this Raw Input device runs Orchard's keyboard driver, a version that swaps modifiers.</summary>
+    private static bool OrchardDriverAbove(string name)
+    {
+        try
+        {
+            if (RawDeviceDetails.InstanceIdFromInterfacePath(name) is not { } instanceId
+                || CfgMgr.CM_Locate_DevNodeW(out uint node, instanceId, 0) != CfgMgr.CR_SUCCESS)
+            {
+                return false;
+            }
+
+            for (int level = 0; level < 2; level++)
+            {
+                if (CfgMgr.CM_Get_Parent(out uint parent, node, 0) != CfgMgr.CR_SUCCESS)
+                {
+                    return false;
+                }
+
+                if (string.Equals(CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverProvider), KeyboardDriverControl.DriverProvider, StringComparison.OrdinalIgnoreCase))
+                {
+                    return KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverVersion));
+                }
+
+                node = parent;
+            }
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException)
+        {
+            // Treat as Windows' own driver: the app then swaps the modifiers itself, as before driver 1.7.0.0.
+        }
+
+        return false;
     }
 
     private static string? GetName(nint handle)

@@ -158,4 +158,114 @@ public class KeyboardDriverControlTests
         Assert.Equal(LockKeyBehavior.Delete, KeyboardDriverSettings.ParseLock(7));
         Assert.Equal("LockMapping", KeyboardDriverSettings.LockValueName);
     }
+
+    // Driver 1.7.0.0: the modifier layout the driver applies.
+
+    /// <summary>Mirrors FnRemapParseModifierLayout / FnRemapModifierLayoutFromNumber in drivers/keyboard/src/FnRemap.c.</summary>
+    [Theory]
+    [InlineData(null, ModifierLayout.Native)]
+    [InlineData("", ModifierLayout.Native)]
+    [InlineData("Native", ModifierLayout.Native)]
+    [InlineData("None", ModifierLayout.Native)]
+    [InlineData("0", ModifierLayout.Native)]
+    [InlineData("SwapCommandOption", ModifierLayout.SwapCommandOption)]
+    [InlineData(" swapcommandoption ", ModifierLayout.SwapCommandOption)]
+    [InlineData("2", ModifierLayout.SwapCommandOption)]
+    [InlineData("SwapCommandControl", ModifierLayout.SwapCommandControl)]
+    [InlineData("1", ModifierLayout.SwapCommandControl)]
+    [InlineData("SwapOptionCommand", ModifierLayout.Native)]
+    [InlineData("a-very-long-value-that-is-not-a-layout-name", ModifierLayout.Native)]
+    public void ModifierLayoutIsReadLikeTheDriver(string? value, ModifierLayout expected) =>
+        Assert.Equal(expected, KeyboardDriverSettings.ParseModifierLayout(value));
+
+    [Fact]
+    public void ModifierLayoutDwordIsReadLikeTheDriver()
+    {
+        Assert.Equal(ModifierLayout.Native, KeyboardDriverSettings.ParseModifierLayout(0));
+        Assert.Equal(ModifierLayout.SwapCommandControl, KeyboardDriverSettings.ParseModifierLayout(1));
+        Assert.Equal(ModifierLayout.SwapCommandOption, KeyboardDriverSettings.ParseModifierLayout(2));
+        Assert.Equal(ModifierLayout.Native, KeyboardDriverSettings.ParseModifierLayout(3));
+        Assert.Equal("ModifierLayout", KeyboardDriverSettings.ModifierLayoutValueName);
+    }
+
+    [Theory]
+    [InlineData(ModifierLayout.Native)]
+    [InlineData(ModifierLayout.SwapCommandOption)]
+    [InlineData(ModifierLayout.SwapCommandControl)]
+    public void ModifierLayoutRoundTrips_AndTheHelperTakesOnlyThoseNames(ModifierLayout layout)
+    {
+        string text = KeyboardDriverSettings.ToRegistryString(layout);
+        Assert.Equal(layout, KeyboardDriverSettings.ParseModifierLayout(text));
+        Assert.Equal("--set-modifier-layout " + text, KeyboardDriverControl.SetModifierLayoutArguments(layout));
+        Assert.True(KeyboardDriverControl.TryParseModifierLayoutArgument(text, out ModifierLayout parsed));
+        Assert.Equal(layout, parsed);
+        Assert.EndsWith(" -ModifierLayout " + text, KeyboardDriverControl.InstallArguments(FnKeyMapping.LeftCtrl, LockKeyBehavior.Delete, layout), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("swapcommandoption")]
+    [InlineData("2")]
+    [InlineData("Native; rm")]
+    public void ModifierLayoutHelperRejectsAnythingElse(string? argument) =>
+        Assert.False(KeyboardDriverControl.TryParseModifierLayoutArgument(argument, out _));
+
+    [Fact]
+    public void InstallArgumentsCarryAllThreeSettings() =>
+        Assert.Equal("-FnMapping F24 -LockMapping None -ModifierLayout SwapCommandOption",
+            KeyboardDriverControl.InstallArguments(FnKeyMapping.F24, LockKeyBehavior.Nothing, ModifierLayout.SwapCommandOption));
+
+    [Theory]
+    [InlineData("1.7.0.0", true)]
+    [InlineData("1.7.1.0", true)]
+    [InlineData("2.0.0.0", true)]
+    [InlineData("1.6.0.0", false)]
+    [InlineData("1.5.0.0", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("garbage", false)]
+    public void OnlyDriver17AndLaterSwapsTheModifiers(string? version, bool expected) =>
+        Assert.Equal(expected, KeyboardDriverSettings.AppliesModifierLayout(version));
+
+    // Orchard 0.3.8: one install covers the cable and Bluetooth.
+
+    [Theory]
+    [InlineData("""{"confirmed":true,"transports":["Usb","Bluetooth"]}""", "Usb,Bluetooth")]
+    [InlineData("""{"confirmed":true,"transports":["Bluetooth"]}""", "Bluetooth")]
+    [InlineData("""{"confirmed":true,"transports":"Usb"}""", "Usb")]
+    [InlineData("""{"confirmed":true,"transports":["usb","USB","Serial"]}""", "Usb")]
+    [InlineData("""{"confirmed":false,"transports":["Usb"]}""", null)]
+    [InlineData("""{"confirmed":true}""", null)]
+    [InlineData("""{"confirmed":true,"transports":[]}""", null)]
+    [InlineData("not json", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void TransportsComeFromTheConfirmedStateFile(string? json, string? expected)
+    {
+        IReadOnlyList<string>? transports = KeyboardDriverControl.ParseTransports(json);
+        Assert.Equal(expected, transports is null ? null : string.Join(",", transports));
+    }
+
+    [Fact]
+    public void StatusSaysWhichConnectionsAreCovered()
+    {
+        Assert.Equal("Installed and running, on the cable and over Bluetooth.",
+            KeyboardDriverControl.Describe(KeyboardDriverStatus.Running, true, ["Usb", "Bluetooth"]));
+        Assert.Contains("USB-C cable only", KeyboardDriverControl.Describe(KeyboardDriverStatus.Running, true, ["Usb"]), StringComparison.Ordinal);
+        Assert.Contains("Bluetooth only", KeyboardDriverControl.Describe(KeyboardDriverStatus.Running, false, ["Bluetooth"]), StringComparison.Ordinal);
+        Assert.Contains("Bluetooth only", KeyboardDriverControl.Describe(KeyboardDriverStatus.NotRunning, false, ["Bluetooth"]), StringComparison.Ordinal);
+        Assert.Equal("Installed and running.", KeyboardDriverControl.Describe(KeyboardDriverStatus.Running, true, null));
+        Assert.Equal("Not installed.", KeyboardDriverControl.Describe(KeyboardDriverStatus.NotInstalled, false, ["Usb"]));
+    }
+
+    [Fact]
+    public void ExitCodesForBothConnections()
+    {
+        Assert.Equal(12, KeyboardDriverScriptResult.OneConnectionOnly);
+        Assert.Contains("one connection only", KeyboardDriverScriptResult.Describe(KeyboardDriverScriptResult.OneConnectionOnly), StringComparison.Ordinal);
+        string notFound = KeyboardDriverScriptResult.Describe(KeyboardDriverScriptResult.KeyboardNotOnUsb);
+        Assert.Contains("Bluetooth", notFound, StringComparison.Ordinal);
+        Assert.DoesNotContain("-Transport", notFound, StringComparison.Ordinal);
+    }
 }

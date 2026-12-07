@@ -5,6 +5,8 @@
  * Parameters (REG_SZ "LeftCtrl" | "F24" | "None", or REG_DWORD 0 | 1 | 2). The driver watches the key,
  * so a change applies to the next report without restarting the keyboard. LockMapping (1.6.0.0, same key):
  * REG_SZ "Delete" (default, also when missing) | "None", or REG_DWORD 0 | 1: what the lock key does.
+ * ModifierLayout (1.7.0.0, same key): REG_SZ "Native" (default, also when missing) | "SwapCommandOption" |
+ * "SwapCommandControl", or REG_DWORD 0 | 2 | 1: which modifier keys trade places in the report.
  *
  * Diagnostics (under the device's hardware key): once per start, the report descriptor and where the Fn
  * bit was found; while running, OrchardGuardStats, the key-state guard's counters (polls, corrections of
@@ -52,6 +54,7 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
 {
     FNREMAP_MODE mode = FnRemapLeftCtrl;
     int lockNone = 0;
+    int swap = 0;
     DWORD number;
     char text[32];
     BOOL tooLong;
@@ -71,7 +74,15 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
     } else if (kind == 2) {
         lockNone = tooLong ? 0 : FnRemapParseLockMode(text);
     }
-    InterlockedExchange(&Context->Mode, (LONG)FNREMAP_MAKE_MODE(mode, lockNone));
+
+    /* 1.7.0.0: the modifier swap. Missing or unknown means no swap. */
+    kind = ReadSetting(Context, ORCHARD_MODIFIER_VALUE, &number, text, sizeof(text), &tooLong);
+    if (kind == 1) {
+        swap = FnRemapModifierLayoutFromNumber(number);
+    } else if (kind == 2) {
+        swap = tooLong ? 0 : FnRemapParseModifierLayout(text);
+    }
+    InterlockedExchange(&Context->Mode, (LONG)FNREMAP_WITH_LAYOUT(FNREMAP_MAKE_MODE(mode, lockNone), swap));
 
     /* Opt-in trace (report IDs, lengths and the Fn bit only): DWORD DiagTrace = 1. */
     {
@@ -187,12 +198,13 @@ VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context)
     if (l->Valid) {
         StringCchPrintfW(text, ARRAYSIZE(text),
                          L"report=0x%02X bits=%u fn=%u/%u usage=0x%08X leftctrl=%u f24=%hs array=%u x%u maxinput=%u "
-                         L"lock=%hs%u delete=%hs",
+                         L"lock=%hs%u delete=%hs mods=%hs",
                          l->ReportId, l->ReportBits, l->FnBit, l->FnSize, l->FnUsage, l->LeftCtrlBit,
                          l->F24Kind == FnRemapF24Array ? "array" : (l->F24Kind == FnRemapF24Bitmap ? "bitmap" : "none"),
                          l->ArrayBit, l->ArrayCount, l->MaxInputReportBytes,
                          l->HasLock ? "" : "none/", l->LockBit,
-                         l->DeleteKind == FnRemapF24Array ? "array" : (l->DeleteKind == FnRemapF24Bitmap ? "bitmap" : "none"));
+                         l->DeleteKind == FnRemapF24Array ? "array" : (l->DeleteKind == FnRemapF24Bitmap ? "bitmap" : "none"),
+                         l->HasModifiers ? "yes" : "no");
     } else {
         StringCchPrintfW(text, ARRAYSIZE(text), L"no Fn bit found; reports pass through unchanged (maxinput=%u)",
                          l->MaxInputReportBytes);
