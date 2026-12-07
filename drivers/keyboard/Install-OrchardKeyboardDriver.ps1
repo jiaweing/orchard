@@ -358,7 +358,9 @@ if ($Mode -eq 'Bluetooth') {
     Write-Log 'BEFORE THE INSTALL, ON THE APPLE KEYBOARD: press LEFT SHIFT once and let go, within 60 seconds. Nothing has been changed yet.' 'big'
     Invoke-Attention 'Orchard: press Left Shift on the Apple keyboard' 'Before the Bluetooth install: press Left Shift once within 60 seconds.'
     $pre.BeepEverySeconds = 20
-    $preResult = $pre.Run(60, '_vid&0001004c_pid&032[0-2]&col01#', 'vid_05ac&pid_032[0-2]')
+    # With an earlier Orchard Bluetooth driver already on the collection, its keys arrive under the
+    # driver's own child collection names (same pattern the after-install check uses), not col01#.
+    $preResult = $pre.Run(60, '_vid&0001004c_pid&032[0-2]&col01(#|&col\d\d)|vid_004c&pid_032[0-2]', 'vid_05ac&pid_032[0-2]')
     try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
     Write-Log ("Key events before the install (counts only): Apple keyboard over Bluetooth {0}, Apple keyboard over the cable {1}, other keyboards {2}; Left Shift pressed {3} time(s)." -f
         $pre.TargetEvents, $pre.AppleBluetoothEvents, $pre.OtherEvents, $pre.Presses)
@@ -368,7 +370,7 @@ if ($Mode -eq 'Bluetooth') {
         if ($pre.TargetEvents -gt 0) { Exit-With 8 'Keys came from the Apple keyboard over Bluetooth, but not Left Shift. Run this again and press Left Shift when asked. Nothing was changed.' }
         Exit-With 8 'No key came from the Apple keyboard over Bluetooth in 60 seconds (asleep, switched off, connected elsewhere, or not pressed). Press a key on it, check it types, and run this again. Nothing was changed.'
     }
-    Write-Log 'The Apple keyboard types over Bluetooth on Windows'' own driver.' 'ok'
+    Write-Log 'The Apple keyboard types over Bluetooth.' 'ok'
     Stop-Step
 }
 
