@@ -8,14 +8,18 @@ as **Left Ctrl** by default, or as **F24** so Orchard's Fn layer ("treat F24 as 
 Over **Bluetooth**, driver **1.5.0.0** puts the same user-mode DLL on the keyboard's Bluetooth HID
 collection in place of Windows' kbdhid, with the same Fn rewriting and guard. **Run live on 6 December
 2026: works over Bluetooth** (globe gives Left Ctrl through the driver, install confirmed and kept; see
-"What has been verified"). It is installed separately, with the cable unplugged (`-Transport
-Bluetooth`); see "Bluetooth" below. The cable path is unchanged from 1.4.0.0. One install covers one
-transport: after a Bluetooth install the cable runs on Windows' own driver, so globe does nothing over
-the cable until the cable install is run again.
+"What has been verified"). The cable path is unchanged from 1.4.0.0. Up to Orchard 0.3.7 one install
+covered one transport; **since Orchard 0.3.8 one install covers both** (the script asks you to plug in or
+unplug the cable half way; see "Modifier layout and both connections (driver 1.7.0.0)" below).
+`-Transport Usb` and `-Transport Bluetooth` still install one transport only.
 
 **Driver 1.6.0.0** (Orchard 0.3.7) also makes the **lock key** (top right, HID Consumer 0x019E) work: it
 becomes **forward Delete** (VK_DELETE, not Backspace), on whichever transport the driver is installed for.
-See "The lock key (driver 1.6.0.0)" below. **Not yet run live**: installing it needs the person at the
+See "The lock key (driver 1.6.0.0)" below. Installed and confirmed over Bluetooth on 7 December 2026.
+
+**Driver 1.7.0.0** (Orchard 0.3.8) also does the **modifier layout** in the report: Command swapped with
+Option (Command = Alt, Option = Windows key) or with Control, as set by the Keyboard tab's "Layout". Windows
+then gets real presses of the swapped keys. **Not yet run live**: installing it needs the person at the
 keyboard (see "Install").
 
 Files: `drivers/keyboard/` (driver source, INF, prebuilt x64 and ARM64 DLLs, install and uninstall
@@ -214,9 +218,74 @@ What 1.6.0.0 does, on the cable and over Bluetooth (both go through the same rep
 On the Touch ID models (PIDs 0x0321 and 0x0322, untested) the Touch ID key is the same usage, so it would
 become Delete as well; Windows cannot use their fingerprint sensor over this interface anyway.
 
-What this does not change: one install still covers one transport. After a Bluetooth install the cable runs
-on Windows' own driver (no globe, no lock key), and the reverse. Nothing in the INF's install sections or
-model lines changed; only the DLL (and its version) did.
+Nothing in the INF's install sections or model lines changed in 1.6.0.0; only the DLL (and its version) did.
+
+### Modifier layout and both connections (driver 1.7.0.0, Orchard 0.3.8)
+
+**Why in the driver.** Up to 0.3.7 Orchard swapped Command and Option with its keyboard hook: it swallowed the
+real key and sent the other one with `SendInput`. Apps that ignore injected input (Raycast bound to the Windows
+key) never saw a Windows key from Option, and injected keys can trip game anti-cheat. The driver already
+rewrites report 1, which carries the eight modifier bits (keyboard usages 0xE0 to 0xE7, data byte 0 on both
+transports), so it now swaps them there and Windows gets real key presses.
+
+**What the driver does.** `ModifierLayout` under the same Parameters key: `Native` (default, also missing or
+unknown values; REG_DWORD 0), `SwapCommandOption` (Command = Alt, Option = Windows key; DWORD 2) or
+`SwapCommandControl` (Command = Ctrl, Control = Windows key; DWORD 1), the names of Orchard's "Layout" setting.
+Left swaps with left and right with right. The swap comes first, on the keys as pressed; globe's Left Ctrl is
+added after it, so globe is Left Ctrl in every layout (with `SwapCommandControl` that means globe and Command
+both give Left Ctrl, and Orchard's Mac shortcuts cannot tell them apart). Shift is never touched. The swap adds
+no key, and every report carries the whole modifier state, so it cannot leave a key held; a change of the value
+re-sends the last report with the new layout, so a held modifier moves to its new meaning at once. The swap
+needs all eight modifier bits in the report the Fn bit is in (`mods=yes` in `OrchardFnLayout`); otherwise only
+it is skipped. A lone tap of the key that is now the Windows key is a real Windows key press and release, so
+Start opens.
+
+**What Orchard does.** It reads `ModifierLayout` (and follows changes within a second) and, for each Apple
+keyboard, whether the device node above it runs Orchard's driver 1.7.0.0 or later (driver provider and
+`DEVPKEY_Device_DriverVersion`). For such a keyboard it works out the physical key behind the driver's swap
+and changes only what is still different from its own setting: with both the same, modifier keys pass through
+untouched. Keyboards without the driver are swapped by the hook as before. Changing "Layout" on the Keyboard
+tab writes `ModifierLayout` through Orchard's elevated helper (`Orchard.exe --set-modifier-layout <name>`;
+Windows asks for permission); cancelled, Orchard makes up the difference itself. The install passes the
+setting as `-ModifierLayout`. **Right Option as Fn stays in Orchard**: Fn is Orchard's layer (Fn + arrows,
+Backspace, top row), whose output Orchard sends itself anyway, so moving only the key into the driver would
+gain nothing. Orchard recognises the physical Right Option behind the swap (it arrives as Right Windows with
+`SwapCommandOption`) and swallows it as before. The swap stays while Orchard is paused or closed; pick "As
+Windows sees it" to turn it off.
+
+**Settings that appear later.** Adding a driver package can recreate the service key without its Parameters
+key (the 7 December install ran with no values at all). Up to 1.6.0.0 a device that started then kept the
+defaults until it restarted. 1.7.0.0 looks for the key again every 2 seconds while it is missing or cannot be
+watched, and opens it again on every change, so values written afterwards apply at once. The installer writes
+the values before and after each package; Orchard's helpers create a missing Parameters key under an installed
+driver.
+
+**Both connections in one install.** With `-Transport Auto` (the default, what the Keyboard tab runs):
+
+1. The connection the keyboard uses now goes first (the cable when it is plugged in). Its package has only that
+   connection's model lines, so the keyboard on the other connection keeps Windows' own driver and keeps typing
+   (plug in the cable or switch over if typing stops). It is confirmed with globe as before; the safety task
+   and window-close stop cover it as before.
+2. Confirmed, the script asks you to **unplug the cable** (for Bluetooth) or **plug it in** (for the cable),
+   within 2 minutes (or `-ConfirmSeconds` if longer); Esc in the window skips this part. Over Bluetooth it first
+   checks the keyboard is paired at all (registry, since the cable keeps Bluetooth disconnected). Then the Left
+   Shift check proves the keyboard types over that connection on Windows' own driver.
+3. `state.json` gets `pendingTransport`, the safety task is armed again, and a second package goes on: the INF
+   exactly as shipped (both connections), signed in step 3 of the install with the same per-PC certificate
+   before its private key was deleted. Globe is confirmed over the second connection.
+4. Confirmed: `transports` lists both, the safety task is removed, exit code 0. Anything else (skipped, not
+   switched in time, not confirmed, a stuck key, the window closed, a restart) undoes **only the second
+   package**: the uninstall script with `-IfNotConfirmed` sees `pendingTransport`, removes every package but the
+   confirmed first one, resets the second connection's device nodes, points the shared UMDF service back at the
+   kept package (and puts the service key back if the removal took it), and restores `FnMapping`,
+   `LockMapping` and `ModifierLayout`. Exit code 12: confirmed on the first connection only.
+
+So the keyboard always types on both connections: with the confirmed driver on the first, with Windows' own or
+the confirmed driver on the second. A connection whose device node is not there at install time keeps
+Windows' driver until it is confirmed in step 3; a device node an earlier install left on the Orchard stack
+that is not connected now is removed first, so it cannot come back on an old, unconfirmed configuration.
+After a confirmed Auto install two Orchard packages stay in the Driver Store (one per connection, the same
+DLL); the uninstall removes both.
 
 ## How the signing works
 
@@ -250,8 +319,11 @@ refuses one that does not match.
 
 ## Install
 
-Needs: Windows 11 (x64 or ARM64), administrator rights, and the keyboard **plugged in with a USB-C data
-cable**.
+Needs: Windows 11 (x64 or ARM64), administrator rights, and the keyboard connected **with a USB-C data
+cable or over Bluetooth**, and you at the keyboard for the whole run. By default (`-Transport Auto`, also the
+Keyboard tab) one run sets up both connections: the steps below run for the connection in use now, then the
+script asks you to plug in or unplug the cable and repeats the Left Shift check and the globe confirmation
+for the other one (see "Modifier layout and both connections (driver 1.7.0.0)").
 
 From the repository (or Orchard's release folder), run (`-Diagnostics` is optional; it logs the
 driver's Fn trace and guard counts, no key codes, and is recommended until a live install has been
@@ -276,7 +348,7 @@ Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPol
    Ctrl), sends key-ups for Ctrl, Shift, Alt and Win, and removes the driver (exit code 11). It logs how
    many key events came over the cable, over Bluetooth and from other keyboards; if the keyboard types
    over Bluetooth instead of the cable, it says so. With `-FnMapping F24` the key is globe as F24; with
-   `None` it is the Control key.
+   `None` it is the left Control key (the left Command key with `-ModifierLayout SwapCommandControl`).
 4. Confirmed: the driver stays, and MI_00 is bound to Microsoft's WinUSB (`winusb.inf`) with
    `DeviceInterfaceGUIDs = {6E8F2A41-1D7B-4C1E-9B0A-0C4A5F0D3B21}`, which Orchard's battery reader
    opens. If MI_00 is already bound that way, nothing changes. Not confirmed in 90 seconds (or the
@@ -330,7 +402,9 @@ also stall on a busy PC. The script now:
 - shows its window again (restores and flashes it) for the confirmation if it was minimised or hidden.
 
 Options: `-FnMapping F24` (or `None`) to start with another mapping; `-LockMapping None` (driver 1.6.0.0)
-to keep the lock key doing nothing instead of Delete; `-ConfirmSeconds 300` for a longer
+to keep the lock key doing nothing instead of Delete; `-ModifierLayout SwapCommandOption` (or
+`SwapCommandControl`; default `Native`, driver 1.7.0.0) for the modifier swap in the driver, which the
+Keyboard tab passes from its "Layout" setting; `-ConfirmSeconds 300` for a longer
 confirmation wait (30 to 600, default 90; the safety task is moved out by the extra time); `-Force` to
 install despite another keyboard driver (not recommended); `-SkipWinUsb` to leave MI_00 alone;
 `-Diagnostics` to log the driver's report trace (report IDs, lengths and the Fn bit only) and guard
@@ -343,19 +417,20 @@ Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPol
 In the trace, a globe tap with the fix in place reads `int id=01 len=10 fn=1>0 LeftCtrl` (Fn arrived,
 did not go up to Windows) followed by `int id=01 len=10 fn=0>0 LeftCtrl` (the release).
 
-Exit codes: 0 installed and confirmed; 1 failed (undone); 2 DLL hash mismatch; 3 signing failed;
-4 another keyboard driver found; 5 not Windows 11 or not x64/ARM64; 6 needs admin; 8 keyboard not found
-(on the cable, or over Bluetooth for `-Transport Bluetooth`); 9 Windows did not start the driver
+Exit codes: 0 installed and confirmed (with `Auto`: on both connections); 1 failed (undone); 2 DLL hash
+mismatch; 3 signing failed; 4 another keyboard driver found; 5 not Windows 11 or not x64/ARM64; 6 needs
+admin; 8 keyboard not found (on the cable or over Bluetooth); 9 Windows did not start the driver
 (undone); 10 not confirmed in time (undone); 11 Left Ctrl stayed held after the release (driver removed
-at once, keys released).
+at once, keys released); 12 (`Auto`) confirmed on the first connection only, the second was skipped or
+undone.
 
-`-Transport`: `Auto` (default, also what the app's Keyboard tab runs) and `Usb` install for the cable,
-exactly as 1.4.0.0; with the keyboard on Bluetooth only they exit with code 8 and point to the
-Bluetooth preview. `Bluetooth` installs the Bluetooth driver and must be asked for by name. The
-package signed on the PC covers **one transport**: the installer drops the other transport's model lines
-from the INF before it builds the catalog, so a cable install never touches the Bluetooth keyboard and
-the reverse. A new install replaces the previous one, so switching between cable and Bluetooth means
-running the installer again.
+`-Transport`: `Auto` (default, also what the app's Keyboard tab runs) covers both connections, starting
+with the one in use now (the cable when it is plugged in; see "Modifier layout and both connections").
+`Usb` installs for the cable only, exactly as 1.4.0.0, and exits with code 8 when the keyboard is on
+Bluetooth only. `Bluetooth` installs for Bluetooth only (cable unplugged). For those two the package signed
+on the PC covers **one transport**: the installer drops the other transport's model lines from the INF
+before it builds the catalog, so a cable install never touches the Bluetooth keyboard and the reverse.
+Every install replaces the previous one.
 
 ### Install for Bluetooth (driver 1.5.0.0, run live on 6 December 2026)
 
@@ -409,6 +484,16 @@ The lock key (driver 1.6.0.0) reads `LockMapping` in the same key:
 | `None` (also `Off`, `Nothing`) | nothing (only its consumer bit is taken out, so no key sticks) |
 
 REG_DWORD 0 / 1 work too. Orchard.Core's `KeyboardDriverSettings.ParseLock` reads it the same way.
+
+The modifier layout (driver 1.7.0.0) reads `ModifierLayout` in the same key:
+
+| Value | Modifier keys |
+|---|---|
+| `Native` (default; also `None`, missing or unknown values) | as the keyboard sends them (Command = Windows key) |
+| `SwapCommandOption` | Command = Alt, Option = Windows key |
+| `SwapCommandControl` | Command = Ctrl, Control = Windows key |
+
+REG_DWORD 0 / 2 / 1 work too. Orchard.Core's `KeyboardDriverSettings.ParseModifierLayout` reads it the same way.
 
 ## Uninstall
 
@@ -495,9 +580,12 @@ keyboard collection. COL02 is only the battery report (0x90).
 
 ## Limits
 
-- **One transport per install.** After a Bluetooth install the cable has Windows' own driver (no globe,
-  no lock key), and after a cable install Bluetooth has. Run the installer again to switch. Bluetooth (1.5.0.0) has
-  had one confirmed live run so far; reconnects and sleep over Bluetooth are not yet tested.
+- **Both connections need you to switch the cable once during the install** (Orchard 0.3.8). Skipped or not
+  confirmed, the second connection keeps Windows' own driver until the install is run again. The
+  two-connection flow has not been run on the keyboard yet; Bluetooth has had confirmed live runs, reconnects
+  and sleep over Bluetooth are not yet tested.
+- With `SwapCommandControl` in the driver, globe and Command both give Left Ctrl, so Orchard's Mac shortcuts
+  treat globe as Command.
 - **Touch ID models untested.** PIDs 0x0321 and 0x0322 are in the INF (MI_01, the keyboard interface,
   as MagicFn uses for 0x0321). The driver reads each keyboard's own descriptor, and the confirmation
   step reverts the install if the keyboard does not type, but no Touch ID keyboard has been tried yet.
@@ -531,10 +619,12 @@ keyboard collection. COL02 is only the battery report (0x90).
 | Driver 1.5.0.0 Bluetooth path (`tests/BtHidTests.c`) | 11 tests, 46,538 checks (ASan): transport from the hardware ID (USB IDs keep the USB path; the driver's own `&Col01&Col01` child is not Bluetooth), the keyboard's real 416-byte SDP record (descriptor 189 bytes, country 0x21, HID 1.11), the keyboard-plus-guard descriptor gives the same Fn layout as the whole-device descriptor (Fn bit 65, 10-byte report), free guard report ID, malformed and fuzzed records and descriptors, globe as Left Ctrl both ways and long holds through the Bluetooth descriptor |
 | Driver 1.5.0.0 package | x64 and ARM64 warning-free; INF valid (InfVerif) in full and as the one-transport INFs the installer makes; setup-script tests 97/97 in PowerShell 5.1 and 7 (119/119 with the 0.3.3 installer additions: Left Shift pre-check, beep and notification, `-ConfirmSeconds` and the safety task, Bluetooth diagnostics), including: the USB install sections, model lines and WDF settings identical to 1.4.0.0, the cable package keeps only USB lines, Raw Input patterns for both transports |
 | Driver 1.5.0.0 over Bluetooth on real hardware | **Works, 6 December 2026** (A3203, Windows 11 26200.9974 x64, Secure Boot off, no test signing). Run 1 (01:22, log `install-20261206-012204.log`): installed and started (`open=0x00000000`), but no key at all reached the check because nobody was at the keyboard; undone by the safety task, PC left clean. Run 2 (02:55, log `install-20261206-025551.log`): pnputil 97 s, driver running on MsHidUmdf with the keyboard child OK; layout report 0x01, Fn bit 65, 10-byte report; `bluetooth descriptor=sdp guardreport=0xFE open=0x00000000`; at the confirmation 2 key events from the Apple keyboard over Bluetooth through the driver (cable 0, other keyboards 0), 1 press of Left Ctrl from globe; guard polls 1, poll failures 0, reader failures 0; **confirmed**, driver 1.5.0.0 stays installed, globe = Left Ctrl. Not yet: `OrchardTrace` was not written on that run (follow-up), the guard's GET_REPORT trust, reconnect and sleep. |
-
 | Driver 1.6.0.0: the lock key (`tests/FnRemapTests.c`) | 57 tests, 4,847,046 checks (ASan), BtHid 46,538 checks: the lock key found at bit 67 in the keyboard's own USB descriptor and in its Bluetooth descriptor (and bit 66 in the published dump), the key array and Delete's value (0x4C) found on both, including the Bluetooth array that stops at 0x65; lock press gives Delete down, release Delete up, over the cable and Bluetooth, through the kbdhid model with no failed translation, never Ctrl, never Backspace; Backspace alone byte for byte unchanged in every mode, Backspace + lock gives both; globe and Fn reports identical to 1.5.0.0 in every globe mode with either lock setting; globe + lock = Ctrl + Delete (F24 + Delete in F24 mode on the cable); six keys held: Delete waits; rollover kept; the old behaviour reproduced (lock bit passed up: a key typed while it is held sticks) and fixed; the guard releases a lost Delete after two agreeing polls; `LockMapping=None` re-sends without Delete at once; keys-up releases it; 2 x 2 x 10,000 random sequences keep Windows equal to the keyboard; `LockMapping` names; every modifier/button byte with random arrays in six modes |
 | Driver 1.6.0.0 package | x64 and ARM64 warning-free (`/W4 /WX`); INF valid (InfVerif `/w` and `/h`); setup-script tests 125/125 in PowerShell 5.1 and 7 (`-LockMapping`, `LockMapping=None` in every emergency stop, DLL version resource 1.6.0.0); app tests for `LockMapping` parsing and the `--set-lock-key` helper |
-| Driver 1.6.0.0 on real hardware | **not yet**: needs the person at the keyboard to install it (see "Install"). After the install, `OrchardFnLayout` should end in `lock=67 delete=array`. |
+| Driver 1.6.0.0 on real hardware | Installed and confirmed over Bluetooth on 7 December 2026 (globe confirmation; the lock key itself was not checked in a log). `OrchardFnLayout` should end in `lock=67 delete=array`. |
+| Driver 1.7.0.0: the modifier layout (`tests/FnRemapTests.c`) | 64 tests, 5,071,825 checks (ASan), BtHid 11 tests, 46,538 checks: all eight modifier bits found in the keyboard's own USB descriptor, its Bluetooth descriptor and the published dump; every globe mode x lock setting x layout x 256 modifier states x globe and lock up or down, over the cable and Bluetooth: the modifiers trade places left with left and right with right, globe adds Left Ctrl after the swap, the lock key adds Delete, nothing else changes; a lone Option tap is a real Left GUI press and release; Command + Tab is Alt + Tab; Shift untouched; no swap without all eight bits; other reports untouched; a layout change while a modifier is held moves it at once (resend), the lost-release guard and the kill switch with the swap, keys-up releases swapped keys; 2 x 20,000 random sequences with random layout changes keep Windows equal to the keyboard with the swap; `ModifierLayout` names |
+| Driver 1.7.0.0 package and install | x64 and ARM64 warning-free (`/W4 /WX`), DLL version 1.7.0.0; InfVerif `/w` and `/h` valid on the full INF (the both-connections package) and on both one-connection INFs, run by the setup-script tests; setup-script tests 177/177 in PowerShell 5.1 and 7 (two-connection flow and its order, partial undo of the second package, the shared UMDF service key kept, settings written before and after each package, the confirmation key under the Command/Control swap, `-ModifierLayout`, the 2-second settings retry); app tests (402 in Orchard.Core): no double swap for every driver layout and setting, Right Option as Fn and Command shortcuts behind the swap, `ModifierLayout` parsing and helper, install state transports, device refresh |
+| Driver 1.7.0.0 on real hardware | **not yet**: needs the person at the keyboard (see "Install"). After the install `OrchardFnLayout` should end in `mods=yes`. |
 | hidparse and the lock key | this PC's `hidparse.sys` 10.0.26100.9974 read with `dumpbin`: the consumer table has eight entries, none 0x019E (see "The lock key") |
 
 Facts the design relies on come from: the A3203 capability dump published by OpenMagicKeyboard

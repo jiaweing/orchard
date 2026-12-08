@@ -29,8 +29,19 @@ What has been checked, and how.
   Magic Keyboard with USB-C the globe key driver 1.6.0.0 does it in the keyboard report (Delete down and up over
   the cable and Bluetooth, Backspace, globe and Fn unchanged; driver tests in
   [keyboard-driver.md](keyboard-driver.md)), and a Delete from the driver passes through Orchard untouched. The
-  `LockMapping` value is read exactly as the driver reads it. Driver 1.6.0.0 has not been installed on the
-  keyboard yet.
+  `LockMapping` value is read exactly as the driver reads it. Driver 1.6.0.0 was installed and confirmed over
+  Bluetooth on 7 December 2026 (globe confirmation only; the lock key was not checked in a log).
+- Modifier layout in the globe key driver (1.7.0.0, Orchard 0.3.8): the driver swaps Command with Option or
+  Control in the keyboard report (every globe mode, lock setting and all 256 modifier states, over the cable and
+  Bluetooth, through a model of Windows' keyboard driver). Orchard never swaps a key the driver already swapped,
+  for every combination of driver layout and setting; a lone Option tap and Command + Tab pass through as the
+  real keys; Command shortcuts and Right Option as Fn still go by the physical key. The `ModifierLayout` value
+  is read exactly as the driver reads it. Not yet installed on the keyboard.
+- Device refresh: after a device change or Orchard's own driver install, Orchard reads its devices again once
+  the changes settle; details read while a keyboard is still starting are read again (at most once a second).
+- One install for the cable and Bluetooth (Orchard 0.3.8): the install script's two-connection flow, the
+  partial undo that keeps the first connection's driver, and InfVerif on the full INF and both one-connection
+  INFs are checked by the setup-script tests; the flow has not been run on the keyboard yet.
 - Battery: report 0x90 and descriptor parsing, alerts, tooltip text, battery panel placement.
 - Trackpad: driver status, install and remove exit codes, driver settings encoding, battery replies, gesture
   presets and their registry and system settings mapping.
