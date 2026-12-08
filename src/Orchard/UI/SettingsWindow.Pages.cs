@@ -161,11 +161,11 @@ internal sealed partial class SettingsWindow
              (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
             () => S.Keyboard.ModifierLayout, v => { S.Keyboard.ModifierLayout = v; _ = SetDriverModifierLayoutAsync(v); }, 380))),
-        Note("Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused."),
+        Note("Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused. With the globe key driver installed on the Magic Keyboard with USB-C, the driver swaps the keys itself: Windows gets real key presses, so apps that ignore Orchard's keys see them too, and the swap stays while Orchard is paused. Changing the layout then asks for administrator permission."),
 
         Section("Globe key"),
         Card(globe, Row("Globe key acts as", "Fn layer sends F24, which Orchard turns into Fn.", globeMapping)),
-        Note("Installing asks for administrator permission. Then press and release globe on its own on the Apple keyboard within 90 seconds to keep the driver; otherwise it removes itself, and it also removes itself at once if Ctrl stays held."),
+        Note("Installing asks for administrator permission and sets up the cable and Bluetooth in one go. Follow the PowerShell window: press globe on its own when it asks (within 90 seconds), then plug in or unplug the cable for the other connection and press globe again. A step that is not confirmed undoes itself, and it is undone at once if Ctrl stays held."),
 
         Section("Top row and Fn"),
         Card(

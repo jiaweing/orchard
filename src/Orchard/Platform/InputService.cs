@@ -43,6 +43,12 @@ internal sealed class InputService : IDisposable
     // The globe key driver's ModifierLayout (driver 1.7.0.0): already applied to keys from a keyboard on the driver.
     private ModifierLayout driverLayout;
 
+    // Re-read the driver's ModifierLayout every this many guard ticks (1 s).
+    private const int DriverLayoutEveryTicks = 4;
+    private const int MaxIncompleteRetries = 5;
+    private int guardTicks;
+    private int incompleteRetries;
+
     private readonly KeyRemapEngine engine;
     private readonly KeyHookProcessor processor;
     private Thread? thread;
@@ -332,6 +338,7 @@ internal sealed class InputService : IDisposable
 
                     // A keyboard that just arrived may not have answered every query yet, and a driver install
                     // restarts it on another driver: read everything again once the changes settle.
+                    incompleteRetries = 0;
                     ScheduleRefresh();
                     DevicesChanged?.Invoke();
                     return 0;
@@ -526,6 +533,31 @@ internal sealed class InputService : IDisposable
         driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
         PrepareDevices();
         Log($"Devices read again ({why}): {devices.Count} devices, driver modifier layout {driverLayout}");
+
+        // A keyboard still starting (its driver not known yet): once more after the settle time, a few times at most.
+        if (devices.HasIncomplete && incompleteRetries < MaxIncompleteRetries)
+        {
+            incompleteRetries++;
+            ScheduleRefresh();
+        }
+        else
+        {
+            incompleteRetries = 0;
+        }
+    }
+
+    /// <summary>
+    /// The globe key driver's ModifierLayout as the registry has it now. The Keyboard tab, the install script or the uninstall
+    /// can change it while Orchard runs; the driver applies a change within a moment, so Orchard follows within a second.
+    /// </summary>
+    private void FollowDriverLayout()
+    {
+        ModifierLayout now = KeyboardDriverClient.ReadDriverModifierLayout();
+        if (now != driverLayout)
+        {
+            Log($"Driver modifier layout changed: {driverLayout} -> {now}");
+            driverLayout = now;
+        }
     }
 
     private nint HookCallback(int nCode, nint wParam, nint lParam)
@@ -593,6 +625,11 @@ internal sealed class InputService : IDisposable
     private void OnGuardTimer()
     {
         long now = Environment.TickCount64;
+        if (++guardTicks % DriverLayoutEveryTicks == 0)
+        {
+            FollowDriverLayout();
+        }
+
         if (!paused)
         {
             IReadOnlyList<KeyOutput> missed = guard.CheckOnTimer(engine, now);

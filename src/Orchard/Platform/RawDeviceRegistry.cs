@@ -42,8 +42,11 @@ internal sealed class RawDeviceInfo : IDisposable
     /// </summary>
     public bool ThroughOrchardDriver { get; init; }
 
-    /// <summary>All details were read (see <see cref="RawDeviceDetails.IsComplete"/>); otherwise not cached.</summary>
+    /// <summary>All details were read (see <see cref="RawDeviceDetails.IsComplete"/>); otherwise read again later.</summary>
     public bool Complete { get; init; } = true;
+
+    /// <summary>When the details were read (Environment.TickCount64).</summary>
+    public long LoadedAt { get; init; }
 
     public void Dispose() => Decoder?.Dispose();
 }
@@ -56,6 +59,9 @@ internal sealed class RawDeviceRegistry : IDisposable
     /// <summary>Number of devices whose details are cached.</summary>
     public int Count => cache.Count;
 
+    /// <summary>Some cached device was read only part way (see <see cref="RawDeviceDetails.IsComplete"/>).</summary>
+    public bool HasIncomplete => cache.Values.Any(i => !i.Complete);
+
     public RawDeviceInfo? Get(nint handle)
     {
         if (handle == 0)
@@ -63,15 +69,22 @@ internal sealed class RawDeviceRegistry : IDisposable
             return null;
         }
 
+        long now = Environment.TickCount64;
         if (cache.TryGetValue(handle, out RawDeviceInfo? info))
         {
-            return info;
+            // Read only part way (the device is still starting): kept, so the hook does not read it on every key,
+            // and read again at most every RawDeviceDetails.RetryIncompleteMs.
+            if (!RawDeviceDetails.ShouldReload(info.Complete, info.LoadedAt, now))
+            {
+                return info;
+            }
+
+            cache.Remove(handle);
+            info.Dispose();
         }
 
-        info = Load(handle);
-        // Read only part way (the device is still starting): use it this once and read it again next time. Such
-        // details never hold a decoder (that needs the preparsed data), so there is nothing to dispose.
-        if (info is { Complete: true })
+        info = Load(handle, now);
+        if (info is not null)
         {
             cache[handle] = info;
         }
@@ -99,7 +112,7 @@ internal sealed class RawDeviceRegistry : IDisposable
 
     public void Dispose() => Clear();
 
-    private static RawDeviceInfo? Load(nint handle)
+    private static RawDeviceInfo? Load(nint handle, long now)
     {
         string? name = GetName(handle);
         if (name is null)
@@ -151,6 +164,7 @@ internal sealed class RawDeviceRegistry : IDisposable
             CanReportLock = canLock,
             ThroughOrchardDriver = throughDriver == true,
             Complete = RawDeviceDetails.IsComplete(type, id?.IsApple == true, preparsedRead, driverKnown: throughDriver is not null),
+            LoadedAt = now,
         };
     }
 

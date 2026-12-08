@@ -104,6 +104,9 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
 
 static BOOL ArmWatch(_In_ PDEVICE_CONTEXT Context)
 {
+    if (Context->ParametersKey == NULL || Context->ParametersEvent == NULL || Context->ParametersWait == NULL) {
+        return FALSE;
+    }
     /* Thread-agnostic: the registration must outlive the thread-pool thread that made it. */
     if (RegNotifyChangeKeyValue(Context->ParametersKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC,
                                 Context->ParametersEvent, TRUE) != ERROR_SUCCESS) {
@@ -111,6 +114,55 @@ static BOOL ArmWatch(_In_ PDEVICE_CONTEXT Context)
     }
     SetThreadpoolWait(Context->ParametersWait, Context->ParametersEvent, NULL);
     return TRUE;
+}
+
+/* 1.7.0.0: the key is missing (an install that recreated the service key had not written it back yet) or could
+   not be watched: look again in ORCHARD_SETTINGS_RETRY_MS, so values written later still apply without a restart
+   of the keyboard. Before 1.7.0.0 a device that started without the key kept the defaults until it restarted. */
+static VOID ScheduleRetry(_In_ PDEVICE_CONTEXT Context)
+{
+    FILETIME due;
+    ULARGE_INTEGER relative;
+    if (Context->ParametersRetry == NULL || InterlockedCompareExchange(&Context->WatchStopping, 0, 0)) {
+        return;
+    }
+    relative.QuadPart = (ULONGLONG)(-(LONGLONG)ORCHARD_SETTINGS_RETRY_MS * 10000LL); /* negative: relative time */
+    due.dwLowDateTime = relative.LowPart;
+    due.dwHighDateTime = relative.HighPart;
+    SetThreadpoolTimer(Context->ParametersRetry, &due, 0, 0);
+}
+
+/* Opens the Parameters key again: adding a driver package (pnputil) can delete and recreate the service key with
+   Parameters under it, and a handle to the old key never sees the values written into the new one. Returns TRUE
+   if the key is open now. */
+static BOOL ReopenKey(_In_ PDEVICE_CONTEXT Context)
+{
+    HKEY fresh = NULL;
+    HKEY old = Context->ParametersKey;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY, &fresh) != ERROR_SUCCESS) {
+        fresh = NULL; /* gone: the defaults apply, as for a missing value */
+    }
+    Context->ParametersKey = fresh;
+    if (old != NULL) {
+        RegCloseKey(old);
+    }
+    return fresh != NULL;
+}
+
+/* Reads the settings (again), applies them to what Windows holds now and watches the key, or retries later. */
+static VOID Refresh(_In_ PDEVICE_CONTEXT Context, _In_ BOOL Resend)
+{
+    BOOL open = ReopenKey(Context);
+    ReadMode(Context); /* default LeftCtrl, Delete, Native when the key or a value is missing */
+    if (Resend) {
+        /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
+           None releases an added Left Ctrl at once (the installer uses this as its emergency stop), and a new
+           ModifierLayout moves a held modifier to its new meaning. */
+        OrchardResendForMode(Context);
+    }
+    if (!open || !ArmWatch(Context)) {
+        ScheduleRetry(Context);
+    }
 }
 
 static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance, _Inout_opt_ PVOID Param,
@@ -123,55 +175,59 @@ static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance,
     if (ctx == NULL || InterlockedCompareExchange(&ctx->WatchStopping, 0, 0)) {
         return;
     }
-    /* 1.7.0.0: open the key again before reading it. Adding a driver package (pnputil) can delete and recreate
-       the service key with Parameters under it; a handle to the old key would never see the values written
-       into the new one (the installer writes them again after each package, the app when a setting changes). */
-    {
-        HKEY fresh = NULL;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY, &fresh) == ERROR_SUCCESS) {
-            HKEY old = ctx->ParametersKey;
-            ctx->ParametersKey = fresh;
-            if (old != NULL) {
-                RegCloseKey(old);
-            }
-        }
+    Refresh(ctx, TRUE);
+}
+
+static VOID CALLBACK OnSettingsRetry(_Inout_ PTP_CALLBACK_INSTANCE Instance, _Inout_opt_ PVOID Param,
+                                     _Inout_ PTP_TIMER Timer)
+{
+    PDEVICE_CONTEXT ctx = (PDEVICE_CONTEXT)Param;
+    UNREFERENCED_PARAMETER(Instance);
+    UNREFERENCED_PARAMETER(Timer);
+    if (ctx == NULL || InterlockedCompareExchange(&ctx->WatchStopping, 0, 0)) {
+        return;
     }
-    ReadMode(ctx);
-    /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
-       None releases an added Left Ctrl at once (the installer uses this as its emergency stop). */
-    OrchardResendForMode(ctx);
-    ArmWatch(ctx);
+    Refresh(ctx, TRUE);
 }
 
 VOID OrchardSettingsStart(_In_ PDEVICE_CONTEXT Context)
 {
     InterlockedExchange(&Context->WatchStopping, 0);
-    if (Context->ParametersKey == NULL &&
-        RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY,
-                      &Context->ParametersKey) != ERROR_SUCCESS) {
-        Context->ParametersKey = NULL;
-    }
-    ReadMode(Context); /* default LeftCtrl when the key or value is missing */
-    if (Context->ParametersKey == NULL) {
-        return;        /* nothing to watch; a restart of the device picks up a new key */
-    }
     if (Context->ParametersEvent == NULL) {
         Context->ParametersEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
     }
     if (Context->ParametersWait == NULL && Context->ParametersEvent != NULL) {
         Context->ParametersWait = CreateThreadpoolWait(OnParametersChanged, Context, NULL);
     }
-    if (Context->ParametersWait != NULL) {
-        ArmWatch(Context);
+    if (Context->ParametersRetry == NULL) {
+        Context->ParametersRetry = CreateThreadpoolTimer(OnSettingsRetry, Context, NULL);
     }
+    /* No resend: nothing has gone up yet. Only this thread touches the key until the watch or the retry is armed. */
+    Refresh(Context, FALSE);
 }
 
 VOID OrchardSettingsStop(_In_ PDEVICE_CONTEXT Context)
 {
+    int round;
     InterlockedExchange(&Context->WatchStopping, 1);
+    /* A callback that began before WatchStopping was set may still arm the other one (the wait callback the
+       retry timer, the timer callback the wait). Twice round: every callback after the first round sees
+       WatchStopping and returns at once, so nothing is armed after the second. */
+    for (round = 0; round < 2; round++) {
+        if (Context->ParametersWait != NULL) {
+            SetThreadpoolWait(Context->ParametersWait, NULL, NULL);
+            WaitForThreadpoolWaitCallbacks(Context->ParametersWait, TRUE);
+        }
+        if (Context->ParametersRetry != NULL) {
+            SetThreadpoolTimer(Context->ParametersRetry, NULL, 0, 0);
+            WaitForThreadpoolTimerCallbacks(Context->ParametersRetry, TRUE);
+        }
+    }
+    if (Context->ParametersRetry != NULL) {
+        CloseThreadpoolTimer(Context->ParametersRetry);
+        Context->ParametersRetry = NULL;
+    }
     if (Context->ParametersWait != NULL) {
-        SetThreadpoolWait(Context->ParametersWait, NULL, NULL);
-        WaitForThreadpoolWaitCallbacks(Context->ParametersWait, TRUE);
         CloseThreadpoolWait(Context->ParametersWait);
         Context->ParametersWait = NULL;
     }

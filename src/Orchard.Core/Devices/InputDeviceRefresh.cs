@@ -58,7 +58,7 @@ public static class RawDeviceDetails
 
     /// <summary>
     /// Whether details read for a device are complete enough to cache: its type was read, and for an Apple HID
-    /// collection its report descriptor (preparsed data) too. Incomplete details are used once and read again next time.
+    /// collection its report descriptor (preparsed data) too. Incomplete details are read again (see <see cref="ShouldReload"/>).
     /// </summary>
     /// <param name="driverKnown">
     /// For an Apple keyboard: whether Orchard could tell if the globe key driver runs above it (see <see cref="DriverAppliesLayout"/>).
@@ -67,6 +67,12 @@ public static class RawDeviceDetails
     public static bool IsComplete(uint type, bool isApple, bool preparsedRead, bool driverKnown = true) =>
         (type is TypeMouse or TypeKeyboard or TypeHid) && !(type == TypeHid && isApple && !preparsedRead)
         && !(type == TypeKeyboard && isApple && !driverKnown);
+
+    /// <summary>Details read only part way are read again at most this often (the keyboard hook can ask for them on every key).</summary>
+    public const long RetryIncompleteMs = 1_000;
+
+    /// <summary>Whether cached details should be read again now: only incomplete ones, and not more often than <see cref="RetryIncompleteMs"/>.</summary>
+    public static bool ShouldReload(bool complete, long loadedAt, long now) => !complete && now - loadedAt >= RetryIncompleteMs;
 
     /// <summary>
     /// Whether the keyboard device's driver already applies the ModifierLayout swap: true when the nearest of its parent

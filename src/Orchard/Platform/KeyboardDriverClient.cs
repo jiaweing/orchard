@@ -152,39 +152,34 @@ internal static class KeyboardDriverClient
     /// <summary>Write ModifierLayout (driver 1.7.0.0) through Orchard started elevated. Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
     public static Task<int> SetModifierLayoutElevatedAsync(ModifierLayout layout) => RunHelperElevatedAsync(KeyboardDriverControl.SetModifierLayoutArguments(layout));
 
-    /// <summary>Runs in the elevated helper: set ModifierLayout, only if the driver's Parameters key exists. The driver applies it at once.</summary>
-    public static int ApplyModifierLayoutFromArgument(string? argument)
-    {
-        if (!KeyboardDriverControl.TryParseModifierLayoutArgument(argument, out ModifierLayout layout))
-        {
-            return 2;
-        }
+    /// <summary>Runs in the elevated helper: set ModifierLayout (see <see cref="WriteParameter"/>). The driver applies it at once.</summary>
+    public static int ApplyModifierLayoutFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseModifierLayoutArgument(argument, out ModifierLayout layout)
+            ? WriteParameter(KeyboardDriverSettings.ModifierLayoutValueName, KeyboardDriverSettings.ToRegistryString(layout))
+            : 2;
 
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
-        if (key is null)
+    /// <summary>Runs in the elevated helper: set LockMapping (see <see cref="WriteParameter"/>).</summary>
+    public static int ApplyLockFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseLockArgument(argument, out LockKeyBehavior lockKey)
+            ? WriteParameter(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey))
+            : 2;
+
+    /// <summary>
+    /// One value under the driver's Parameters key: 0 when written, 3 when the driver is not installed (no service key).
+    /// A missing Parameters key under an installed driver is created again: adding a driver package can recreate the
+    /// service key without it (seen after the 7 December 2026 install). Driver 1.7.0.0 notices the new key within
+    /// 2 seconds; older drivers when the keyboard next starts.
+    /// </summary>
+    private static int WriteParameter(string name, string value)
+    {
+        using RegistryKey? service = Registry.LocalMachine.OpenSubKey(KeyboardDriverControl.ServiceKey, writable: true);
+        if (service is null)
         {
             return 3;
         }
 
-        key.SetValue(KeyboardDriverSettings.ModifierLayoutValueName, KeyboardDriverSettings.ToRegistryString(layout), RegistryValueKind.String);
-        return 0;
-    }
-
-    /// <summary>Runs in the elevated helper: set LockMapping, only if the driver's Parameters key exists.</summary>
-    public static int ApplyLockFromArgument(string? argument)
-    {
-        if (!KeyboardDriverControl.TryParseLockArgument(argument, out LockKeyBehavior lockKey))
-        {
-            return 2;
-        }
-
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
-        if (key is null)
-        {
-            return 3;
-        }
-
-        key.SetValue(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey), RegistryValueKind.String);
+        using RegistryKey parameters = service.CreateSubKey("Parameters", writable: true);
+        parameters.SetValue(name, value, RegistryValueKind.String);
         return 0;
     }
 
@@ -212,23 +207,11 @@ internal static class KeyboardDriverClient
         }
     });
 
-    /// <summary>Runs in the elevated helper: set FnMapping, only if the driver's Parameters key exists. The driver picks it up on the next key press.</summary>
-    public static int ApplyMappingFromArgument(string? argument)
-    {
-        if (!KeyboardDriverControl.TryParseMappingArgument(argument, out FnKeyMapping mapping))
-        {
-            return 2;
-        }
-
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
-        if (key is null)
-        {
-            return 3;
-        }
-
-        key.SetValue(KeyboardDriverSettings.MappingValueName, KeyboardDriverSettings.ToRegistryString(mapping), RegistryValueKind.String);
-        return 0;
-    }
+    /// <summary>Runs in the elevated helper: set FnMapping (see <see cref="WriteParameter"/>). The driver picks it up at once.</summary>
+    public static int ApplyMappingFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseMappingArgument(argument, out FnKeyMapping mapping)
+            ? WriteParameter(KeyboardDriverSettings.MappingValueName, KeyboardDriverSettings.ToRegistryString(mapping))
+            : 2;
 
     private static int RunScript(string script, string arguments)
     {

@@ -47,6 +47,8 @@
 #define ORCHARD_LOCK_VALUE L"LockMapping" /* 1.6.0.0: REG_SZ "Delete" (default) | "None", or DWORD 0 | 1 */
 /* 1.7.0.0: REG_SZ "Native" (default) | "SwapCommandOption" | "SwapCommandControl", or DWORD 0 | 2 | 1 */
 #define ORCHARD_MODIFIER_VALUE L"ModifierLayout"
+/* 1.7.0.0: while the Parameters key is missing or cannot be watched, look for it again this often. */
+#define ORCHARD_SETTINGS_RETRY_MS 2000
 #define ORCHARD_TRACE_VALUE L"DiagTrace"   /* DWORD 1: keep the opt-in report trace (see FnRemap.h) */
 
 #define ORCHARD_MAX_REPORT_DESCRIPTOR 4096
@@ -96,6 +98,7 @@ typedef struct _DEVICE_CONTEXT {
     HKEY            ParametersKey;
     HANDLE          ParametersEvent;
     PTP_WAIT        ParametersWait;
+    PTP_TIMER       ParametersRetry;  /* 1.7.0.0: looks for the key again while it is missing or not watched */
     volatile LONG   WatchStopping;
 
     /* Bluetooth mode only */

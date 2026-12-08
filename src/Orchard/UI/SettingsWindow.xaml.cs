@@ -988,7 +988,7 @@ internal sealed partial class SettingsWindow : Window
         string question =
             "Orchard will run the globe key driver's install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on the USB-C cable and over Bluetooth, starting with the connection in use now." +
             Environment.NewLine + Environment.NewLine +
-            "When the window says so, press Left Shift, then press and release globe on its own on the Apple keyboard. Then switch the keyboard to the other connection when the window asks, and do the same. A step that is not confirmed in time undoes itself.";
+            "Stay at the Apple keyboard and follow the window: it asks you to press Left Shift or globe on its own, and then to plug in or unplug the cable so it can set up the other connection the same way (Esc in the window skips that part). A step that is not confirmed in time undoes itself; the connection confirmed first keeps its driver.";
         if (!Dialog.Confirm(this, "Install globe key driver", question, "Continue", "Cancel"))
         {
             return;
