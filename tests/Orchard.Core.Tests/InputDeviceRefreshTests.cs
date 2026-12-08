@@ -77,4 +77,20 @@ public class InputDeviceRefreshTests
     [InlineData(@"\\?\HID#broken", null)]
     public void DeviceInstanceFromRawInputName(string? path, string? expected) =>
         Assert.Equal(expected, RawDeviceDetails.InstanceIdFromInterfacePath(path));
+
+    [Theory]
+    [InlineData(true, 0, 10_000, false)]    // complete details are kept for good
+    [InlineData(false, 0, 999, false)]      // incomplete: not read again on every key from the hook
+    [InlineData(false, 0, 1_000, true)]     // ... but once a second
+    [InlineData(false, 5_000, 7_500, true)]
+    public void IncompleteDetailsAreReadAgainAtMostOnceASecond(bool complete, long loadedAt, long now, bool expected) =>
+        Assert.Equal(expected, RawDeviceDetails.ShouldReload(complete, loadedAt, now));
+
+    [Fact]
+    public void AppleKeyboardWhoseDriverIsNotKnownYet_IsIncomplete()
+    {
+        // Not knowing whether the globe key driver swaps would leave the swap done twice or not at all.
+        Assert.False(RawDeviceDetails.IsComplete(RawDeviceDetails.TypeKeyboard, isApple: true, preparsedRead: false, driverKnown: false));
+        Assert.True(RawDeviceDetails.IsComplete(RawDeviceDetails.TypeKeyboard, isApple: false, preparsedRead: false, driverKnown: false));
+    }
 }
