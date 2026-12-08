@@ -366,6 +366,29 @@ Check ($install -match 'modifierLayout = \$ModifierLayout')'state.json records t
 Check ($install -notmatch "-Name ModifierLayout -PropertyType String -Value 'Native'") 'emergency stops do not touch ModifierLayout'
 $driverH = Get-Content -Raw (Join-Path $root 'src\Driver.h')
 Check ($driverH -match 'ORCHARD_MODIFIER_VALUE L"ModifierLayout"') 'the driver reads the same value name'
+# FnMapping None: the left Control key confirms, or the left Command key when Command and Control are swapped.
+Check ($install -match "if \(\`$ModifierLayout -eq 'SwapCommandControl'\) \{ 'left COMMAND' \} else \{ 'left CONTROL' \}") 'globe None: the confirmation names the key that gives Left Ctrl under the swap'
+$settingsC = Get-Content -Raw (Join-Path $root 'src\Settings.c')
+Check ($settingsC -match 'CreateThreadpoolTimer\(OnSettingsRetry' -and $settingsC -match 'ScheduleRetry\(Context\)' -and $driverH -match 'ORCHARD_SETTINGS_RETRY_MS 2000') 'driver looks for a missing Parameters key again every 2 s'
+
+# 19. Undoing the second connection keeps the first one's driver loadable: the shared UMDF service key is saved
+#     and put back if it went with the removed package, and ImagePath is pointed at the kept package's folder in the
+#     style it had.
+$uast = [System.Management.Automation.Language.Parser]::ParseInput($uninstall, [ref] $null, [ref] $null)
+foreach ($n in 'Resolve-ServiceImage', 'Get-RepointedImage') {
+    $f = $uast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)
+    Check ($null -ne $f) "uninstall defines $n"
+    if ($f) { . ([scriptblock]::Create($f.Extent.Text)) }
+}
+$img = '\SystemRoot\System32\DriverStore\FileRepository\orchardkeyboard.inf_amd64_aaaa\OrchardKeyboard.dll'
+Check ((Resolve-ServiceImage $img) -eq (Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository\orchardkeyboard.inf_amd64_aaaa\OrchardKeyboard.dll')) 'ImagePath \SystemRoot\ resolved'
+Check ((Resolve-ServiceImage '%SystemRoot%\x.dll') -eq (Join-Path $env:SystemRoot 'x.dll') -and (Resolve-ServiceImage '\??\C:\x.dll') -eq 'C:\x.dll' -and $null -eq (Resolve-ServiceImage '')) 'ImagePath %SystemRoot%, \??\ and empty'
+Check ((Get-RepointedImage $img 'orchardkeyboard.inf_amd64_bbbb') -eq '\SystemRoot\System32\DriverStore\FileRepository\orchardkeyboard.inf_amd64_bbbb\OrchardKeyboard.dll') 'ImagePath re-pointed at the kept package, same style'
+Check ((Get-RepointedImage $null 'f') -eq '\SystemRoot\System32\DriverStore\FileRepository\f\OrchardKeyboard.dll') 'missing ImagePath gets the Driver Store form'
+$saveIdx = $uninstall.IndexOf('$serviceBackup = @(foreach')
+$delIdx = $uninstall.IndexOf('/delete-driver $p /uninstall /force" 900')
+$restoreIdx = $uninstall.IndexOf('The driver service key went with the removed package')
+Check ($saveIdx -gt 0 -and $delIdx -gt $saveIdx -and $restoreIdx -gt $delIdx) 'service key saved before the second package is removed and put back after'
 
 Write-Host ("{0} checks, {1} failed" -f $script:checks, $script:failures)
 if ($script:failures -gt 0) { exit 1 }

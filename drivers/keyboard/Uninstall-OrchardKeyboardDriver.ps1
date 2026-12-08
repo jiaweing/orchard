@@ -202,6 +202,25 @@ function Remove-StaleNodes([string[]] $HardwareIds) {
     }
 }
 
+# The file a UMDF service ImagePath names, as a path this script can test: "\SystemRoot\...", "%SystemRoot%\..."
+# and "\??\C:\..." are all used by Windows.
+function Resolve-ServiceImage([string] $Image) {
+    if (-not $Image) { return $null }
+    $p = $Image.Trim()
+    if ($p.StartsWith('\??\')) { $p = $p.Substring(4) }
+    if ($p -match '^\\SystemRoot\\') { $p = Join-Path $env:SystemRoot $p.Substring(12) }
+    [Environment]::ExpandEnvironmentVariables($p)
+}
+
+# ImagePath with its Driver Store folder replaced by $Folder, in the same style as before (a missing value gets
+# the style Windows writes for UMDF drivers in the Driver Store).
+function Get-RepointedImage([string] $Image, [string] $Folder) {
+    if ($Image -and $Image -match '(?i)\\FileRepository\\[^\\]+\\') {
+        return [regex]::Replace($Image, '(?i)(\\FileRepository\\)[^\\]+(\\)', { param($m) $m.Groups[1].Value + $Folder + $m.Groups[2].Value }, 'None')
+    }
+    "\SystemRoot\System32\DriverStore\FileRepository\$Folder\OrchardKeyboard.dll"
+}
+
 # Waits until no present device under $Ids runs on one of the removed packages (or fails to start); after
 # 45 s the stragglers are removed and enumerated afresh. Needs the helper's device queries.
 function Wait-WindowsDriver([string[]] $Ids, [string[]] $Removed) {
@@ -245,6 +264,15 @@ if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -an
         Invoke-ReleaseKeys 'before the removal'
         Start-Step "Remove the package added for $pendingTransport"
         $removed = @($all | Where-Object { $_ -ne $keep })
+        # The UMDF service key both packages share, as it is before the removal (values only, not Parameters):
+        # put back below if removing the second package takes the whole key with it.
+        $serviceBackup = $null
+        try {
+            $sk = Get-Item -LiteralPath $ServiceKey -ErrorAction Stop
+            $serviceBackup = @(foreach ($n in $sk.GetValueNames()) { @{ Name = $n; Value = $sk.GetValue($n, $null, 'DoNotExpandEnvironmentNames'); Kind = $sk.GetValueKind($n) } })
+            Write-Log "Driver service key saved ($($serviceBackup.Count) values)."
+        }
+        catch { Write-Log "Driver service key not readable before the removal: $($_.Exception.Message)" -Warn }
         foreach ($p in $removed) {
             Write-Log "pnputil /delete-driver $p /uninstall /force"
             $code = Invoke-Program $pnputil "/delete-driver $p /uninstall /force" 900
@@ -257,18 +285,28 @@ if ($IfNotConfirmed -and $state -and $state.PSObject.Properties['confirmed'] -an
         # installed last. If that was the one just removed, point it at the package that stays, or the
         # first connection's driver would not load next time.
         Start-Step 'Point the driver service at the package that stays'
-        $image = (Get-ItemProperty -Path $ServiceKey -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
-        if ($image -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables([string]$image)))) { Write-Log "Driver service file: $image (present)." }
+        if (-not (Test-Path -LiteralPath $ServiceKey) -and $serviceBackup) {
+            try {
+                New-Item -Path $ServiceKey -Force | Out-Null
+                foreach ($v in $serviceBackup) { New-ItemProperty -Path $ServiceKey -Name $v.Name -PropertyType $v.Kind -Value $v.Value -Force | Out-Null }
+                Write-Log 'The driver service key went with the removed package; put back as it was.' -Warn
+            }
+            catch { Write-Log "Could not put the driver service key back: $($_.Exception.Message)" -Warn; $problems++ }
+        }
+        $image = $null
+        try { $image = (Get-Item -LiteralPath $ServiceKey -ErrorAction Stop).GetValue('ImagePath', $null, 'DoNotExpandEnvironmentNames') } catch { }
+        $imageFile = Resolve-ServiceImage $image
+        if ($imageFile -and (Test-Path -LiteralPath $imageFile)) { Write-Log "Driver service file: $image (present)." }
         else {
             $folder = @((Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\DriverDatabase\DriverInfFiles\$keep" -Name Active -ErrorAction SilentlyContinue).Active)[0]
-            $dllPath = if ($folder) { Join-Path $env:SystemRoot "System32\DriverStore\FileRepository\$folder\OrchardKeyboard.dll" } else { $null }
-            if (-not $dllPath -or -not (Test-Path -LiteralPath $dllPath)) {
+            if (-not $folder -or -not (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\DriverStore\FileRepository\$folder\OrchardKeyboard.dll"))) {
                 $found = @(Get-ChildItem (Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository') -Directory -Filter 'orchardkeyboard.inf_*' -ErrorAction SilentlyContinue |
                         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'OrchardKeyboard.dll') })
-                $dllPath = if ($found.Count -eq 1) { Join-Path $found[0].FullName 'OrchardKeyboard.dll' } else { $null }
+                $folder = if ($found.Count -eq 1) { $found[0].Name } else { $null }
             }
-            if ($dllPath) {
-                try { Set-ItemProperty -Path $ServiceKey -Name ImagePath -Value $dllPath -ErrorAction Stop; Write-Log "Driver service file pointed at $dllPath (package $keep)." }
+            $newImage = if ($folder) { Get-RepointedImage $image $folder } else { $null }
+            if ($newImage) {
+                try { Set-ItemProperty -Path $ServiceKey -Name ImagePath -Value $newImage -ErrorAction Stop; Write-Log "Driver service file pointed at $newImage (package $keep)." }
                 catch { Write-Log "Could not set the driver service file: $($_.Exception.Message)" -Warn; $problems++ }
             }
             else { Write-Log "The driver file of $keep was not found in the Driver Store (service file was $image)." -Warn; $problems++ }

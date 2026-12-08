@@ -859,7 +859,9 @@ function Confirm-GlobeKey([string] $M, $iface) {
     switch ($FnMapping) {
         'LeftCtrl' { $keyName = 'Left Ctrl'; $prompt = $(if ($M -eq 'Bluetooth') { 'press the GLOBE key once and let go (on its own, no other key; press it again if nothing happens)' } else { 'press the GLOBE key once and let go (on its own, no other key)' }) }
         'F24' { $keyName = 'F24'; $probe.KeyMake = 0x76; $probe.KeyVk = [OrchardKeyboardSetup.Keys]::F24; $prompt = 'press the GLOBE key once and let go (on its own, no other key)' }
-        default { $keyName = 'Left Ctrl'; $prompt = 'press the CONTROL key once and let go (on its own, no other key)' }
+        # Globe does nothing: the left Control key confirms instead. With Command and Control swapped (driver
+        # 1.7.0.0) the left Command key is the one that gives Left Ctrl.
+        default { $keyName = 'Left Ctrl'; $prompt = 'press the {0} key once and let go (on its own, no other key)' -f $(if ($ModifierLayout -eq 'SwapCommandControl') { 'left COMMAND' } else { 'left CONTROL' }) }
     }
     Write-Log ("CONFIRM ON THE APPLE KEYBOARD ($((Get-ConnectionName $M).ToUpperInvariant())): $prompt, within $ConfirmSeconds seconds. Then leave every keyboard alone for 2 seconds." + [Environment]::NewLine +
         "If you do nothing, or the key does not come back up, this install undoes itself.") 'big'
