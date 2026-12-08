@@ -5,6 +5,8 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+- install.ps1 waits for a running Orchard to exit before replacing Orchard.exe (updating over a running 0.3.7 failed with "file in use").
+
 ## [0.3.8] - 2026-12-08
 
 Preview build. Globe key driver 1.7.0.0: one install covers the cable and Bluetooth, and the driver swaps the modifier keys itself.

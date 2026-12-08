@@ -7,8 +7,16 @@ if (-not (Test-Path $Source)) { throw "Orchard.exe not found next to this script
 
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Orchard'
 New-Item -ItemType Directory -Force $dir | Out-Null
-Get-Process Orchard -ErrorAction SilentlyContinue | Stop-Process -Force
-Copy-Item $Source (Join-Path $dir 'Orchard.exe') -Force
+$running = @(Get-Process Orchard -ErrorAction SilentlyContinue)
+$running | Stop-Process -Force
+# Stop-Process returns before Windows lets go of the exe: wait for the processes to exit,
+# then retry the copy briefly in case the file is still locked.
+$running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+$exeTarget = Join-Path $dir 'Orchard.exe'
+for ($i = 1; ; $i++) {
+    try { Copy-Item $Source $exeTarget -Force; break }
+    catch [System.IO.IOException] { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 500 }
+}
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') $dir -Force -ErrorAction SilentlyContinue
 # The globe key driver's files, so the Keyboard tab can install it (the release zip carries them in drivers\keyboard).
 $keyboardDriver = Join-Path $PSScriptRoot 'drivers\keyboard'
