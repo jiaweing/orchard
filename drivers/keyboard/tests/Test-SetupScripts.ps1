@@ -390,5 +390,34 @@ $delIdx = $uninstall.IndexOf('/delete-driver $p /uninstall /force" 900')
 $restoreIdx = $uninstall.IndexOf('The driver service key went with the removed package')
 Check ($saveIdx -gt 0 -and $delIdx -gt $saveIdx -and $restoreIdx -gt $delIdx) 'service key saved before the second package is removed and put back after'
 
+# 20. InfVerif (when the WDK is there): the INF as shipped (the both-connections package) and the two
+#     one-connection INFs the installer makes for the first package, with the installer's own line filters.
+$infVerif = 'D:\Tools\WDK\10.0.26100.6584\c\tools\10.0.26100.0\x64\infverif.exe'
+if (Test-Path $infVerif) {
+    $usbOnly = '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboardBt_Install\s*,'
+    $btOnly = '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboard_Install\s*,'
+    Check ($install.Contains("'$btOnly' } else { '$usbOnly' }")) 'InfVerif uses the installer''s model-line filters'
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('orchard-inf-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $variants = [ordered]@{ 'both connections (as shipped)' = $null; 'cable only' = $usbOnly; 'Bluetooth only' = $btOnly }
+        foreach ($name in $variants.Keys) {
+            $dir = Join-Path $tmp ([Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            $path = Join-Path $dir 'OrchardKeyboard.inf'
+            $lines = [IO.File]::ReadAllLines($infPath)
+            if ($variants[$name]) { $lines = @($lines | Where-Object { $_ -notmatch $variants[$name] }) }
+            [IO.File]::WriteAllLines($path, [string[]]$lines, (New-Object System.Text.ASCIIEncoding))
+            $models = @($lines | Where-Object { $_ -match '^\s*%Kbd\w+\.DeviceDesc%\s*=' }).Count
+            foreach ($mode in '/w', '/h') {
+                $out = & $infVerif $mode /v $path 2>&1 | Out-String
+                Check ($LASTEXITCODE -eq 0 -and $out -match 'INF is VALID') "InfVerif $mode, $name, $models model line(s)"
+            }
+        }
+    }
+    finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+else { Write-Host '  (InfVerif not found: skipped)' }
+
 Write-Host ("{0} checks, {1} failed" -f $script:checks, $script:failures)
 if ($script:failures -gt 0) { exit 1 }
