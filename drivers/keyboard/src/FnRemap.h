@@ -32,13 +32,20 @@ typedef enum FNREMAP_MODE {
     FnRemapLeftCtrl = 0, /* default: Fn sets the Left Ctrl modifier bit */
     FnRemapF24 = 1,      /* Fn reports keyboard usage 0x73 (F24), for Orchard's "treat F24 as Fn" layer */
     FnRemapNone = 2,     /* globe does nothing: no key added, only the Fn bit removed (see FnRemapApply) */
-    FnRemapLockNone = 0x10 /* flag: the lock key does nothing (its bit is still removed) instead of Delete */
+    FnRemapLockNone = 0x10, /* flag: the lock key does nothing (its bit is still removed) instead of Delete */
+    /* Driver 1.7.0.0, registry value ModifierLayout: which modifier keys swap places (at most one of these). */
+    FnRemapSwapCommandOption = 0x20, /* Command <-> Option: GUI and Alt swap, left with left, right with right */
+    FnRemapSwapCommandControl = 0x40 /* Command <-> Control: GUI and Ctrl swap, left with left, right with right */
 } FNREMAP_MODE;
 
 #define FNREMAP_FN_MODE(Mode) ((FNREMAP_MODE)((int)(Mode) & 0x0F))
 #define FNREMAP_LOCK_DELETE(Mode) ((((int)(Mode)) & (int)FnRemapLockNone) == 0)
 /* Globe part and lock flag together, e.g. FNREMAP_MAKE_MODE(FnRemapF24, 1) for globe = F24, lock = nothing. */
 #define FNREMAP_MAKE_MODE(FnMode, LockNone) ((FNREMAP_MODE)(((int)(FnMode) & 0x0F) | ((LockNone) ? (int)FnRemapLockNone : 0)))
+/* The modifier swap of a mode (0, FnRemapSwapCommandOption or FnRemapSwapCommandControl), and a mode with one added. */
+#define FNREMAP_MOD_LAYOUT(Mode) ((int)(Mode) & ((int)FnRemapSwapCommandOption | (int)FnRemapSwapCommandControl))
+#define FNREMAP_WITH_LAYOUT(Mode, Layout) ((FNREMAP_MODE)(((int)(Mode) & ~((int)FnRemapSwapCommandOption | (int)FnRemapSwapCommandControl)) | \
+                                                          ((int)(Layout) & ((int)FnRemapSwapCommandOption | (int)FnRemapSwapCommandControl))))
 
 /* Where F24 can be written in the keyboard report. */
 typedef enum FNREMAP_F24_KIND {
@@ -78,6 +85,11 @@ typedef struct FNREMAP_LAYOUT {
     uint32_t LockBit;
     uint32_t DeleteBit;        /* bitmap: bit of usage 0x4C */
     uint32_t ArrayDeleteValue; /* array: value that means Delete Forward */
+
+    /* Driver 1.7.0.0: the eight modifier bits (keyboard usages 0xE0 Left Ctrl .. 0xE7 Right GUI) of the Fn
+       report, each a 1-bit field. The modifier swap works only when all eight were found. */
+    uint8_t  HasModifiers;
+    uint32_t ModifierBit[8];
 } FNREMAP_LAYOUT;
 
 /* Usage pages Apple has used for Fn (Linux hid-apple.c apple_input_mapping()), always usage 0x0003. */
@@ -126,6 +138,15 @@ int FnRemapParseDescriptor(const uint8_t* Descriptor, size_t Length, FNREMAP_LAY
  * down. So its bit is cleared in every mode, and unless the mode has FnRemapLockNone, keyboard usage 0x4C
  * (Delete Forward, VK_DELETE) is added while it is held: into a free key-array slot (if all six are taken,
  * Delete waits for one, as F24 does) or the usage's bitmap bit. Backspace (0x2A) is never touched.
+ *
+ * The modifier swap (driver 1.7.0.0, FnRemapSwapCommandOption / FnRemapSwapCommandControl). Before anything
+ * else, the physical modifier bits trade places: Command (GUI) with Option (Alt), or Command with Control,
+ * left with left and right with right. Windows then gets real key presses of the swapped keys, so every
+ * app (also those that ignore injected input) sees them, and a lone press and release of the key that is
+ * now the Windows key opens Start. Globe's Left Ctrl is added after the swap, so globe stays Left Ctrl in
+ * every layout. Each report is rewritten on its own, so a swap that changes while a modifier is held
+ * moves that key to its new meaning with the next report (or the resend after the change), and nothing
+ * stays held. The swap needs all eight modifier bits in the Fn report (Layout->HasModifiers).
  */
 int FnRemapApply(const FNREMAP_LAYOUT* Layout, FNREMAP_MODE Mode, uint8_t* Report, size_t Length);
 
@@ -151,6 +172,17 @@ const char* FnRemapModeName(FNREMAP_MODE Mode);
  */
 int FnRemapParseLockMode(const char* Text);
 int FnRemapLockModeFromNumber(uint32_t Value);
+
+/*
+ * ModifierLayout from the registry (driver 1.7.0.0), the names of Orchard's modifier layout setting: returns
+ * 0 (no swap), FnRemapSwapCommandOption or FnRemapSwapCommandControl. Text (case-insensitive): "Native"
+ * (also "None", "0"), "SwapCommandOption" ("2"), "SwapCommandControl" ("1"). Anything else, or NULL, gives
+ * 0. Numbers: 1 = SwapCommandControl, 2 = SwapCommandOption, anything else no swap.
+ */
+int FnRemapParseModifierLayout(const char* Text);
+int FnRemapModifierLayoutFromNumber(uint32_t Value);
+/* "Native", "SwapCommandOption" or "SwapCommandControl" for the swap part of a mode. */
+const char* FnRemapModifierLayoutName(FNREMAP_MODE Mode);
 
 /*
  * Small FIFO of whole input reports, for reports that arrive while Windows has no read pending.

@@ -5,10 +5,12 @@
     default). Reverts by itself unless you confirm from the Apple keyboard within 90 seconds.
 
 .DESCRIPTION
-    Run elevated, with the keyboard connected by a USB-C data cable, or (driver 1.5.0.0) over Bluetooth
-    with the cable unplugged. Over Bluetooth the driver goes on the keyboard's HID collection in place of
-    Windows' kbdhid (see docs/keyboard-driver.md); if the keyboard stops typing during the install,
-    plugging the cable in brings it back at once (USB has its own driver stack). The script:
+    Run elevated, with the keyboard connected by a USB-C data cable or over Bluetooth. By default (-Transport
+    Auto) one run covers both connections: first the one the keyboard uses now, then it asks you to plug in
+    or unplug the cable and confirms globe again over the other one. Over Bluetooth the driver goes on the
+    keyboard's HID collection in place of Windows' kbdhid (see docs/keyboard-driver.md); if the keyboard
+    stops typing during the first part over Bluetooth, plugging the cable in brings it back at once (the
+    first package covers Bluetooth only, so USB keeps Windows' driver). The script:
 
       1. checks Windows 11 (x64 or ARM64), the keyboard, and conflicting keyboard drivers;
       2. checks the prebuilt OrchardKeyboard.dll for this CPU against prebuilt\package.json (SHA-256);
@@ -29,8 +31,21 @@
          is removed (exit code 11). Whenever it reverts or fails it sends key-ups for Ctrl, Shift, Alt
          and Win. Closing the window while the driver is unconfirmed does the same and starts the safety
          task at once;
-      7. after a confirmed install, binds the keyboard's MI_00 interface ("Device Management", battery
-         reports) to Microsoft's in-box WinUSB so Orchard can read the battery level.
+      7. after a confirmed install over the cable, binds the keyboard's MI_00 interface ("Device
+         Management", battery reports) to Microsoft's in-box WinUSB so Orchard can read the battery level;
+      8. Auto only: asks you to switch the keyboard to the other connection (unplug the cable for Bluetooth,
+         plug it in for USB; Esc in the window skips it), checks it types there on Windows' own driver (Left
+         Shift), arms the safety task again, adds a second package signed in step 3 with both connections'
+         model lines, and waits for globe from the keyboard over that connection. Skipped, not switched in
+         time, not confirmed, a stuck key, the window closed or a restart: only that second package is
+         removed again (the uninstall script with -IfNotConfirmed), so the first connection keeps its
+         confirmed driver and the other one Windows' own (exit code 12).
+
+    A connection whose keyboard device is not there at install time (cable unplugged, or Bluetooth not
+    connected) keeps Windows' own driver until it has been confirmed in step 8. A device node an earlier
+    Orchard install left on that connection is reset first, so it cannot come back on an old, unconfirmed
+    configuration. FnMapping, LockMapping and ModifierLayout are written again after each package is added
+    (adding a package can reset the driver's Parameters key).
 
     Built not to hang: QuickEdit is turned off for this window, console output is written from a
     background thread, device queries use cfgmgr32 directly (no WMI) with time limits, child processes
@@ -50,6 +65,12 @@
     What the lock key (top right, Consumer 0x019E) becomes, driver 1.6.0.0: Delete (forward delete,
     default) or None. Stored as LockMapping next to FnMapping; the driver picks up changes without a restart.
 
+.PARAMETER ModifierLayout
+    Which modifier keys the driver swaps in the keyboard report, driver 1.7.0.0: Native (default, no swap),
+    SwapCommandOption (Command = Alt, Option = Windows key) or SwapCommandControl (Command = Ctrl,
+    Control = Windows key). The names of Orchard's Modifier layout setting; Orchard's Keyboard tab passes
+    its setting. Stored as ModifierLayout next to FnMapping; the driver picks up changes without a restart.
+
 .PARAMETER ConfirmSeconds
     Time allowed for the confirmation key press (default 90).
 
@@ -60,9 +81,9 @@
     Do not bind the MI_00 battery interface to WinUSB.
 
 .PARAMETER Transport
-    Auto (default) and Usb: the cable, exactly as driver 1.4.0.0. Bluetooth: the preview Bluetooth
-    driver (1.5.0.0) on the keyboard's Bluetooth HID collection; run it with the cable unplugged. Each
-    install covers one transport and replaces the previous install.
+    Auto (default, what Orchard's Keyboard tab runs): both connections, the cable and Bluetooth, starting
+    with the one the keyboard uses now (the cable when it is plugged in). Usb: the cable only. Bluetooth:
+    Bluetooth only (run it with the cable unplugged). Every install replaces the previous one.
 
 .PARAMETER Diagnostics
     Turn on the driver's report trace for this install (registry DiagTrace=1) and print it, with the
@@ -74,16 +95,16 @@
     Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1"'
 
 .EXAMPLE
-    Bluetooth (cable unplugged):
+    Bluetooth only (cable unplugged):
     Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -File "D:\Code\orchard\drivers\keyboard\Install-OrchardKeyboardDriver.ps1" -Transport Bluetooth -Diagnostics'
 
 .NOTES
-    Exit codes: 0 installed and confirmed; 1 failure (reverted if anything was installed); 2 package
-    hash mismatch; 3 signing failed; 4 conflicting driver found; 5 unsupported Windows or CPU;
-    6 administrator rights needed; 8 keyboard not found (on the cable, or over Bluetooth with
-    -Transport Bluetooth); 9 Windows did not start the
-    driver (reverted); 10 not confirmed in time (reverted); 11 the key stayed held after the release
-    (driver removed at once, keys released).
+    Exit codes: 0 installed and confirmed (with Auto: on both connections); 1 failure (reverted if
+    anything was installed); 2 package hash mismatch; 3 signing failed; 4 conflicting driver found;
+    5 unsupported Windows or CPU; 6 administrator rights needed; 8 keyboard not found (on the cable or
+    over Bluetooth); 9 Windows did not start the driver (reverted); 10 not confirmed in time (reverted);
+    11 the key stayed held after the release (driver removed at once, keys released); 12 (Auto) installed
+    and confirmed on the first connection only, the second was not added or was undone.
 #>
 [CmdletBinding()]
 param(
@@ -91,6 +112,8 @@ param(
     [string] $FnMapping = 'LeftCtrl',
     [ValidateSet('Delete', 'None')]
     [string] $LockMapping = 'Delete',
+    [ValidateSet('Native', 'SwapCommandOption', 'SwapCommandControl')]
+    [string] $ModifierLayout = 'Native',
     [ValidateRange(30, 600)]
     [int] $ConfirmSeconds = 90,
     [switch] $Force,
@@ -109,6 +132,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Keep in step with OrchardKeyboard.inf (MI_01) and Uninstall-OrchardKeyboardDriver.ps1.
 $Pids = @('0320', '0321', '0322')
 $KeyboardIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_01" })
+$UsbKeyboardIds = $KeyboardIds
 $ManagementIds = @($Pids | ForEach-Object { "USB\VID_05AC&PID_$_&MI_00" })
 $BluetoothIds = @($Pids | ForEach-Object { "BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&$_" })
 # The keyboard collection Windows makes for the Bluetooth keyboard (OrchardKeyboard.inf, Bluetooth lines).
@@ -120,6 +144,8 @@ $TaskName = 'Orchard keyboard driver safety revert'
 $ParametersKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters'
 $ParametersSubKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters'
 $WindowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# Auto: time to plug in or unplug the cable before the second connection is skipped.
+$SwitchSeconds = [Math]::Max(120, $ConfirmSeconds)
 
 # ---------------------------------------------------------------------------------------------
 # Logging. Until the native helper is loaded, lines go to the log file only (a console write could
@@ -249,7 +275,7 @@ $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32
 Set-Acl -Path $StateDir -AclObject $acl
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
 $script:LogFile = Join-Path $logDir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
-Write-Log ("Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping; PowerShell {0} ({1}), process {2}" -f $PSVersionTable.PSVersion, $Host.Name, $PID)
+Write-Log ("Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping, ModifierLayout=$ModifierLayout; PowerShell {0} ({1}), process {2}" -f $PSVersionTable.PSVersion, $Host.Name, $PID)
 
 $helperSource = Join-Path $here 'OrchardKeyboardSetup.cs'
 Start-Step 'Load the native helper (Add-Type compiles OrchardKeyboardSetup.cs)'
@@ -262,7 +288,7 @@ catch { Write-Log "Could not load the native helper: $($_.Exception.Message)"; E
 $script:Helper = $true
 Stop-Step
 Write-Log ('Console: ' + [OrchardKeyboardSetup.ConsoleWindow]::DisableQuickEdit())
-Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping (log: $script:LogFile)"
+Write-Log "Orchard keyboard driver install, FnMapping=$FnMapping, LockMapping=$LockMapping, ModifierLayout=$ModifierLayout (log: $script:LogFile)"
 
 # ---------------------------------------------------------------------------------------------
 # 2. Windows, CPU, package files
@@ -300,9 +326,95 @@ Stop-Step
 # ---------------------------------------------------------------------------------------------
 # 3. The keyboard
 # ---------------------------------------------------------------------------------------------
+# Per connection: the device the driver goes on, Windows' own driver there, and what to call it.
+function Get-InterfaceIds([string] $M) { if ($M -eq 'Bluetooth') { $BluetoothKeyboardIds } else { $UsbKeyboardIds } }
+function Get-WindowsInf([string] $M) { if ($M -eq 'Bluetooth') { 'keyboard.inf' } else { 'input.inf' } }
+function Get-ConnectionName([string] $M) { if ($M -eq 'Bluetooth') { 'Bluetooth' } else { 'the cable' } }
+
+# Anything but Windows' own driver (input.inf on USB, keyboard.inf on the Bluetooth keyboard collection),
+# or extra filters on the keyboard interface.
+function Get-DriverConflicts([object[]] $Devs, [string] $M) {
+    $windowsInf = Get-WindowsInf $M
+    foreach ($d in $Devs) {
+        if ($d.InfPath -and $d.InfPath -ne $windowsInf) { "$($d.InstanceId) uses $($d.InfPath) ($($d.Provider))" }
+        if ($d.LowerFilters.Count -gt 0) { "$($d.InstanceId) has lower filter driver(s): $($d.LowerFilters -join ', ')" }
+        if ($d.UpperFilters.Count -gt 0) { "$($d.InstanceId) has upper filter driver(s): $($d.UpperFilters -join ', ')" }
+    }
+}
+
+# Left Shift pressed once on the Apple keyboard over connection $M, on whatever driver it has now (Shift on
+# its own does nothing anywhere). Run before anything changes for that connection, so a silent check after
+# the install can only mean the driver, not a sleeping keyboard, a key never pressed, or the other
+# connection taking over. Returns $null when seen, otherwise @{ Code; Message }.
+function Test-AppleKeyboardTypes([string] $M, [string] $When) {
+    $pre = New-Object OrchardKeyboardSetup.ConfirmProbe
+    $pre.KeyMake = 0x2A; $pre.KeyVk = [OrchardKeyboardSetup.Keys]::LeftShift
+    if ($M -eq 'Bluetooth') {
+        $where = 'over Bluetooth'; $otherWhere = 'over the cable'
+        $pre.TargetText = 'the Apple keyboard is typing over Bluetooth'
+        $pre.OtherAppleText = 'keys from the Apple keyboard are arriving over the cable, not Bluetooth'
+        # With an earlier Orchard Bluetooth driver already on the collection, its keys arrive under the
+        # driver's own child collection names (same pattern the after-install check uses), not col01#.
+        $target = '_vid&0001004c_pid&032[0-2]&col01(#|&col\d\d)|vid_004c&pid_032[0-2]'
+        $other = 'vid_05ac&pid_032[0-2]'
+    }
+    else {
+        $where = 'over the cable'; $otherWhere = 'over Bluetooth'
+        $pre.TargetText = 'the Apple keyboard is typing over the cable'
+        $pre.OtherAppleText = 'keys from the Apple keyboard are arriving over Bluetooth, not the cable'
+        $target = 'vid_05ac&pid_032[0-2]'
+        $other = '_vid&0001004c_pid&032[0-2]'
+    }
+    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
+    Write-Log "${When}, ON THE APPLE KEYBOARD: press LEFT SHIFT once and let go, within 60 seconds. Nothing has been changed for $(Get-ConnectionName $M) yet." 'big'
+    Invoke-Attention 'Orchard: press Left Shift on the Apple keyboard' ("{0}: press Left Shift once within 60 seconds." -f $When)
+    $pre.BeepEverySeconds = 20
+    $result = $pre.Run(60, $target, $other)
+    try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
+    Write-Log ("Key events before the install (counts only): Apple keyboard {0} {1}, Apple keyboard {2} {3}, other keyboards {4}; Left Shift pressed {5} time(s)." -f
+        $where, $pre.TargetEvents, $otherWhere, $pre.AppleBluetoothEvents, $pre.OtherEvents, $pre.Presses)
+    if ($result -eq 2) { return @{ Code = 1; Message = 'Could not watch the keyboard (Raw Input setup failed).' } }
+    if (-not $pre.SawPress) {
+        if ($pre.AppleBluetoothEvents -gt 0) { return @{ Code = 8; Message = "The Apple keyboard is typing $otherWhere, not $where." } }
+        if ($pre.TargetEvents -gt 0) { return @{ Code = 8; Message = "Keys came from the Apple keyboard $where, but not Left Shift." } }
+        return @{ Code = 8; Message = "No key came from the Apple keyboard $where in 60 seconds (asleep, switched off, connected elsewhere, or not pressed)." }
+    }
+    Write-Log "The Apple keyboard types $where." 'ok'
+    $null
+}
+
+# Keyboard device nodes that are not connected now but still name Orchard's stack (MsHidUmdf, or WUDFRd as
+# lower filter), left by an earlier install whose package is gone (before 0.3.8 the uninstall reset only the
+# Bluetooth ones). Such a node would start on that old configuration when the keyboard next connects that
+# way, unconfirmed. Removed, so Windows sets the connection up afresh. Connected devices are never touched.
+function Reset-AbsentKeyboardNodes {
+    foreach ($hwKey in @($UsbKeyboardIds + $BluetoothKeyboardIds)) {
+        foreach ($inst in @(Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$hwKey" -ErrorAction SilentlyContinue)) {
+            $instanceId = "$hwKey\$($inst.PSChildName)"
+            if ([OrchardKeyboardSetup.Pnp]::Get($instanceId)) { continue }   # connected: not touched here
+            $props = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
+            $service = if ($props -and $props.PSObject.Properties['Service']) { "$($props.Service)" } else { '' }
+            $lower = if ($props -and $props.PSObject.Properties['LowerFilters']) { @($props.LowerFilters) } else { @() }
+            if ($service -ne 'MsHidUmdf' -and -not ($lower -contains 'WUDFRd')) { continue }
+            Write-Log "$instanceId is not connected and still names the Orchard stack (service $service); removing the device node so Windows sets it up afresh."
+            $code = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') "/remove-device `"$instanceId`"" 300
+            if ($code -ne 0 -and $code -ne 3010) { Write-Log "pnputil /remove-device exit code $code" 'warn' }
+        }
+    }
+}
+
+# Paired over Bluetooth with this PC, connected or not: Windows keeps the keyboard's Bluetooth HID device
+# under Enum\BTHENUM from pairing until it is removed. (While the cable is in, the keyboard is not connected
+# over Bluetooth, so its present devices say nothing.)
+function Test-BluetoothPaired {
+    @(Get-ChildItem -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Enum\BTHENUM' -ErrorAction SilentlyContinue | Where-Object {
+            $_.PSChildName -match '^\{00001124-0000-1000-8000-00805f9b34fb\}_VID&0001004c_PID&032[0-2]$' -and $_.SubKeyCount -gt 0
+        }).Count -gt 0
+}
+
 Start-Step 'Find the keyboard (cfgmgr32, no WMI)'
 try {
-    $usbDevices = @(Get-Devices $KeyboardIds)
+    $usbDevices = @(Get-Devices $UsbKeyboardIds)
     $bluetooth = @(Get-Devices $BluetoothIds | Where-Object { $_.Ok })
     $btCollections = @(Get-Devices $BluetoothKeyboardIds)
 }
@@ -314,63 +426,56 @@ foreach ($b in $bluetooth) { Write-Log "Bluetooth HID device present: $($b.Insta
 foreach ($d in $btCollections) {
     Write-Log ("Bluetooth keyboard collection {0}: {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Provider, $d.Service)
 }
-# Auto and Usb: the cable, the 1.4.0.0 path, unchanged (the app's Keyboard tab runs Auto). Bluetooth
-# (1.5.0.0, a preview until it has run live) only when asked for by name.
+# Usb and Bluetooth: that one connection. Auto (the default, what the app's Keyboard tab runs): first the
+# connection the keyboard uses now (the cable when it is plugged in), then the other one ($Second).
 $Mode = $null
 if ($Transport -ne 'Bluetooth' -and $usbDevices.Count -gt 0) { $Mode = 'Usb' }
-elseif ($Transport -eq 'Bluetooth' -and $btCollections.Count -gt 0) { $Mode = 'Bluetooth' }
+elseif ($Transport -ne 'Usb' -and $btCollections.Count -gt 0) { $Mode = 'Bluetooth' }
 if (-not $Mode) {
     if ($Transport -eq 'Bluetooth') {
         Exit-With 8 ('The Magic Keyboard was not found over Bluetooth. Unplug its cable, switch it on, check it is connected in ' +
             'Settings > Bluetooth & devices (type a key on it), and run this again.')
     }
-    if ($bluetooth.Count -gt 0 -or $btCollections.Count -gt 0) {
-        Exit-With 8 ('The Magic Keyboard is connected over Bluetooth, not the cable. Plug in the USB-C data cable and run this again. ' +
-            'For Bluetooth there is a preview driver: run this with -Transport Bluetooth (see docs/keyboard-driver.md, "Bluetooth").')
+    if ($Transport -eq 'Usb') {
+        if ($bluetooth.Count -gt 0 -or $btCollections.Count -gt 0) {
+            Exit-With 8 ('The Magic Keyboard is connected over Bluetooth, not the cable. Plug in the USB-C data cable and run this again, ' +
+                'or run it without -Transport to start over Bluetooth.')
+        }
+        Exit-With 8 'Connect the Magic Keyboard with a USB-C data cable first (it was not found on USB).'
     }
-    Exit-With 8 'Connect the Magic Keyboard with a USB-C data cable first (it was not found on USB).'
+    Exit-With 8 ('The Magic Keyboard was found neither on the cable nor over Bluetooth. Plug in its USB-C data cable, or switch it on ' +
+        'and check it types over Bluetooth (Settings > Bluetooth & devices), and run this again.')
 }
+$Second = $null
+if ($Transport -eq 'Auto') { $Second = $(if ($Mode -eq 'Usb') { 'Bluetooth' } else { 'Usb' }) }
+$firstName = Get-ConnectionName $Mode
+$secondName = $(if ($Second) { Get-ConnectionName $Second } else { '' })
+# From here on $KeyboardIds and $devices are the first connection's keyboard device.
+$KeyboardIds = Get-InterfaceIds $Mode
+$devices = $(if ($Mode -eq 'Bluetooth') { $btCollections } else { $usbDevices })
 if ($Mode -eq 'Bluetooth') {
-    # From here on the "keyboard interface" is the Bluetooth keyboard collection.
-    $KeyboardIds = $BluetoothKeyboardIds
-    $devices = $btCollections
     Write-Log ('Installing for Bluetooth: the driver goes on the keyboard collection in place of Windows'' kbdhid. While it ' +
         'installs, the Apple keyboard can stop typing for a moment. If it stays silent, PLUG IN ITS USB-C CABLE: it types over ' +
-        'the cable at once, and the install undoes itself if it is not confirmed.') 'big'
+        'the cable at once (this part installs for Bluetooth only), and the install undoes itself if it is not confirmed.') 'big'
 }
-else {
-    $devices = $usbDevices
-    if ($bluetooth.Count -gt 0) { Write-Log 'Note: the keyboard is also paired over Bluetooth. This install covers the cable; run it again with the cable unplugged to cover Bluetooth too.' }
+elseif ($bluetooth.Count -gt 0 -and -not $Second) {
+    Write-Log 'Note: the keyboard is also paired over Bluetooth. -Transport Usb covers the cable only; run this without -Transport to cover Bluetooth too.'
 }
-Write-Log "Transport: $Mode"
+if ($Second) {
+    Write-Log ("Both connections: first {0} (the keyboard uses it now), then {1}. When {0} is confirmed, the script asks you to {2}." -f
+        $firstName, $secondName, $(if ($Second -eq 'Usb') { 'plug in the cable' } else { 'unplug the cable' }))
+}
+Write-Log ("Transport: $Mode" + $(if ($Second) { ", then $Second" } else { '' }))
 Stop-Step
 
 if ($Mode -eq 'Bluetooth') {
-    # Before anything changes: prove the keyboard is typing over Bluetooth right now (on Windows' own
-    # driver), so a silent check after the install can only mean the driver, not a sleeping keyboard,
-    # a key never pressed, or a cable that took over. Shift on its own does nothing anywhere.
+    # Before anything changes: prove the keyboard is typing over Bluetooth right now.
     Start-Step 'Check the Apple keyboard types over Bluetooth now'
-    $pre = New-Object OrchardKeyboardSetup.ConfirmProbe
-    $pre.KeyMake = 0x2A; $pre.KeyVk = [OrchardKeyboardSetup.Keys]::LeftShift
-    $pre.TargetText = 'the Apple keyboard is typing over Bluetooth'
-    $pre.OtherAppleText = 'keys from the Apple keyboard are arriving over the cable, not Bluetooth'
-    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
-    Write-Log 'BEFORE THE INSTALL, ON THE APPLE KEYBOARD: press LEFT SHIFT once and let go, within 60 seconds. Nothing has been changed yet.' 'big'
-    Invoke-Attention 'Orchard: press Left Shift on the Apple keyboard' 'Before the Bluetooth install: press Left Shift once within 60 seconds.'
-    $pre.BeepEverySeconds = 20
-    # With an earlier Orchard Bluetooth driver already on the collection, its keys arrive under the
-    # driver's own child collection names (same pattern the after-install check uses), not col01#.
-    $preResult = $pre.Run(60, '_vid&0001004c_pid&032[0-2]&col01(#|&col\d\d)|vid_004c&pid_032[0-2]', 'vid_05ac&pid_032[0-2]')
-    try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
-    Write-Log ("Key events before the install (counts only): Apple keyboard over Bluetooth {0}, Apple keyboard over the cable {1}, other keyboards {2}; Left Shift pressed {3} time(s)." -f
-        $pre.TargetEvents, $pre.AppleBluetoothEvents, $pre.OtherEvents, $pre.Presses)
-    if ($preResult -eq 2) { Exit-With 1 'Could not watch the keyboard (Raw Input setup failed). Nothing was changed.' }
-    if (-not $pre.SawPress) {
-        if ($pre.AppleBluetoothEvents -gt 0) { Exit-With 8 'The Apple keyboard is typing over the cable, not Bluetooth. Unplug the cable and run this again. Nothing was changed.' }
-        if ($pre.TargetEvents -gt 0) { Exit-With 8 'Keys came from the Apple keyboard over Bluetooth, but not Left Shift. Run this again and press Left Shift when asked. Nothing was changed.' }
-        Exit-With 8 'No key came from the Apple keyboard over Bluetooth in 60 seconds (asleep, switched off, connected elsewhere, or not pressed). Press a key on it, check it types, and run this again. Nothing was changed.'
+    $why = Test-AppleKeyboardTypes 'Bluetooth' 'BEFORE THE INSTALL'
+    if ($why) {
+        if ($why.Code -eq 8) { Exit-With 8 ($why.Message + ' Press a key on it, check it types over Bluetooth (cable unplugged), and run this again. Nothing was changed.') }
+        Exit-With $why.Code ($why.Message + ' Nothing was changed.')
     }
-    Write-Log 'The Apple keyboard types over Bluetooth.' 'ok'
     Stop-Step
 }
 
@@ -378,9 +483,9 @@ if ($Mode -eq 'Bluetooth') {
 Start-Step 'Look for an earlier Orchard keyboard driver in the Driver Store'
 $earlier = @(Get-OrchardPackages)
 Write-Log $(if ($earlier.Count -gt 0) { "Found: $($earlier -join ', ')" } else { 'None.' })
-if ($earlier.Count -gt 0 -and $Mode -eq 'Bluetooth') {
-    # One Orchard package at a time, and this one covers Bluetooth only.
-    Write-Log "The earlier package is replaced. Over the cable Windows' own driver runs afterwards (globe does nothing there until the cable install is run again)."
+if ($earlier.Count -gt 0 -and -not $Second) {
+    Write-Log ("The earlier install is replaced. Over {0} Windows' own driver runs afterwards (run this without -Transport to cover both connections)." -f
+        $(if ($Mode -eq 'Usb') { 'Bluetooth' } else { 'the cable' }))
 }
 Stop-Step
 if ($earlier.Count -gt 0) {
@@ -391,16 +496,13 @@ if ($earlier.Count -gt 0) {
     Stop-Step
 }
 
+Start-Step 'Reset keyboard device nodes an earlier install left on the Orchard stack (not connected now)'
+if (@(Get-OrchardPackages).Count -eq 0) { Reset-AbsentKeyboardNodes }
+else { Write-Log 'An Orchard driver package is still in the Driver Store, so no device node is reset here.' 'warn' }
+Stop-Step
+
 Start-Step 'Look for other keyboard drivers'
-# Anything but Windows' own driver (input.inf on USB, keyboard.inf on the Bluetooth keyboard collection),
-# or extra filters on the keyboard interface.
-$windowsInf = if ($Mode -eq 'Bluetooth') { 'keyboard.inf' } else { 'input.inf' }
-$conflicts = New-Object System.Collections.Generic.List[string]
-foreach ($d in $devices) {
-    if ($d.InfPath -and $d.InfPath -ne $windowsInf) { $conflicts.Add("$($d.InstanceId) uses $($d.InfPath) ($($d.Provider))") }
-    if ($d.LowerFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has lower filter driver(s): $($d.LowerFilters -join ', ')") }
-    if ($d.UpperFilters.Count -gt 0) { $conflicts.Add("$($d.InstanceId) has upper filter driver(s): $($d.UpperFilters -join ', ')") }
-}
+$conflicts = @(Get-DriverConflicts $devices $Mode)
 if ($conflicts.Count -gt 0) {
     $conflicts | ForEach-Object { Write-Log $_ 'warn' }
     if (-not $Force) { Exit-With 4 'Another keyboard driver is bound to the Magic Keyboard. Remove it first (or re-run with -Force).' }
@@ -420,6 +522,9 @@ $exitMessage = 'Install failed.'
 $certThumbprint = $null
 $state = $null
 $iface = $null
+$publishedName = $null
+$bothInf = $null
+$script:LastIface = $null
 $script:TaskArmed = $false
 
 # Emergency stop while the driver is still on the keyboard: FnMapping=None makes the driver re-send the
@@ -434,6 +539,25 @@ function Invoke-EmergencyStop([string] $Why) {
     catch { Write-Log "Could not set FnMapping=None: $($_.Exception.Message)" 'warn' }
     Start-Sleep -Milliseconds 300
     Invoke-ReleaseKeys $Why
+}
+
+# FnMapping, LockMapping, ModifierLayout (and DiagTrace for -Diagnostics) under the driver's Parameters key.
+# Written before the first package goes on (so the driver never starts without them) and again after each
+# package: adding a package can recreate the service key with an empty Parameters key under it (the 7 December
+# Bluetooth install ran with no values left, which only went unnoticed because the defaults were asked for).
+# The driver opens the key again on every change (1.7.0.0) and applies the values to the next report.
+function Write-DriverSettings([string] $When) {
+    if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
+    New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
+    New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value $LockMapping -Force | Out-Null
+    # Driver 1.7.0.0: the modifier swap. It adds no key and every report carries the whole modifier state, so
+    # nothing can stay held because of it; the emergency stops leave it as it is.
+    New-ItemProperty -Path $ParametersKey -Name ModifierLayout -PropertyType String -Value $ModifierLayout -Force | Out-Null
+    if ($Diagnostics) { New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null }
+    else { Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue }
+    $now = Get-ItemProperty -Path $ParametersKey -ErrorAction SilentlyContinue
+    $read = foreach ($n in 'FnMapping', 'LockMapping', 'ModifierLayout') { '{0}={1}' -f $n, $(if ($now -and $now.PSObject.Properties[$n]) { $now.$n } else { '(missing)' }) }
+    Write-Log ("Driver settings ${When}: " + ($read -join ', ') + $(if ($Diagnostics) { ', DiagTrace=1' } else { '' }))
 }
 
 # A value the driver writes under the device's hardware key (OrchardFnLayout, OrchardGuardStats).
@@ -476,7 +600,8 @@ function Write-BluetoothReader([string] $InstanceId) {
     }
 }
 
-# -Diagnostics: the driver's report trace (report IDs, lengths, Fn bit only) and guard counters, once.
+# -Diagnostics: the driver's report trace (report IDs, lengths, Fn bit only) and guard counters, once per
+# connection.
 $script:DiagnosticsWritten = $false
 function Write-DriverDiagnostics([string] $InstanceId) {
     if (-not $Diagnostics -or $script:DiagnosticsWritten -or -not $InstanceId) { return }
@@ -532,8 +657,11 @@ function Invoke-RevertThroughTask {
     -1
 }
 
-function Invoke-Revert([string] $Why) {
-    Start-Step 'Revert to Windows'' own keyboard driver'
+# -SecondOnly (Auto, second connection not confirmed): the uninstall script runs with -IfNotConfirmed and,
+# because state.json names a pendingTransport, removes only the package added for the second connection.
+# The first connection keeps its confirmed package; its FnMapping and LockMapping are put back.
+function Invoke-Revert([string] $Why, [switch] $SecondOnly) {
+    if ($SecondOnly) { Start-Step "Undo $secondName, keep $firstName" } else { Start-Step 'Revert to Windows'' own keyboard driver' }
     Write-Log "Reverting: $Why" 'warn'
     # First what helps at once: FnMapping=None (the driver drops its Ctrl) and key-ups. Then the removal,
     # which on a busy PC can take minutes.
@@ -545,15 +673,21 @@ function Invoke-Revert([string] $Why) {
         # never killed for being slow, and a second removal waits for it (the uninstall script's mutex).
         $revertScript = Join-Path $StateDir 'Uninstall-OrchardKeyboardDriver.ps1'
         if (-not (Test-Path -LiteralPath $revertScript) -or -not (Test-Path -LiteralPath (Join-Path $StateDir 'OrchardKeyboardSetup.cs'))) { $revertScript = $uninstallScript }
-        $code = Invoke-Program $WindowsPowerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir) 1500 -LeaveRunning
+        $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -StateDir "{1}" -KeepLogs -KeepWinUsb' -f $revertScript, $StateDir
+        if ($SecondOnly) { $arguments += ' -IfNotConfirmed' }
+        $code = Invoke-Program $WindowsPowerShell $arguments 1500 -LeaveRunning
     }
-    if ($code -eq 0) { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
+    if ($code -eq 0) {
+        if ($SecondOnly) { Write-Log "Undone for ${secondName}: it runs on Windows' own driver again. Over $firstName the confirmed driver stays." 'ok' }
+        else { Write-Log 'Reverted to Windows'' own keyboard driver.' 'ok' }
+    }
     elseif ($code -eq -1) { Write-Log 'The removal is still running in the background. The safety task stays armed (in 10 minutes and at the next start-up) until it is done.' 'warn' }
     else { Write-Log "Revert script exit code $code. The safety task will try again at the next start-up." 'warn' }
     Invoke-ReleaseKeys 'after the revert'
     if ([OrchardKeyboardSetup.Keys]::IsDown([OrchardKeyboardSetup.Keys]::LeftCtrl)) { Write-Log 'Left Ctrl still reads as held after the revert. Press and release Ctrl on any keyboard.' 'warn' }
     [OrchardKeyboardSetup.Emergency]::Disarm()
     Stop-Step
+    $code
 }
 
 function Write-WindowsReason([string] $InstanceId) {
@@ -630,19 +764,284 @@ function Unregister-SafetyTask {
     [void](Invoke-Program (Join-Path $env:SystemRoot 'System32\schtasks.exe') ('/Delete /TN "{0}" /F' -f $TaskName) 60)
 }
 
+# Adds a signed package to the Driver Store, puts the keyboard's device for connection $M on it (binding it
+# explicitly if Windows keeps its own driver) and waits until the device and its keyboard child run.
+# Records the package in state.json right away (publishedName, or pendingPackage for the second
+# connection). Returns @{ Published; Iface }; on failure sets the exit code and message and throws.
+function Install-OrchardPackage([string] $InfPath, [string] $M, [switch] $SecondConnection) {
+    $ids = Get-InterfaceIds $M
+    Start-Step 'Add the driver package (pnputil /add-driver /install)'
+    $before = @(Get-OrchardPackages)
+    $pnpExit = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') ('/add-driver "{0}" /install' -f $InfPath) 300
+    Write-Log "pnputil exit code $pnpExit"
+    $new = @(Get-OrchardPackages | Where-Object { $before -notcontains $_ })
+    if ($new.Count -eq 0) {
+        $script:exitCode = 9; $script:exitMessage = "Windows did not accept the driver package (pnputil exit code $pnpExit). See the pnputil output above."
+        Write-WindowsReason $null
+        throw $script:exitMessage
+    }
+    $published = $new[0]
+    Write-Log "Driver package added to the Driver Store as $published."
+    if ($SecondConnection) { $state['pendingPackage'] = $published } else { $state.publishedName = $published }
+    Write-State $state
+    Stop-Step
+
+    Start-Step 'Bind the keyboard interface if Windows kept its own driver'
+    $devs = @(Get-Devices $ids)
+    $notOurs = @($devs | Where-Object { $_.InfPath -ne $published })
+    if ($notOurs.Count -gt 0) {
+        # Windows may rank its own signed driver above a package signed by a local certificate. Bind
+        # this keyboard's interface to the package explicitly (same as Device Manager's "Have Disk").
+        $hwids = @($notOurs | ForEach-Object { ($_.InstanceId -split '\\')[0..1] -join '\' } | Select-Object -Unique)
+        foreach ($hwid in $hwids) {
+            $reboot = $false
+            $err = [OrchardKeyboardSetup.Binder]::ForceInstall($hwid, $InfPath, 300000, [ref] $reboot)
+            $what = if ($err -eq 0) { 'done' } elseif ($err -eq -1) { 'did not finish within 300 s' } else { 'Win32 error 0x{0:X8}' -f $err }
+            Write-Log ("Bind {0} to {1}: {2}{3}" -f $hwid, $published, $what, $(if ($reboot) { ' (restart needed)' } else { '' }))
+        }
+    }
+    else { Write-Log 'Windows already put the keyboard interface on the new driver.' }
+    Stop-Step
+
+    Start-Step 'Wait for the keyboard to run on the new driver'
+    $deadline = (Get-Date).AddSeconds(90)
+    $ready = $false
+    $iface = $null
+    do {
+        Start-Sleep -Milliseconds 750
+        try {
+            $iface = @(Get-Devices $ids | Where-Object { $_.InfPath -eq $published })[0]
+            if ($iface) { $script:LastIface = $iface }
+            if ($iface -and $iface.Ok) {
+                # The keyboard collection HIDClass creates on top of the new driver must be running too.
+                $children = @([OrchardKeyboardSetup.Pnp]::Children($iface.InstanceId) | Where-Object { $_.Ok -and $_.ClassGuid -eq $KeyboardClass })
+                $ready = $children.Count -gt 0
+            }
+        }
+        catch { Write-Log "Device query: $($_.Exception.Message)" 'warn' }
+    } while (-not $ready -and (Get-Date) -lt $deadline)
+
+    if (-not $ready) {
+        $script:exitCode = 9
+        $script:exitMessage = 'Windows did not start the keyboard on the new driver within 90 seconds.'
+        Write-WindowsReason $(if ($iface) { $iface.InstanceId } elseif ($devs.Count -gt 0) { $devs[0].InstanceId } else { $null })
+        throw $script:exitMessage
+    }
+    Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $published, $iface.Service) 'ok'
+    Write-DriverSettings "after adding $published"
+
+    # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
+    $layout = Get-DriverValue $iface.InstanceId 'OrchardFnLayout'
+    if ($layout) { Write-Log "Driver found: $layout" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
+    $transportInfo = Get-DriverValue $iface.InstanceId 'OrchardTransport'
+    if ($transportInfo) { Write-Log "Driver transport: $transportInfo" }
+    if ($M -eq 'Bluetooth') {
+        # Is the keyboard the driver makes visible to Windows' input (Raw Input) at all?
+        $childCount = 0
+        Write-Log ('Keyboards Windows reads from: ' + [OrchardKeyboardSetup.ConfirmProbe]::KeyboardSummary('_vid&0001004c_pid&032[0-2]&col01&col\d\d', [ref] $childCount) + ' (the driver''s keyboard ...&Col01&Col01)')
+        if ($childCount -eq 0) { Write-Log 'The driver''s keyboard is not among them yet, so no key from it can reach Windows.' 'warn' }
+        Start-Sleep -Milliseconds 1200   # the driver writes its counts once a second
+        Write-BluetoothReader $iface.InstanceId
+    }
+    Stop-Step
+    @{ Published = $published; Iface = $iface }
+}
+
+# Confirmation from the Apple keyboard itself over connection $M: globe pressed and released ON ITS OWN,
+# read from that keyboard through Raw Input (so no app can take it as a shortcut), then a check that Windows
+# lets go of the key again. If it stays held, FnMapping=None at once and the caller removes the driver.
+# Returns the key's name; on failure sets the exit code and message and throws.
+function Confirm-GlobeKey([string] $M, $iface) {
+    Start-Step 'Wait for the confirmation key press'
+    $script:exitCode = 10; $script:exitMessage = "Not confirmed within $ConfirmSeconds seconds."
+    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
+    $probe = New-Object OrchardKeyboardSetup.ConfirmProbe
+    switch ($FnMapping) {
+        'LeftCtrl' { $keyName = 'Left Ctrl'; $prompt = $(if ($M -eq 'Bluetooth') { 'press the GLOBE key once and let go (on its own, no other key; press it again if nothing happens)' } else { 'press the GLOBE key once and let go (on its own, no other key)' }) }
+        'F24' { $keyName = 'F24'; $probe.KeyMake = 0x76; $probe.KeyVk = [OrchardKeyboardSetup.Keys]::F24; $prompt = 'press the GLOBE key once and let go (on its own, no other key)' }
+        # Globe does nothing: the left Control key confirms instead. With Command and Control swapped (driver
+        # 1.7.0.0) the left Command key is the one that gives Left Ctrl.
+        default { $keyName = 'Left Ctrl'; $prompt = 'press the {0} key once and let go (on its own, no other key)' -f $(if ($ModifierLayout -eq 'SwapCommandControl') { 'left COMMAND' } else { 'left CONTROL' }) }
+    }
+    Write-Log ("CONFIRM ON THE APPLE KEYBOARD ($((Get-ConnectionName $M).ToUpperInvariant())): $prompt, within $ConfirmSeconds seconds. Then leave every keyboard alone for 2 seconds." + [Environment]::NewLine +
+        "If you do nothing, or the key does not come back up, this install undoes itself.") 'big'
+    Invoke-Attention 'Orchard: press the globe key now' ("CONFIRM ON THE APPLE KEYBOARD: $prompt, within $ConfirmSeconds seconds.")
+    $probe.BeepEverySeconds = 20
+    $oldCtrlC = $null
+    try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray Ctrl+C must not abort the check
+    try {
+        if ($M -eq 'Bluetooth') {
+            # Through the driver: the keyboard child HIDClass makes on top of it (...&Col01&Col01, see
+            # src/BtHid.h). The cable counts as "the other connection".
+            $probe.TargetText = 'the Apple keyboard is typing over Bluetooth through the driver'
+            $probe.OtherAppleText = 'keys from the Apple keyboard are arriving over the cable, not Bluetooth'
+            $result = $probe.Run($ConfirmSeconds, '_vid&0001004c_pid&032[0-2]&col01&col\d\d|vid_004c&pid_032[0-2]', 'vid_05ac&pid_032[0-2]')
+        }
+        else {
+            $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')
+        }
+    }
+    finally {
+        if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch { } }
+        try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
+    }
+    if ($M -eq 'Bluetooth') {
+        Write-Log ("Key events during the check (counts only): Apple keyboard over Bluetooth through the driver {0}, Apple keyboard over the cable {1}, other keyboards {2}; {3} press(es) of {4} through the driver." -f
+            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
+        Start-Sleep -Milliseconds 1200   # the driver writes its counts once a second
+        Write-BluetoothReader $iface.InstanceId
+    }
+    else {
+        Write-Log ("Key events during the check (counts only): Apple keyboard over the cable {0}, Apple keyboard over Bluetooth {1}, other keyboards {2}; {3} press(es) of {4} from the cable." -f
+            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
+    }
+    if ($result -eq 2) { $script:exitCode = 1; $script:exitMessage = 'Could not watch the keyboard (Raw Input setup failed).'; throw $script:exitMessage }
+    if ($result -eq 3) {
+        # The bug of 4 December: the key stays held in Windows. Stop the driver adding it right away,
+        # release every modifier, then the caller removes the driver.
+        $how = if ($probe.Failure -eq 'held') { "$keyName did not come back up within $($probe.HoldLimitMs / 1000) s of the press" } else { "Windows still held $keyName after the key was released" }
+        Write-Log "STUCK KEY: $how. Removing the driver now." 'warn'
+        Invoke-EmergencyStop $how
+        $script:exitCode = 11
+        $script:exitMessage = "$how, so the driver was removed at once and stuck keys were released."
+        throw $script:exitMessage
+    }
+    if ($result -ne 0) {
+        if ($M -eq 'Bluetooth') {
+            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
+                Write-Log 'The Apple keyboard typed over the cable, not over Bluetooth, so the driver never saw a key. Unplug the cable and run this again.' 'warn'
+            }
+            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen through the driver, but no $keyName (globe did not arrive as $keyName)." 'warn' }
+            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen through the driver over Bluetooth at all (see OrchardTransport below).' 'warn' }
+        }
+        else {
+            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
+                Write-Log 'The Apple keyboard typed over Bluetooth, not over the cable, so the driver never saw a key. Keep the cable in and run this again.' 'warn'
+            }
+            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen, but no $keyName." 'warn' }
+            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen over the cable at all.' 'warn' }
+        }
+        throw $script:exitMessage
+    }
+    if ($probe.AppleBluetoothEvents -gt 0) {
+        if ($M -eq 'Bluetooth') { Write-Log 'Note: some keys from the Apple keyboard came over the cable during the check; only keys over Bluetooth count here.' 'warn' }
+        else { Write-Log 'Note: some keys from the Apple keyboard came over Bluetooth during the check; only keys over the cable count here.' 'warn' }
+    }
+
+    # What the driver's key-state guard did (counts only; written once a second).
+    Start-Sleep -Milliseconds 1200
+    $stats = Get-DriverValue $iface.InstanceId 'OrchardGuardStats'
+    if ($stats) {
+        Write-Log "Driver guard: $stats"
+        if ($stats -match 'corrections=([1-9]\d*)') { Write-Log "The driver had to correct $($Matches[1]) lost key report(s) during the check; it released the keys itself. Keep an eye on the log if Ctrl ever seems held." 'warn' }
+        if ($stats -match 'readerfailures=([1-9]\d*)') {
+            if ($M -eq 'Bluetooth') { Write-Log "The reads from the Bluetooth keyboard collection failed $($Matches[1]) time(s) and were restarted (Bluetooth link trouble)." 'warn' }
+            else { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
+        }
+    }
+    if ($Diagnostics) {
+        Write-DriverDiagnostics $iface.InstanceId
+        Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue
+        Write-Log 'Diagnostics off again.'
+    }
+    Stop-Step
+    $keyName
+}
+
+# Battery interface (MI_00) on WinUSB, after a confirmed install over the cable only.
+function Invoke-WinUsbBind {
+    Start-Step 'Bind the battery interface (MI_00) to WinUSB'
+    try {
+        $management = @(Get-Devices $ManagementIds)
+        if ($management.Count -eq 0) { Write-Log 'No MI_00 interface present; battery binding skipped.' 'warn' }
+        foreach ($m in $management) {
+            $params = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($m.InstanceId)\Device Parameters"
+            $guids = @((Get-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -ErrorAction SilentlyContinue).DeviceInterfaceGUIDs)
+            $hasGuid = @($guids | Where-Object { $_ -eq $WinUsbInterfaceGuid }).Count -gt 0
+            if ($m.InfPath -eq 'winusb.inf' -and $hasGuid -and $m.Ok) {
+                Write-Log "$($m.InstanceId) is already on WinUSB with Orchard's interface GUID."
+                continue
+            }
+            Write-Log ("{0}: {1}, driver {2}; binding to WinUSB" -f $m.InstanceId, $m.Status, $m.InfPath)
+            if (-not (Test-Path $params)) { New-Item -Path $params -Force | Out-Null }
+            New-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -PropertyType MultiString -Value @($WinUsbInterfaceGuid) -Force | Out-Null
+            Write-Log ("{0}: {1}" -f $m.InstanceId, [OrchardKeyboardSetup.Binder]::BindWinUsb($m.InstanceId, 180000))
+            Start-Sleep -Seconds 2
+            $after = [OrchardKeyboardSetup.Pnp]::Get($m.InstanceId)
+            if ($after) { Write-Log ("{0}: {1}, driver {2}, class {3}" -f $m.InstanceId, $after.Status, $after.InfPath, $after.ClassGuid) $(if ($after.Ok) { 'ok' } else { 'warn' }) }
+            $state['winUsbBound'] = $true
+            Write-State $state
+        }
+    }
+    catch { Write-Log "Battery interface not bound (the keyboard driver itself is fine): $($_.Exception.Message)" 'warn' }
+    Stop-Step
+}
+
+# Auto: waits until the keyboard is up over connection $M (Bluetooth: its keyboard collection running and
+# the cable gone; USB: the keyboard interface running). Nothing is changed while waiting.
+function Wait-SecondConnection([string] $M) {
+    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
+    if ($M -eq 'Bluetooth') {
+        $text = "Globe works over the cable now. NEXT, FOR BLUETOOTH: UNPLUG THE USB-C CABLE from the Apple keyboard, then press any key on it so it connects over Bluetooth, within $SwitchSeconds seconds."
+    }
+    else {
+        $text = "Globe works over Bluetooth now. NEXT, FOR THE CABLE: PLUG THE APPLE KEYBOARD INTO THIS PC with its USB-C data cable, within $SwitchSeconds seconds."
+    }
+    Write-Log ($text + [Environment]::NewLine + "To skip it, press Esc in this window. If you skip it or do nothing, only $firstName stays set up (run the install again later to add the other connection).") 'big'
+    Invoke-Attention 'Orchard: switch the Apple keyboard over' $text
+    try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
+    $deadline = (Get-Date).AddSeconds($SwitchSeconds)
+    $lastShown = -1
+    while ((Get-Date) -lt $deadline) {
+        $skip = $false
+        try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq [ConsoleKey]::Escape) { $skip = $true } } } catch { }
+        if ($skip) { Write-Log "Esc pressed: $(Get-ConnectionName $M) skipped." 'warn'; return 'skipped' }
+        $up = $false
+        try {
+            if ($M -eq 'Bluetooth') { $up = @(Get-Devices $BluetoothKeyboardIds | Where-Object { $_.Ok }).Count -gt 0 -and @(Get-Devices $UsbKeyboardIds).Count -eq 0 }
+            else { $up = @(Get-Devices $UsbKeyboardIds | Where-Object { $_.Ok }).Count -gt 0 }
+        }
+        catch { Write-Log "Device query: $($_.Exception.Message)" 'warn' }
+        if ($up) {
+            Write-Log "The Apple keyboard is connected over $(Get-ConnectionName $M)." 'ok'
+            Start-Sleep -Seconds 2   # let Windows finish starting its keyboard device there
+            return 'up'
+        }
+        $tens = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds / 10)
+        if ($tens -ne $lastShown) {
+            if ($lastShown -ge 0) { [OrchardKeyboardSetup.Log]::ToConsole("    $($tens * 10) s left", $null) }
+            if ($lastShown -ge 0 -and $tens % 3 -eq 0) { [OrchardKeyboardSetup.Attention]::Beep(1) }
+            $lastShown = $tens
+        }
+        Start-Sleep -Milliseconds 1000
+    }
+    'timeout'
+}
+
 try {
     Start-Step 'Stage and check the package'
     Copy-Item -LiteralPath $inf -Destination $stage
     Copy-Item -LiteralPath $dll -Destination $stage
     $stagedDll = Join-Path $stage 'OrchardKeyboard.dll'
     $stagedInf = Join-Path $stage 'OrchardKeyboard.inf'
-    # The package signed here covers one transport only, so a cable install never touches the Bluetooth
-    # keyboard (and the reverse): drop the other transport's model lines before the catalog is made.
+    # The first package covers the connection in use now only, so it never touches the keyboard on the other
+    # one: that one keeps Windows' own driver (and can be plugged in or switched to if typing stops) until
+    # it has been confirmed too. Drop the other transport's model lines before the catalog is made.
     $infLines = [IO.File]::ReadAllLines($stagedInf)
     $otherLines = if ($Mode -eq 'Bluetooth') { '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboard_Install\s*,' } else { '^\s*%Kbd\w+\.DeviceDesc%\s*=\s*OrchardKeyboardBt_Install\s*,' }
     $kept = @($infLines | Where-Object { $_ -notmatch $otherLines })
     [IO.File]::WriteAllLines($stagedInf, [string[]]$kept, (New-Object System.Text.ASCIIEncoding))
     Write-Log ("Package for {0}: {1} model line(s) for the other transport left out." -f $Mode, ($infLines.Count - $kept.Count))
+    if ($Second) {
+        # Auto: a second package, the INF exactly as shipped (cable and Bluetooth model lines), signed below
+        # with the same certificate. It goes on only after the first connection is confirmed and the
+        # keyboard has been switched to the second one.
+        $bothDir = Join-Path $stage 'both'
+        New-Item -ItemType Directory -Path $bothDir | Out-Null
+        Copy-Item -LiteralPath $inf -Destination $bothDir
+        $bothInf = Join-Path $bothDir 'OrchardKeyboard.inf'
+        Write-Log 'Package for both connections staged as well (every model line).'
+    }
     $actual = (Get-FileHash -LiteralPath $stagedDll -Algorithm SHA256).Hash
     if ($actual -ne $expected) {
         $exitCode = 2; $exitMessage = "OrchardKeyboard.dll SHA-256 is $actual, expected $expected. Nothing was installed."
@@ -670,8 +1069,8 @@ try {
 
         # Record it before trusting it, so a revert can always find and remove it.
         $state = [ordered]@{
-            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping; lockMapping = $LockMapping; arch = $arch
-            startedUtc = (Get-Date).ToUniversalTime().ToString('o'); publishedName = $null
+            confirmed = $false; certThumbprint = $certThumbprint; fnMapping = $FnMapping; lockMapping = $LockMapping; modifierLayout = $ModifierLayout; arch = $arch
+            startedUtc = (Get-Date).ToUniversalTime().ToString('o'); publishedName = $null; transport = $Mode
         }
         # Delete before writing, so the files get the folder's admin-only permissions (a file planted
         # earlier would keep its own).
@@ -693,22 +1092,31 @@ try {
         $sig = Set-AuthenticodeSignature -FilePath $stagedDll -Certificate $cert -HashAlgorithm SHA256
         if ($sig.Status -ne 'Valid') { throw "Signing the DLL gave status $($sig.Status): $($sig.StatusMessage)" }
 
-        # Catalog: Windows' own MakeCat engine (wintrust.dll), laid out like the WDK's Inf2Cat output
+        # Catalogs: Windows' own MakeCat engine (wintrust.dll), laid out like the WDK's Inf2Cat output
         # (SHA-256 hashes, OSAttr 2:10.0 and File on each member). New-FileCatalog, which drives the same
-        # engine but writes no OSAttr, is the fallback.
-        $cat = Join-Path $stage 'OrchardKeyboard.cat'
-        $catErrors = [OrchardKeyboardSetup.CatalogBuilder]::Create($cat, [string[]]@($stagedInf, $stagedDll), '2:10.0')
-        if ($catErrors) {
-            Write-Log "MakeCat engine: $catErrors. Falling back to New-FileCatalog." 'warn'
-            Remove-Item -LiteralPath $cat -Force -ErrorAction SilentlyContinue
-            New-FileCatalog -Path $stagedInf, $stagedDll -CatalogFilePath $cat -CatalogVersion 2.0 | Out-Null
+        # engine but writes no OSAttr, is the fallback. One catalog per package (Auto: two), all signed
+        # before the key is deleted.
+        $signList = @(@{ Inf = $stagedInf; Dir = $stage })
+        if ($bothInf) {
+            Copy-Item -LiteralPath $stagedDll -Destination $bothDir
+            $signList += @{ Inf = $bothInf; Dir = $bothDir }
         }
-        $sig = Set-AuthenticodeSignature -FilePath $cat -Certificate $cert -HashAlgorithm SHA256
-        if ($sig.Status -ne 'Valid') { throw "Signing the catalog gave status $($sig.Status): $($sig.StatusMessage)" }
-        foreach ($f in $stagedInf, $stagedDll) {
-            if (-not [OrchardKeyboardSetup.CatalogBuilder]::Contains($cat, $f)) { throw "The catalog does not hold the hash of $(Split-Path -Leaf $f)." }
+        foreach ($pkg in $signList) {
+            $pkgDll = Join-Path $pkg.Dir 'OrchardKeyboard.dll'
+            $cat = Join-Path $pkg.Dir 'OrchardKeyboard.cat'
+            $catErrors = [OrchardKeyboardSetup.CatalogBuilder]::Create($cat, [string[]]@($pkg.Inf, $pkgDll), '2:10.0')
+            if ($catErrors) {
+                Write-Log "MakeCat engine: $catErrors. Falling back to New-FileCatalog." 'warn'
+                Remove-Item -LiteralPath $cat -Force -ErrorAction SilentlyContinue
+                New-FileCatalog -Path $pkg.Inf, $pkgDll -CatalogFilePath $cat -CatalogVersion 2.0 | Out-Null
+            }
+            $sig = Set-AuthenticodeSignature -FilePath $cat -Certificate $cert -HashAlgorithm SHA256
+            if ($sig.Status -ne 'Valid') { throw "Signing the catalog gave status $($sig.Status): $($sig.StatusMessage)" }
+            foreach ($f in $pkg.Inf, $pkgDll) {
+                if (-not [OrchardKeyboardSetup.CatalogBuilder]::Contains($cat, $f)) { throw "The catalog does not hold the hash of $(Split-Path -Leaf $f)." }
+            }
         }
-        Write-Log 'Signed OrchardKeyboard.dll and OrchardKeyboard.cat (SHA-256); catalog holds both file hashes.'
+        Write-Log ('Signed OrchardKeyboard.dll and {0} (SHA-256); each catalog holds both file hashes.' -f $(if ($bothInf) { 'two catalogs (first connection, both connections)' } else { 'OrchardKeyboard.cat' }))
     }
     finally {
         # Delete the private key whatever happened above.
@@ -731,206 +1139,42 @@ try {
     # -----------------------------------------------------------------------------------------
     # 6. Mapping value and the safety net
     # -----------------------------------------------------------------------------------------
-    Start-Step 'Write FnMapping and LockMapping and arm the safety task'
+    Start-Step 'Write FnMapping, LockMapping and ModifierLayout and arm the safety task'
     $exitCode = 1; $exitMessage = 'Install failed.'
-    if (-not (Test-Path $ParametersKey)) { New-Item -Path $ParametersKey -Force | Out-Null }
-    New-ItemProperty -Path $ParametersKey -Name FnMapping -PropertyType String -Value $FnMapping -Force | Out-Null
-    New-ItemProperty -Path $ParametersKey -Name LockMapping -PropertyType String -Value $LockMapping -Force | Out-Null
-    if ($Diagnostics) {
-        New-ItemProperty -Path $ParametersKey -Name DiagTrace -PropertyType DWord -Value 1 -Force | Out-Null
-        Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.'
-    }
-    else { Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue }
+    Write-DriverSettings 'before the install'
+    if ($Diagnostics) { Write-Log 'Diagnostics on: the driver records report IDs, lengths and the Fn bit (no key codes) for this check.' }
     Register-SafetyTask
     $script:TaskArmed = $true
     Write-Log "Safety net armed: task '$TaskName' removes the driver in 10 minutes or at the next start-up unless confirmed."
     Stop-Step
 
     # -----------------------------------------------------------------------------------------
-    # 7. Install and check the device runs on it
+    # 7. Install for the first connection and check the device runs on it
     # -----------------------------------------------------------------------------------------
     foreach ($d in @($devices)) { if ($d -and $d.InstanceId) { Clear-DriverValues $d.InstanceId } }
-    Start-Step 'Add the driver package (pnputil /add-driver /install)'
     $installed = $true
     # From here until the confirmation: closing the window stops the driver adding keys, releases them
     # and starts the safety task at once (see OrchardKeyboardSetup.Emergency).
     [OrchardKeyboardSetup.Emergency]::Arm($TaskName, $ParametersSubKey)
-    $pnpExit = Invoke-Program (Join-Path $env:SystemRoot 'System32\pnputil.exe') ('/add-driver "{0}" /install' -f $stagedInf) 300
-    Write-Log "pnputil exit code $pnpExit"
-    $published = @(Get-OrchardPackages)
-    if ($published.Count -eq 0) {
-        $exitCode = 9; $exitMessage = "Windows did not accept the driver package (pnputil exit code $pnpExit). See the pnputil output above."
-        Write-WindowsReason $null
-        throw $exitMessage
-    }
-    $publishedName = $published[0]
-    Write-Log "Driver package added to the Driver Store as $publishedName."
-    $state.publishedName = $publishedName
-    Write-State $state
-    Stop-Step
-
-    Start-Step 'Bind the keyboard interface if Windows kept its own driver'
-    $devices = @(Get-Devices $KeyboardIds)
-    $notOurs = @($devices | Where-Object { $_.InfPath -ne $publishedName })
-    if ($notOurs.Count -gt 0) {
-        # Windows may rank its own signed driver above a package signed by a local certificate. Bind
-        # this keyboard's interface to the package explicitly (same as Device Manager's "Have Disk").
-        $hwids = @($notOurs | ForEach-Object { ($_.InstanceId -split '\\')[0..1] -join '\' } | Select-Object -Unique)
-        foreach ($hwid in $hwids) {
-            $reboot = $false
-            $err = [OrchardKeyboardSetup.Binder]::ForceInstall($hwid, $stagedInf, 300000, [ref] $reboot)
-            $what = if ($err -eq 0) { 'done' } elseif ($err -eq -1) { 'did not finish within 300 s' } else { 'Win32 error 0x{0:X8}' -f $err }
-            Write-Log ("Bind {0} to {1}: {2}{3}" -f $hwid, $publishedName, $what, $(if ($reboot) { ' (restart needed)' } else { '' }))
-        }
-    }
-    else { Write-Log 'Windows already put the keyboard interface on the new driver.' }
-    Stop-Step
-
-    Start-Step 'Wait for the keyboard to run on the new driver'
-    $deadline = (Get-Date).AddSeconds(90)
-    $ready = $false
-    $iface = $null
-    do {
-        Start-Sleep -Milliseconds 750
-        try {
-            $iface = @(Get-Devices $KeyboardIds | Where-Object { $_.InfPath -eq $publishedName })[0]
-            if ($iface -and $iface.Ok) {
-                # The keyboard collection HIDClass creates on top of the new driver must be running too.
-                $children = @([OrchardKeyboardSetup.Pnp]::Children($iface.InstanceId) | Where-Object { $_.Ok -and $_.ClassGuid -eq $KeyboardClass })
-                $ready = $children.Count -gt 0
-            }
-        }
-        catch { Write-Log "Device query: $($_.Exception.Message)" 'warn' }
-    } while (-not $ready -and (Get-Date) -lt $deadline)
-
-    if (-not $ready) {
-        $exitCode = 9
-        $exitMessage = 'Windows did not start the keyboard on the new driver within 90 seconds.'
-        Write-WindowsReason $(if ($iface) { $iface.InstanceId } elseif ($devices.Count -gt 0) { $devices[0].InstanceId } else { $null })
-        throw $exitMessage
-    }
-    Write-Log ("Running: {0} on {1}, service {2}, keyboard child OK." -f $iface.InstanceId, $publishedName, $iface.Service) 'ok'
-
-    # What the driver found in the keyboard's report descriptor (written by the driver; no key data).
-    $layout = Get-DriverValue $iface.InstanceId 'OrchardFnLayout'
-    if ($layout) { Write-Log "Driver found: $layout" } else { Write-Log 'Driver diagnostics not found in the registry (not fatal).' 'warn' }
-    $transportInfo = Get-DriverValue $iface.InstanceId 'OrchardTransport'
-    if ($transportInfo) { Write-Log "Driver transport: $transportInfo" }
-    if ($Mode -eq 'Bluetooth') {
-        # Is the keyboard the driver makes visible to Windows' input (Raw Input) at all?
-        $childCount = 0
-        Write-Log ('Keyboards Windows reads from: ' + [OrchardKeyboardSetup.ConfirmProbe]::KeyboardSummary('_vid&0001004c_pid&032[0-2]&col01&col\d\d', [ref] $childCount) + ' (the driver''s keyboard ...&Col01&Col01)')
-        if ($childCount -eq 0) { Write-Log 'The driver''s keyboard is not among them yet, so no key from it can reach Windows.' 'warn' }
-        Start-Sleep -Milliseconds 1200   # the driver writes its counts once a second
-        Write-BluetoothReader $iface.InstanceId
-    }
-    Stop-Step
+    $first = Install-OrchardPackage $stagedInf $Mode
+    $publishedName = $first.Published
+    $iface = $first.Iface
 
     # -----------------------------------------------------------------------------------------
-    # 8. Confirmation from the Apple keyboard itself: globe pressed and released ON ITS OWN, read from
-    #    that keyboard through Raw Input (so no app can take it as a shortcut), then a check that Windows
-    #    lets go of the key again. If it stays held, the driver comes off at once.
+    # 8. Confirmation from the Apple keyboard itself (see Confirm-GlobeKey)
     # -----------------------------------------------------------------------------------------
-    Start-Step 'Wait for the confirmation key press'
-    $exitCode = 10; $exitMessage = "Not confirmed within $ConfirmSeconds seconds."
-    Write-Log ('Window: ' + [OrchardKeyboardSetup.ConsoleWindow]::Show())
-    $probe = New-Object OrchardKeyboardSetup.ConfirmProbe
-    switch ($FnMapping) {
-        'LeftCtrl' { $keyName = 'Left Ctrl'; $prompt = $(if ($Mode -eq 'Bluetooth') { 'press the GLOBE key once and let go (on its own, no other key; press it again if nothing happens)' } else { 'press the GLOBE key once and let go (on its own, no other key)' }) }
-        'F24' { $keyName = 'F24'; $probe.KeyMake = 0x76; $probe.KeyVk = [OrchardKeyboardSetup.Keys]::F24; $prompt = 'press the GLOBE key once and let go (on its own, no other key)' }
-        default { $keyName = 'Left Ctrl'; $prompt = 'press the CONTROL key once and let go (on its own, no other key)' }
-    }
-    Write-Log ("CONFIRM ON THE APPLE KEYBOARD: $prompt, within $ConfirmSeconds seconds. Then leave every keyboard alone for 2 seconds." + [Environment]::NewLine +
-        "If you do nothing, or the key does not come back up, Windows' own driver comes back by itself.") 'big'
-    Invoke-Attention 'Orchard: press the globe key now' ("CONFIRM ON THE APPLE KEYBOARD: $prompt, within $ConfirmSeconds seconds.")
-    $probe.BeepEverySeconds = 20
-    $oldCtrlC = $null
-    try { $oldCtrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }   # a stray Ctrl+C must not abort the check
-    try {
-        if ($Mode -eq 'Bluetooth') {
-            # Through the driver: the keyboard child HIDClass makes on top of it (...&Col01&Col01, see
-            # src/BtHid.h). The cable counts as "the other connection".
-            $probe.TargetText = 'the Apple keyboard is typing over Bluetooth through the driver'
-            $probe.OtherAppleText = 'keys from the Apple keyboard are arriving over the cable, not Bluetooth'
-            $result = $probe.Run($ConfirmSeconds, '_vid&0001004c_pid&032[0-2]&col01&col\d\d|vid_004c&pid_032[0-2]', 'vid_05ac&pid_032[0-2]')
-        }
-        else {
-            $result = $probe.Run($ConfirmSeconds, 'vid_05ac&pid_032[0-2]', '_vid&0001004c_pid&032[0-2]')
-        }
-    }
-    finally {
-        if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch { } }
-        try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
-    }
-    if ($Mode -eq 'Bluetooth') {
-        Write-Log ("Key events during the check (counts only): Apple keyboard over Bluetooth through the driver {0}, Apple keyboard over the cable {1}, other keyboards {2}; {3} press(es) of {4} through the driver." -f
-            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
-        Start-Sleep -Milliseconds 1200   # the driver writes its counts once a second
-        Write-BluetoothReader $iface.InstanceId
-    }
-    else {
-        Write-Log ("Key events during the check (counts only): Apple keyboard over the cable {0}, Apple keyboard over Bluetooth {1}, other keyboards {2}; {3} press(es) of {4} from the cable." -f
-            $probe.TargetEvents, $probe.AppleBluetoothEvents, $probe.OtherEvents, $probe.Presses, $keyName)
-    }
-    if ($result -eq 2) { $exitCode = 1; $exitMessage = 'Could not watch the keyboard (Raw Input setup failed).'; throw $exitMessage }
-    if ($result -eq 3) {
-        # The bug of 4 December: the key stays held in Windows. Stop the driver adding it right away,
-        # release every modifier, then the finally block below removes the driver.
-        $how = if ($probe.Failure -eq 'held') { "$keyName did not come back up within $($probe.HoldLimitMs / 1000) s of the press" } else { "Windows still held $keyName after the key was released" }
-        Write-Log "STUCK KEY: $how. Removing the driver now." 'warn'
-        Invoke-EmergencyStop $how
-        $exitCode = 11
-        $exitMessage = "$how, so the driver was removed at once and stuck keys were released."
-        throw $exitMessage
-    }
-    if ($result -ne 0) {
-        if ($Mode -eq 'Bluetooth') {
-            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
-                Write-Log 'The Apple keyboard typed over the cable, not over Bluetooth, so the driver never saw a key. Unplug the cable and run this again.' 'warn'
-            }
-            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen through the driver, but no $keyName (globe did not arrive as $keyName)." 'warn' }
-            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen through the driver over Bluetooth at all (see OrchardTransport below).' 'warn' }
-        }
-        else {
-            if ($probe.AppleBluetoothEvents -gt 0 -and $probe.TargetEvents -eq 0) {
-                Write-Log 'The Apple keyboard typed over Bluetooth, not over the cable, so the driver never saw a key. Turn Bluetooth off (or remove the keyboard from Bluetooth devices), keep the cable in, and run this again.' 'warn'
-            }
-            elseif ($probe.TargetEvents -gt 0 -and -not $probe.SawPress) { Write-Log "Typing from the Apple keyboard was seen, but no $keyName." 'warn' }
-            elseif ($probe.TargetEvents -eq 0) { Write-Log 'No key from the Apple keyboard was seen over the cable at all.' 'warn' }
-        }
-        throw $exitMessage
-    }
-    if ($probe.AppleBluetoothEvents -gt 0) {
-        if ($Mode -eq 'Bluetooth') { Write-Log 'Note: some keys from the Apple keyboard came over the cable during the check. This install covers Bluetooth only; over the cable Windows'' own driver runs.' 'warn' }
-        else { Write-Log 'Note: some keys from the Apple keyboard came over Bluetooth during the check. While both are connected, globe works only for what comes over the cable.' 'warn' }
-    }
-
-    # What the driver's key-state guard did (counts only; written once a second).
-    Start-Sleep -Milliseconds 1200
-    $stats = Get-DriverValue $iface.InstanceId 'OrchardGuardStats'
-    if ($stats) {
-        Write-Log "Driver guard: $stats"
-        if ($stats -match 'corrections=([1-9]\d*)') { Write-Log "The driver had to correct $($Matches[1]) lost key report(s) during the check; it released the keys itself. Keep an eye on the log if Ctrl ever seems held." 'warn' }
-        if ($stats -match 'readerfailures=([1-9]\d*)') {
-            if ($Mode -eq 'Bluetooth') { Write-Log "The reads from the Bluetooth keyboard collection failed $($Matches[1]) time(s) and were restarted (Bluetooth link trouble)." 'warn' }
-            else { Write-Log "The USB reads from the keyboard failed $($Matches[1]) time(s) and were restarted (USB cable, hub or port trouble)." 'warn' }
-        }
-    }
-    if ($Diagnostics) {
-        Write-DriverDiagnostics $iface.InstanceId
-        Remove-ItemProperty -Path $ParametersKey -Name DiagTrace -ErrorAction SilentlyContinue
-        Write-Log 'Diagnostics off again.'
-    }
+    $keyName = Confirm-GlobeKey $Mode $iface
 
     $confirmed = $true
     $state.confirmed = $true
     $state['confirmedUtc'] = (Get-Date).ToUniversalTime().ToString('o')
+    $state['transports'] = @($Mode)
     Write-State $state
     Unregister-SafetyTask
     $exitCode = 0
     [OrchardKeyboardSetup.Emergency]::Disarm()
-    $exitMessage = "Confirmed: $keyName went down and up again from the Apple keyboard. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping, lock key = $LockMapping (driver 1.6.0.0 and later)."
-    Stop-Step
+    $exitMessage = "Confirmed: $keyName went down and up again from the Apple keyboard over $firstName. The driver stays installed ($publishedName); safety task removed. Globe = $FnMapping, lock key = $LockMapping, modifiers = $ModifierLayout."
+    Write-Log $exitMessage 'ok'
 }
 catch {
     Stop-Step
@@ -938,44 +1182,120 @@ catch {
 }
 finally {
     if (-not $confirmed) {
-        if ($installed -and $iface) { Write-DriverDiagnostics $iface.InstanceId }   # -Diagnostics only
-        if ($installed -or $certThumbprint) { Invoke-Revert $exitMessage }
-    }
-    for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $stage); $i++) {
-        try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 }
+        if ($installed -and $script:LastIface) { Write-DriverDiagnostics $script:LastIface.InstanceId }   # -Diagnostics only
+        if ($installed -or $certThumbprint) { [void](Invoke-Revert $exitMessage) }
     }
 }
 
 # ---------------------------------------------------------------------------------------------
-# 9. Battery interface (MI_00) on WinUSB, after a confirmed install only
+# 9. Battery interface (MI_00) on WinUSB, after a confirmed install over the cable only
 # ---------------------------------------------------------------------------------------------
-if ($confirmed -and $Mode -eq 'Bluetooth') { Write-Log 'Battery interface (MI_00): only over the cable; skipped for a Bluetooth install.' }
-elseif ($confirmed -and -not $SkipWinUsb) {
-    Start-Step 'Bind the battery interface (MI_00) to WinUSB'
+if ($confirmed -and $Mode -eq 'Bluetooth') { Write-Log 'Battery interface (MI_00): only over the cable; skipped for the Bluetooth part.' }
+elseif ($confirmed -and -not $SkipWinUsb) { Invoke-WinUsbBind }
+
+# ---------------------------------------------------------------------------------------------
+# 10. Auto: the other connection. The keyboard is switched over (cable unplugged for Bluetooth, plugged
+#     in for USB) and must type there on Windows' own driver first. Then the package with both
+#     connections goes on and globe is confirmed again over the second connection. Until then the first
+#     connection keeps its confirmed package, and anything that goes wrong (not confirmed, a stuck key,
+#     the window closed, a restart) removes only that second package: state.json names a
+#     pendingTransport, which the uninstall script's -IfNotConfirmed (the safety task) undoes and nothing
+#     else. So the keyboard always types on both connections: with the confirmed driver on the first,
+#     with Windows' own or the confirmed driver on the second.
+# ---------------------------------------------------------------------------------------------
+$secondConfirmed = $false
+$secondPending = $false
+$secondWhy = $null
+$secondResult = $null
+if ($confirmed -and $Second) {
+    $firstMessage = $exitMessage
+    $exitCode = 1; $exitMessage = "Adding $secondName failed."
+    $script:DiagnosticsWritten = $false
+    $script:LastIface = $null
     try {
-        $management = @(Get-Devices $ManagementIds)
-        if ($management.Count -eq 0) { Write-Log 'No MI_00 interface present; battery binding skipped.' 'warn' }
-        foreach ($m in $management) {
-            $params = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($m.InstanceId)\Device Parameters"
-            $guids = @((Get-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -ErrorAction SilentlyContinue).DeviceInterfaceGUIDs)
-            $hasGuid = @($guids | Where-Object { $_ -eq $WinUsbInterfaceGuid }).Count -gt 0
-            if ($m.InfPath -eq 'winusb.inf' -and $hasGuid -and $m.Ok) {
-                Write-Log "$($m.InstanceId) is already on WinUSB with Orchard's interface GUID."
-                continue
+        Start-Step "Switch the keyboard to $secondName"
+        if ($Second -eq 'Bluetooth' -and -not (Test-BluetoothPaired)) {
+            $secondWhy = 'The keyboard is not paired with this PC over Bluetooth (Settings > Bluetooth & devices > Add device), so only the cable was set up.'
+        }
+        else {
+            $switched = Wait-SecondConnection $Second
+            if ($switched -eq 'skipped') { $secondWhy = "$secondName was skipped (Esc), so only $firstName was set up." }
+            elseif ($switched -ne 'up') { $secondWhy = "The keyboard did not come up over $secondName within $SwitchSeconds seconds, so only $firstName was set up." }
+        }
+        Stop-Step
+        if (-not $secondWhy) {
+            Start-Step "Check the Apple keyboard types over $secondName now"
+            $why = Test-AppleKeyboardTypes $Second "BEFORE ADDING $($secondName.ToUpperInvariant())"
+            if ($why) { $secondWhy = $why.Message }
+            Stop-Step
+        }
+        $secondDevices = @()
+        if (-not $secondWhy) {
+            Start-Step "Look for other keyboard drivers over $secondName"
+            $secondDevices = @(Get-Devices (Get-InterfaceIds $Second))
+            foreach ($d in $secondDevices) {
+                Write-Log ("Keyboard device {0}: {1}, driver {2} ({3}), service {4}" -f $d.InstanceId, $d.Status, $d.InfPath, $d.Provider, $d.Service)
             }
-            Write-Log ("{0}: {1}, driver {2}; binding to WinUSB" -f $m.InstanceId, $m.Status, $m.InfPath)
-            if (-not (Test-Path $params)) { New-Item -Path $params -Force | Out-Null }
-            New-ItemProperty -Path $params -Name DeviceInterfaceGUIDs -PropertyType MultiString -Value @($WinUsbInterfaceGuid) -Force | Out-Null
-            Write-Log ("{0}: {1}" -f $m.InstanceId, [OrchardKeyboardSetup.Binder]::BindWinUsb($m.InstanceId, 180000))
-            Start-Sleep -Seconds 2
-            $after = [OrchardKeyboardSetup.Pnp]::Get($m.InstanceId)
-            if ($after) { Write-Log ("{0}: {1}, driver {2}, class {3}" -f $m.InstanceId, $after.Status, $after.InfPath, $after.ClassGuid) $(if ($after.Ok) { 'ok' } else { 'warn' }) }
-            $state['winUsbBound'] = $true
+            $conflicts2 = @(Get-DriverConflicts $secondDevices $Second)
+            if ($conflicts2.Count -gt 0) {
+                $conflicts2 | ForEach-Object { Write-Log $_ 'warn' }
+                if (-not $Force) { $secondWhy = "Another keyboard driver is bound to the Magic Keyboard over $secondName. Remove it first (or re-run with -Force)." }
+                else { Write-Log '-Force: continuing despite the above.' 'warn' }
+            }
+            Stop-Step
+        }
+        if (-not $secondWhy) {
+            Start-Step "Arm the safety task for $secondName"
+            $state['pendingTransport'] = $Second
             Write-State $state
+            Write-DriverSettings "before adding $secondName"
+            Register-SafetyTask
+            $script:TaskArmed = $true
+            Write-Log "Safety net armed again: unless $secondName is confirmed, task '$TaskName' removes what is added for it (in 10 minutes or at the next start-up). Over $firstName the confirmed driver stays."
+            Stop-Step
+            foreach ($d in $secondDevices) { if ($d -and $d.InstanceId) { Clear-DriverValues $d.InstanceId } }
+            $secondPending = $true
+            [OrchardKeyboardSetup.Emergency]::Arm($TaskName, $ParametersSubKey)
+            $secondResult = Install-OrchardPackage $bothInf $Second -SecondConnection
+            $keyName2 = Confirm-GlobeKey $Second $secondResult.Iface
+            $secondConfirmed = $true
+            $state['packages'] = @($publishedName, $secondResult.Published)
+            $state['transports'] = @($Mode, $Second)
+            $state['pendingTransport'] = $null
+            $state['bothConfirmedUtc'] = (Get-Date).ToUniversalTime().ToString('o')
+            Write-State $state
+            Unregister-SafetyTask
+            [OrchardKeyboardSetup.Emergency]::Disarm()
         }
     }
-    catch { Write-Log "Battery interface not bound (the keyboard driver itself is fine): $($_.Exception.Message)" 'warn' }
-    Stop-Step
+    catch {
+        Stop-Step
+        if ($exitMessage -ne $_.Exception.Message) { Write-Log "Error: $($_.Exception.Message)" 'warn' }
+        $secondWhy = $exitMessage
+    }
+    finally {
+        if ($secondPending -and -not $secondConfirmed) {
+            if ($script:LastIface) { Write-DriverDiagnostics $script:LastIface.InstanceId }   # -Diagnostics only
+            $undo = Invoke-Revert $secondWhy -SecondOnly
+            $secondWhy = "Over $secondName it was undone: $secondWhy" + $(if ($undo -eq 0) { '' } else { ' (the removal is not finished, see the log; the safety task tries again at the next start-up)' })
+        }
+    }
+    if ($secondConfirmed) {
+        if ($Second -eq 'Usb' -and -not $SkipWinUsb) { Invoke-WinUsbBind }
+        $exitCode = 0
+        $exitMessage = ("Confirmed over both connections: $keyName2 went down and up again from the Apple keyboard over $firstName and over $secondName. " +
+            "The driver stays installed ($publishedName for $firstName, $($secondResult.Published) for both); safety task removed. Globe = $FnMapping, lock key = $LockMapping, modifiers = $ModifierLayout.")
+    }
+    else {
+        $exitCode = 12
+        $exitMessage = ("Installed and confirmed over $firstName only (globe = $FnMapping, lock key = $LockMapping). $secondWhy " +
+            "Over $secondName the keyboard keeps Windows' own driver (it types, globe does nothing); run the install again to add it.")
+        Write-Log $firstMessage
+    }
+}
+
+for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $stage); $i++) {
+    try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 }
 }
 
 Exit-With $exitCode $exitMessage

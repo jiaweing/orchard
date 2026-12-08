@@ -142,6 +142,9 @@ internal static class CfgMgr
 
     public static readonly DEVPROPKEY DEVPKEY_Device_DriverProvider = new("a8b865dd-2e3d-4094-ad97-e593a70c75d6", 9);
 
+    /// <summary>The driver version from the INF's DriverVer, e.g. "1.7.0.0".</summary>
+    public static readonly DEVPROPKEY DEVPKEY_Device_DriverVersion = new("a8b865dd-2e3d-4094-ad97-e593a70c75d6", 3);
+
     /// <summary>DN_STARTED: the device is running.</summary>
     public const uint DN_STARTED = 0x00000008;
 

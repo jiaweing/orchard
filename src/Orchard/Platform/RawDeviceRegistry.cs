@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Orchard.Core.Devices;
+using Orchard.Core.Drivers;
 using Orchard.Core.Hid;
 using Orchard.Native;
 
@@ -35,6 +36,18 @@ internal sealed class RawDeviceInfo : IDisposable
     /// <summary>This collection declares the lock key (Consumer 0x0C/0x19E) outside the keyboard collection.</summary>
     public bool CanReportLock { get; init; }
 
+    /// <summary>
+    /// The keyboard reaches Windows through Orchard's globe key driver (drivers/keyboard) 1.7.0.0 or later: the device
+    /// node above this collection runs it, so its ModifierLayout swap is already in the keys.
+    /// </summary>
+    public bool ThroughOrchardDriver { get; init; }
+
+    /// <summary>All details were read (see <see cref="RawDeviceDetails.IsComplete"/>); otherwise read again later.</summary>
+    public bool Complete { get; init; } = true;
+
+    /// <summary>When the details were read (Environment.TickCount64).</summary>
+    public long LoadedAt { get; init; }
+
     public void Dispose() => Decoder?.Dispose();
 }
 
@@ -43,6 +56,12 @@ internal sealed class RawDeviceRegistry : IDisposable
 {
     private readonly Dictionary<nint, RawDeviceInfo> cache = [];
 
+    /// <summary>Number of devices whose details are cached.</summary>
+    public int Count => cache.Count;
+
+    /// <summary>Some cached device was read only part way (see <see cref="RawDeviceDetails.IsComplete"/>).</summary>
+    public bool HasIncomplete => cache.Values.Any(i => !i.Complete);
+
     public RawDeviceInfo? Get(nint handle)
     {
         if (handle == 0)
@@ -50,12 +69,21 @@ internal sealed class RawDeviceRegistry : IDisposable
             return null;
         }
 
+        long now = Environment.TickCount64;
         if (cache.TryGetValue(handle, out RawDeviceInfo? info))
         {
-            return info;
+            // Read only part way (the device is still starting): kept, so the hook does not read it on every key,
+            // and read again at most every RawDeviceDetails.RetryIncompleteMs.
+            if (!RawDeviceDetails.ShouldReload(info.Complete, info.LoadedAt, now))
+            {
+                return info;
+            }
+
+            cache.Remove(handle);
+            info.Dispose();
         }
 
-        info = Load(handle);
+        info = Load(handle, now);
         if (info is not null)
         {
             cache[handle] = info;
@@ -84,7 +112,7 @@ internal sealed class RawDeviceRegistry : IDisposable
 
     public void Dispose() => Clear();
 
-    private static RawDeviceInfo? Load(nint handle)
+    private static RawDeviceInfo? Load(nint handle, long now)
     {
         string? name = GetName(handle);
         if (name is null)
@@ -108,9 +136,10 @@ internal sealed class RawDeviceRegistry : IDisposable
         }
 
         HidDecoder? decoder = null;
-        bool canFn = false, canEject = false, canLock = false;
+        bool canFn = false, canEject = false, canLock = false, preparsedRead = false;
         if (type == User32.RIM_TYPEHID && id?.IsApple == true && GetBytes(handle, User32.RIDI_PREPARSEDDATA) is { Length: > 0 } preparsed)
         {
+            preparsedRead = true;
             decoder = HidDecoder.FromBytes(preparsed);
 
             // Only trust Fn/Eject from a collection whose descriptor declares them (runtime probe).
@@ -120,6 +149,7 @@ internal sealed class RawDeviceRegistry : IDisposable
             canLock = FnProbe.CollectionReportsLock(caps);
         }
 
+        bool? throughDriver = id?.IsApple == true && type == User32.RIM_TYPEKEYBOARD ? OrchardDriverAbove(name) : false;
         return new RawDeviceInfo
         {
             Handle = handle,
@@ -132,7 +162,49 @@ internal sealed class RawDeviceRegistry : IDisposable
             CanReportFn = canFn,
             CanReportEject = canEject,
             CanReportLock = canLock,
+            ThroughOrchardDriver = throughDriver == true,
+            Complete = RawDeviceDetails.IsComplete(type, id?.IsApple == true, preparsedRead, driverKnown: throughDriver is not null),
+            LoadedAt = now,
         };
+    }
+
+    /// <summary>
+    /// Whether the parent (or grandparent) device node of this Raw Input keyboard runs Orchard's keyboard driver in a version
+    /// that swaps modifiers (see <see cref="RawDeviceDetails.DriverAppliesLayout"/>); null when that cannot be read yet.
+    /// </summary>
+    private static bool? OrchardDriverAbove(string name)
+    {
+        if (RawDeviceDetails.InstanceIdFromInterfacePath(name) is not { } instanceId)
+        {
+            return false; // not a device interface path: no driver of ours
+        }
+
+        try
+        {
+            if (CfgMgr.CM_Locate_DevNodeW(out uint node, instanceId, 0) != CfgMgr.CR_SUCCESS)
+            {
+                return null; // still starting, or just gone
+            }
+
+            var ancestors = new List<(string? Provider, string? Version)?>(2);
+            for (int level = 0; level < 2; level++)
+            {
+                if (CfgMgr.CM_Get_Parent(out uint parent, node, 0) != CfgMgr.CR_SUCCESS)
+                {
+                    ancestors.Add(null);
+                    break;
+                }
+
+                ancestors.Add((CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverProvider), CfgMgr.GetDevNodeString(parent, CfgMgr.DEVPKEY_Device_DriverVersion)));
+                node = parent;
+            }
+
+            return RawDeviceDetails.DriverAppliesLayout(ancestors);
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException)
+        {
+            return null; // read again with the next refresh
+        }
     }
 
     private static string? GetName(nint handle)

@@ -50,6 +50,13 @@ internal static class Program
             return KeyboardDriverClient.ApplyLockFromArgument(lockIndex + 1 < args.Length ? args[lockIndex + 1] : null);
         }
 
+        int layoutIndex = Array.FindIndex(args, a => a.Equals(KeyboardDriverControl.SetModifierLayoutSwitch, StringComparison.OrdinalIgnoreCase));
+        if (layoutIndex >= 0)
+        {
+            // Elevated helper started by the Keyboard tab: write the globe key driver's ModifierLayout value (1.7.0.0).
+            return KeyboardDriverClient.ApplyModifierLayoutFromArgument(layoutIndex + 1 < args.Length ? args[layoutIndex + 1] : null);
+        }
+
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {
             // Release check: can this build run WPF bindings (the crash of 0.3.0 and 0.3.1)? Exit code 0 = yes.

@@ -851,7 +851,7 @@ internal sealed partial class SettingsWindow : Window
     {
         globeInfo = app.ReadKeyboardDriver();
         bool installed = globeInfo.Status != KeyboardDriverStatus.NotInstalled;
-        string status = KeyboardDriverControl.Describe(globeInfo.Status, globeInfo.KeyboardOnUsb);
+        string status = KeyboardDriverControl.Describe(globeInfo.Status, globeInfo.KeyboardOnUsb, globeInfo.Transports);
         if (!installed && !globeInfo.Supported)
         {
             status = "Not installed. There is no build of the driver for this PC yet (it needs Windows 11 on x64 or Arm).";
@@ -952,12 +952,43 @@ internal sealed partial class SettingsWindow : Window
         LoadGlobeState();
     }
 
+    /// <summary>
+    /// The modifier layout changed. With globe key driver 1.7.0.0 installed, the driver swaps the modifier keys itself
+    /// (real key presses, which apps that ignore injected keys also see), so the layout is written to its ModifierLayout
+    /// value too (asks for administrator permission). Orchard's own swap then has nothing left to do for that keyboard.
+    /// </summary>
+    private async Task SetDriverModifierLayoutAsync(ModifierLayout layout)
+    {
+        if (globeInfo.Status == KeyboardDriverStatus.NotInstalled || globeInfo.DriverModifierLayout == layout)
+        {
+            return;
+        }
+
+        if (app.IsPreview)
+        {
+            GlobeResult = "UI preview: nothing was changed.";
+            return;
+        }
+
+        int code = await KeyboardDriverClient.SetModifierLayoutElevatedAsync(layout);
+        GlobeResult = code switch
+        {
+            0 when globeInfo.DriverAppliesLayout => "Modifier layout saved in the globe key driver. It applies from the next key press.",
+            0 => "Modifier layout saved. Orchard swaps the keys until the globe key driver is reinstalled (driver 1.7.0.0 does it itself).",
+            DriverScriptResult.Cancelled => "Cancelled: the globe key driver keeps its layout, and Orchard makes up the difference.",
+            3 => "The driver's settings are missing. Install the driver again.",
+            _ => $"Could not save the modifier layout in the driver (code {code}). Orchard makes up the difference.",
+        };
+        LoadGlobeState();
+        app.SaveSettings(); // the input engine reads the driver's layout again
+    }
+
     private async Task InstallGlobeAsync()
     {
         string question =
-            "Orchard will run the globe key driver's install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on its USB cable." +
+            "Orchard will run the globe key driver's install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on the USB-C cable and over Bluetooth, starting with the connection in use now." +
             Environment.NewLine + Environment.NewLine +
-            "When the window says so, press and release globe on its own on the Apple keyboard within 90 seconds. Without that, or if Ctrl stays held, the install undoes itself.";
+            "Stay at the Apple keyboard and follow the window: it asks you to press Left Shift or globe on its own, and then to plug in or unplug the cable so it can set up the other connection the same way (Esc in the window skips that part). A step that is not confirmed in time undoes itself; the connection confirmed first keeps its driver.";
         if (!Dialog.Confirm(this, "Install globe key driver", question, "Continue", "Cancel"))
         {
             return;
@@ -969,7 +1000,7 @@ internal sealed partial class SettingsWindow : Window
             return;
         }
 
-        await RunGlobeScriptAsync(KeyboardDriverClient.InstallAsync(SelectedGlobeMapping, S.Keyboard.LockKey), uninstall: false);
+        await RunGlobeScriptAsync(KeyboardDriverClient.InstallAsync(SelectedGlobeMapping, S.Keyboard.LockKey, S.Keyboard.ModifierLayout), uninstall: false);
     }
 
     private async Task RemoveGlobeAsync()
@@ -998,5 +1029,9 @@ internal sealed partial class SettingsWindow : Window
             : KeyboardDriverScriptResult.Describe(code, uninstall);
         LoadGlobeState();
         app.Rescan();
+
+        // The keyboard restarted on another driver: read it again now and once it has settled, so the layout applies
+        // without restarting Orchard.
+        app.RefreshInputDevices();
     }
 }

@@ -10,7 +10,16 @@ using Orchard.Native;
 namespace Orchard.Platform;
 
 /// <summary>What the Keyboard tab shows about the globe key driver.</summary>
-internal sealed record KeyboardDriverInfo(KeyboardDriverStatus Status, bool KeyboardOnUsb, FnKeyMapping Mapping, string? ScriptsFolder, bool Supported, LockKeyBehavior LockKey = LockKeyBehavior.Delete);
+internal sealed record KeyboardDriverInfo(
+    KeyboardDriverStatus Status,
+    bool KeyboardOnUsb,
+    FnKeyMapping Mapping,
+    string? ScriptsFolder,
+    bool Supported,
+    LockKeyBehavior LockKey = LockKeyBehavior.Delete,
+    ModifierLayout DriverModifierLayout = ModifierLayout.Native,
+    IReadOnlyList<string>? Transports = null,
+    bool DriverAppliesLayout = false);
 
 /// <summary>
 /// The app side of the globe key driver in drivers/keyboard (owned by its own scripts): reads its status and
@@ -51,9 +60,11 @@ internal static class KeyboardDriverClient
 
     public static KeyboardDriverInfo Read()
     {
-        bool installed = false, running = false, onUsb = false;
+        bool installed = false, running = false, onUsb = false, appliesLayout = false;
         FnKeyMapping mapping = FnKeyMapping.LeftCtrl;
         LockKeyBehavior lockKey = LockKeyBehavior.Delete;
+        ModifierLayout driverLayout = ModifierLayout.Native;
+        IReadOnlyList<string>? transports = null;
         try
         {
             using (RegistryKey? service = Registry.LocalMachine.OpenSubKey(KeyboardDriverControl.ServiceKey))
@@ -65,9 +76,15 @@ internal static class KeyboardDriverClient
             {
                 mapping = KeyboardDriverSettings.Parse(parameters?.GetValue(KeyboardDriverSettings.MappingValueName));
                 lockKey = KeyboardDriverSettings.ParseLock(parameters?.GetValue(KeyboardDriverSettings.LockValueName));
+                driverLayout = KeyboardDriverSettings.ParseModifierLayout(parameters?.GetValue(KeyboardDriverSettings.ModifierLayoutValueName));
             }
 
-            installed |= File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), KeyboardDriverSettings.StateFile));
+            string stateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), KeyboardDriverSettings.StateFile);
+            if (File.Exists(stateFile))
+            {
+                installed = true;
+                transports = KeyboardDriverControl.ParseTransports(File.ReadAllText(stateFile));
+            }
 
             foreach (string hardwareId in KeyboardDriverSettings.HardwareIds)
             {
@@ -78,10 +95,11 @@ internal static class KeyboardDriverClient
                     bool started = CfgMgr.CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) == CfgMgr.CR_SUCCESS
                         && (status & CfgMgr.DN_STARTED) != 0 && problem == 0;
                     running |= ours && started;
+                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion));
                 }
             }
 
-            // After a Bluetooth install the driver runs on the keyboard's Bluetooth collection instead.
+            // Over Bluetooth the driver runs on the keyboard's Bluetooth collection.
             foreach (string hardwareId in KeyboardDriverSettings.BluetoothHardwareIds)
             {
                 foreach (uint node in PresentDevices(hardwareId))
@@ -90,6 +108,7 @@ internal static class KeyboardDriverClient
                     bool started = CfgMgr.CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) == CfgMgr.CR_SUCCESS
                         && (status & CfgMgr.DN_STARTED) != 0 && problem == 0;
                     running |= ours && started;
+                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion));
                 }
             }
         }
@@ -98,11 +117,28 @@ internal static class KeyboardDriverClient
             // Leave what was read so far.
         }
 
-        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, ScriptsFolder, Supported, lockKey);
+        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, ScriptsFolder, Supported, lockKey, driverLayout, transports, appliesLayout);
     }
 
-    public static Task<int> InstallAsync(FnKeyMapping mapping, LockKeyBehavior lockKey) =>
-        Task.Run(() => RunScript(KeyboardDriverControl.InstallScript, KeyboardDriverControl.InstallArguments(mapping, lockKey)));
+    /// <summary>
+    /// The ModifierLayout value the driver applies (driver 1.7.0.0), Native when the driver or the value is missing.
+    /// The input hook reads this so it never swaps a second time what the driver already swapped.
+    /// </summary>
+    public static ModifierLayout ReadDriverModifierLayout()
+    {
+        try
+        {
+            using RegistryKey? parameters = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey);
+            return KeyboardDriverSettings.ParseModifierLayout(parameters?.GetValue(KeyboardDriverSettings.ModifierLayoutValueName));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return ModifierLayout.Native;
+        }
+    }
+
+    public static Task<int> InstallAsync(FnKeyMapping mapping, LockKeyBehavior lockKey, ModifierLayout layout) =>
+        Task.Run(() => RunScript(KeyboardDriverControl.InstallScript, KeyboardDriverControl.InstallArguments(mapping, lockKey, layout)));
 
     public static Task<int> UninstallAsync() =>
         Task.Run(() => RunScript(KeyboardDriverControl.UninstallScript, string.Empty));
@@ -113,21 +149,37 @@ internal static class KeyboardDriverClient
     /// <summary>Write LockMapping (driver 1.6.0.0) through Orchard started elevated. Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
     public static Task<int> SetLockElevatedAsync(LockKeyBehavior lockKey) => RunHelperElevatedAsync(KeyboardDriverControl.SetLockArguments(lockKey));
 
-    /// <summary>Runs in the elevated helper: set LockMapping, only if the driver's Parameters key exists.</summary>
-    public static int ApplyLockFromArgument(string? argument)
-    {
-        if (!KeyboardDriverControl.TryParseLockArgument(argument, out LockKeyBehavior lockKey))
-        {
-            return 2;
-        }
+    /// <summary>Write ModifierLayout (driver 1.7.0.0) through Orchard started elevated. Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
+    public static Task<int> SetModifierLayoutElevatedAsync(ModifierLayout layout) => RunHelperElevatedAsync(KeyboardDriverControl.SetModifierLayoutArguments(layout));
 
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
-        if (key is null)
+    /// <summary>Runs in the elevated helper: set ModifierLayout (see <see cref="WriteParameter"/>). The driver applies it at once.</summary>
+    public static int ApplyModifierLayoutFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseModifierLayoutArgument(argument, out ModifierLayout layout)
+            ? WriteParameter(KeyboardDriverSettings.ModifierLayoutValueName, KeyboardDriverSettings.ToRegistryString(layout))
+            : 2;
+
+    /// <summary>Runs in the elevated helper: set LockMapping (see <see cref="WriteParameter"/>).</summary>
+    public static int ApplyLockFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseLockArgument(argument, out LockKeyBehavior lockKey)
+            ? WriteParameter(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey))
+            : 2;
+
+    /// <summary>
+    /// One value under the driver's Parameters key: 0 when written, 3 when the driver is not installed (no service key).
+    /// A missing Parameters key under an installed driver is created again: adding a driver package can recreate the
+    /// service key without it (seen after the 7 December 2026 install). Driver 1.7.0.0 notices the new key within
+    /// 2 seconds; older drivers when the keyboard next starts.
+    /// </summary>
+    private static int WriteParameter(string name, string value)
+    {
+        using RegistryKey? service = Registry.LocalMachine.OpenSubKey(KeyboardDriverControl.ServiceKey, writable: true);
+        if (service is null)
         {
             return 3;
         }
 
-        key.SetValue(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey), RegistryValueKind.String);
+        using RegistryKey parameters = service.CreateSubKey("Parameters", writable: true);
+        parameters.SetValue(name, value, RegistryValueKind.String);
         return 0;
     }
 
@@ -155,23 +207,11 @@ internal static class KeyboardDriverClient
         }
     });
 
-    /// <summary>Runs in the elevated helper: set FnMapping, only if the driver's Parameters key exists. The driver picks it up on the next key press.</summary>
-    public static int ApplyMappingFromArgument(string? argument)
-    {
-        if (!KeyboardDriverControl.TryParseMappingArgument(argument, out FnKeyMapping mapping))
-        {
-            return 2;
-        }
-
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(KeyboardDriverSettings.ParametersKey, writable: true);
-        if (key is null)
-        {
-            return 3;
-        }
-
-        key.SetValue(KeyboardDriverSettings.MappingValueName, KeyboardDriverSettings.ToRegistryString(mapping), RegistryValueKind.String);
-        return 0;
-    }
+    /// <summary>Runs in the elevated helper: set FnMapping (see <see cref="WriteParameter"/>). The driver picks it up at once.</summary>
+    public static int ApplyMappingFromArgument(string? argument) =>
+        KeyboardDriverControl.TryParseMappingArgument(argument, out FnKeyMapping mapping)
+            ? WriteParameter(KeyboardDriverSettings.MappingValueName, KeyboardDriverSettings.ToRegistryString(mapping))
+            : 2;
 
     private static int RunScript(string script, string arguments)
     {

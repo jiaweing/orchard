@@ -15,6 +15,9 @@
  * Driver 1.6.0.0: on both paths the lock key (Consumer 0x019E, in the same report as Fn) becomes forward
  * Delete (keyboard usage 0x4C) unless LockMapping=None; its consumer bit never reaches kbdhid.
  *
+ * Driver 1.7.0.0: on both paths ModifierLayout (SwapCommandOption | SwapCommandControl) swaps the modifier
+ * bits of the same report, so Windows gets real presses of the swapped keys (see FnRemap.h).
+ *
  * Copyright (c) Orchard contributors. MIT licence (see LICENSE at the repository root).
  * Structure follows Microsoft's MIT-licensed Windows-driver-samples (hid/vhidmini2 UMDF 2 IOCTL
  * handling, usb/umdf2_fx2 continuous reader).
@@ -42,6 +45,10 @@
 #define ORCHARD_PARAMETERS_KEY L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services\\OrchardKeyboard\\Parameters"
 #define ORCHARD_MAPPING_VALUE L"FnMapping"
 #define ORCHARD_LOCK_VALUE L"LockMapping" /* 1.6.0.0: REG_SZ "Delete" (default) | "None", or DWORD 0 | 1 */
+/* 1.7.0.0: REG_SZ "Native" (default) | "SwapCommandOption" | "SwapCommandControl", or DWORD 0 | 2 | 1 */
+#define ORCHARD_MODIFIER_VALUE L"ModifierLayout"
+/* 1.7.0.0: while the Parameters key is missing or cannot be watched, look for it again this often. */
+#define ORCHARD_SETTINGS_RETRY_MS 2000
 #define ORCHARD_TRACE_VALUE L"DiagTrace"   /* DWORD 1: keep the opt-in report trace (see FnRemap.h) */
 
 #define ORCHARD_MAX_REPORT_DESCRIPTOR 4096
@@ -91,6 +98,7 @@ typedef struct _DEVICE_CONTEXT {
     HKEY            ParametersKey;
     HANDLE          ParametersEvent;
     PTP_WAIT        ParametersWait;
+    PTP_TIMER       ParametersRetry;  /* 1.7.0.0: looks for the key again while it is missing or not watched */
     volatile LONG   WatchStopping;
 
     /* Bluetooth mode only */

@@ -89,6 +89,11 @@ internal sealed class PreviewHost : ISettingsHost
             TaskScheduler.FromCurrentSynchronizationContext());
     }
 
+    // No input engine in the preview: nothing to read again.
+    public void RefreshInputDevices()
+    {
+    }
+
     public TouchpadGestureConfig ReadGestures() => sampleDevices ? GesturePresets.Get(GesturePreset.MacStyle) : Touchpad.Read();
 
     public bool WindowsHasPrecisionTouchpad() => sampleDevices || Touchpad.WindowsHasPrecisionTouchpad();

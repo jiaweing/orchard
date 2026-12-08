@@ -81,7 +81,7 @@ read 0x019E: a collection outside the keyboard collection that declares it (`FnP
 On the A3203 there is none, so **globe key driver 1.6.0.0 (Orchard 0.3.7)** does it in the report itself: it
 removes the 0x019E bit and adds keyboard usage 0x4C (Delete Forward) while the key is held, so Windows gets a
 plain Delete key (VK_DELETE). The registry value `LockMapping` (Delete or None) chooses; Orchard's "Lock key"
-setting writes it when the driver is installed. One driver install covers one transport (cable or Bluetooth).
+setting writes it when the driver is installed. Since Orchard 0.3.8 one driver install covers the cable and Bluetooth.
 Known workarounds outside Orchard's user-mode scope: patching the cached Bluetooth SDP descriptor under
 `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\<MAC>\CachedServices` so FF01:0003
 becomes keyboard usage 0x73 (F24) (admin, Bluetooth only; <https://github.com/Mrlouder/magic-keyboard-helper-windows>),

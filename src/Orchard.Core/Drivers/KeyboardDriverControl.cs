@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Orchard.Core.Settings;
 
 namespace Orchard.Core.Drivers;
@@ -8,7 +9,7 @@ public enum KeyboardDriverStatus
 {
     NotInstalled,
 
-    /// <summary>Installed, but no connected keyboard runs on it (unplugged, on Bluetooth, or Windows picked its own driver).</summary>
+    /// <summary>Installed, but no connected keyboard runs on it (unplugged, or Windows picked its own driver).</summary>
     NotRunning,
 
     Running,
@@ -46,14 +47,81 @@ public static class KeyboardDriverControl
         : packageInstalled ? KeyboardDriverStatus.NotRunning
         : KeyboardDriverStatus.NotInstalled;
 
-    public static string Describe(KeyboardDriverStatus status, bool keyboardOnUsb) => status switch
+    /// <summary>Transport names in the install state file (state.json "transports").</summary>
+    public const string TransportUsb = "Usb";
+    public const string TransportBluetooth = "Bluetooth";
+
+    /// <summary>
+    /// The status line. <paramref name="transports"/> is what the install state file says was confirmed (see
+    /// <see cref="ParseTransports"/>); null when unknown, e.g. an install from before Orchard 0.3.8.
+    /// </summary>
+    public static string Describe(KeyboardDriverStatus status, bool keyboardOnUsb, IReadOnlyCollection<string>? transports = null)
     {
-        KeyboardDriverStatus.Running => "Installed and running.",
-        KeyboardDriverStatus.NotRunning => keyboardOnUsb
-            ? "Installed, but the keyboard is not running on it. Windows may have picked its own driver for this USB port; install again."
-            : "Installed, not running. Connect the Magic Keyboard with a USB-C cable, or over Bluetooth after a Bluetooth install.",
-        _ => "Not installed.",
-    };
+        string? only = OnlyTransport(transports);
+        string onlyText = only is null ? string.Empty
+            : only == TransportUsb ? " Set up for the USB-C cable only; install again over Bluetooth to add it."
+            : " Set up for Bluetooth only; install again with the cable plugged in to add it.";
+        return status switch
+        {
+            KeyboardDriverStatus.Running => (transports is { Count: > 1 } ? "Installed and running, on the cable and over Bluetooth." : "Installed and running.") + onlyText,
+            KeyboardDriverStatus.NotRunning => keyboardOnUsb
+                ? "Installed, but the keyboard is not running on it. Windows may have picked its own driver for this USB port; install again."
+                : "Installed, not running. Connect the Magic Keyboard with a USB-C cable or over Bluetooth." + onlyText,
+            _ => "Not installed.",
+        };
+    }
+
+    private static string? OnlyTransport(IReadOnlyCollection<string>? transports) =>
+        transports is { Count: 1 } && (transports.Contains(TransportUsb) || transports.Contains(TransportBluetooth)) ? transports.First() : null;
+
+    /// <summary>
+    /// The connections a confirmed install covers, from the install state file (%ProgramData%\Orchard\keyboard-driver\state.json):
+    /// "Usb", "Bluetooth" or both. Null when the file has no such list (installs before Orchard 0.3.8), is not confirmed, or does not parse.
+    /// </summary>
+    public static IReadOnlyList<string>? ParseTransports(string? stateJson)
+    {
+        if (string.IsNullOrWhiteSpace(stateJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(stateJson);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("confirmed", out JsonElement confirmed) || confirmed.ValueKind != JsonValueKind.True
+                || !root.TryGetProperty("transports", out JsonElement list))
+            {
+                return null;
+            }
+
+            var result = new List<string>();
+            IEnumerable<JsonElement> items = list.ValueKind switch
+            {
+                JsonValueKind.Array => list.EnumerateArray(),
+                JsonValueKind.String => [list], // PowerShell 5.1 writes a one-item array as a plain string
+                _ => [],
+            };
+            foreach (JsonElement item in items)
+            {
+                string? name = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+                string? known = string.Equals(name, TransportUsb, StringComparison.OrdinalIgnoreCase) ? TransportUsb
+                    : string.Equals(name, TransportBluetooth, StringComparison.OrdinalIgnoreCase) ? TransportBluetooth
+                    : null;
+                if (known is not null && !result.Contains(known))
+                {
+                    result.Add(known);
+                }
+            }
+
+            return result.Count > 0 ? result : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Where to look for drivers\keyboard: next to Orchard.exe (the release zip and the installed copy), then in
@@ -94,6 +162,32 @@ public static class KeyboardDriverControl
 
     /// <summary>Install arguments: the globe mapping and (driver 1.6.0.0) what the lock key does.</summary>
     public static string InstallArguments(FnKeyMapping mapping, LockKeyBehavior lockKey) => KeyboardDriverSettings.InstallArguments(mapping, lockKey);
+
+    /// <summary>Install arguments: the globe mapping, the lock key and (driver 1.7.0.0) the modifier layout the driver applies.</summary>
+    public static string InstallArguments(FnKeyMapping mapping, LockKeyBehavior lockKey, ModifierLayout layout) =>
+        KeyboardDriverSettings.InstallArguments(mapping, lockKey, layout);
+
+    /// <summary>Elevated helper: <c>Orchard.exe --set-modifier-layout Native|SwapCommandOption|SwapCommandControl</c> writes ModifierLayout (driver 1.7.0.0).</summary>
+    public const string SetModifierLayoutSwitch = "--set-modifier-layout";
+
+    /// <summary>Elevated helper arguments for a modifier layout change.</summary>
+    public static string SetModifierLayoutArguments(ModifierLayout layout) => SetModifierLayoutSwitch + " " + KeyboardDriverSettings.ToRegistryString(layout);
+
+    /// <summary>The helper accepts only the three exact names, so nothing else is ever written to the driver's key.</summary>
+    public static bool TryParseModifierLayoutArgument(string? argument, out ModifierLayout layout)
+    {
+        foreach (ModifierLayout value in new[] { ModifierLayout.Native, ModifierLayout.SwapCommandOption, ModifierLayout.SwapCommandControl })
+        {
+            if (string.Equals(argument, KeyboardDriverSettings.ToRegistryString(value), StringComparison.Ordinal))
+            {
+                layout = value;
+                return true;
+            }
+        }
+
+        layout = ModifierLayout.Native;
+        return false;
+    }
 
     /// <summary>Elevated helper: <c>Orchard.exe --set-lock-key Delete|None</c> writes LockMapping (driver 1.6.0.0).</summary>
     public const string SetLockSwitch = "--set-lock-key";

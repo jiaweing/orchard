@@ -5,6 +5,8 @@
  * Parameters (REG_SZ "LeftCtrl" | "F24" | "None", or REG_DWORD 0 | 1 | 2). The driver watches the key,
  * so a change applies to the next report without restarting the keyboard. LockMapping (1.6.0.0, same key):
  * REG_SZ "Delete" (default, also when missing) | "None", or REG_DWORD 0 | 1: what the lock key does.
+ * ModifierLayout (1.7.0.0, same key): REG_SZ "Native" (default, also when missing) | "SwapCommandOption" |
+ * "SwapCommandControl", or REG_DWORD 0 | 2 | 1: which modifier keys trade places in the report.
  *
  * Diagnostics (under the device's hardware key): once per start, the report descriptor and where the Fn
  * bit was found; while running, OrchardGuardStats, the key-state guard's counters (polls, corrections of
@@ -52,6 +54,7 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
 {
     FNREMAP_MODE mode = FnRemapLeftCtrl;
     int lockNone = 0;
+    int swap = 0;
     DWORD number;
     char text[32];
     BOOL tooLong;
@@ -71,7 +74,15 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
     } else if (kind == 2) {
         lockNone = tooLong ? 0 : FnRemapParseLockMode(text);
     }
-    InterlockedExchange(&Context->Mode, (LONG)FNREMAP_MAKE_MODE(mode, lockNone));
+
+    /* 1.7.0.0: the modifier swap. Missing or unknown means no swap. */
+    kind = ReadSetting(Context, ORCHARD_MODIFIER_VALUE, &number, text, sizeof(text), &tooLong);
+    if (kind == 1) {
+        swap = FnRemapModifierLayoutFromNumber(number);
+    } else if (kind == 2) {
+        swap = tooLong ? 0 : FnRemapParseModifierLayout(text);
+    }
+    InterlockedExchange(&Context->Mode, (LONG)FNREMAP_WITH_LAYOUT(FNREMAP_MAKE_MODE(mode, lockNone), swap));
 
     /* Opt-in trace (report IDs, lengths and the Fn bit only): DWORD DiagTrace = 1. */
     {
@@ -93,6 +104,9 @@ static VOID ReadMode(_In_ PDEVICE_CONTEXT Context)
 
 static BOOL ArmWatch(_In_ PDEVICE_CONTEXT Context)
 {
+    if (Context->ParametersKey == NULL || Context->ParametersEvent == NULL || Context->ParametersWait == NULL) {
+        return FALSE;
+    }
     /* Thread-agnostic: the registration must outlive the thread-pool thread that made it. */
     if (RegNotifyChangeKeyValue(Context->ParametersKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC,
                                 Context->ParametersEvent, TRUE) != ERROR_SUCCESS) {
@@ -100,6 +114,55 @@ static BOOL ArmWatch(_In_ PDEVICE_CONTEXT Context)
     }
     SetThreadpoolWait(Context->ParametersWait, Context->ParametersEvent, NULL);
     return TRUE;
+}
+
+/* 1.7.0.0: the key is missing (an install that recreated the service key had not written it back yet) or could
+   not be watched: look again in ORCHARD_SETTINGS_RETRY_MS, so values written later still apply without a restart
+   of the keyboard. Before 1.7.0.0 a device that started without the key kept the defaults until it restarted. */
+static VOID ScheduleRetry(_In_ PDEVICE_CONTEXT Context)
+{
+    FILETIME due;
+    ULARGE_INTEGER relative;
+    if (Context->ParametersRetry == NULL || InterlockedCompareExchange(&Context->WatchStopping, 0, 0)) {
+        return;
+    }
+    relative.QuadPart = (ULONGLONG)(-(LONGLONG)ORCHARD_SETTINGS_RETRY_MS * 10000LL); /* negative: relative time */
+    due.dwLowDateTime = relative.LowPart;
+    due.dwHighDateTime = relative.HighPart;
+    SetThreadpoolTimer(Context->ParametersRetry, &due, 0, 0);
+}
+
+/* Opens the Parameters key again: adding a driver package (pnputil) can delete and recreate the service key with
+   Parameters under it, and a handle to the old key never sees the values written into the new one. Returns TRUE
+   if the key is open now. */
+static BOOL ReopenKey(_In_ PDEVICE_CONTEXT Context)
+{
+    HKEY fresh = NULL;
+    HKEY old = Context->ParametersKey;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY, &fresh) != ERROR_SUCCESS) {
+        fresh = NULL; /* gone: the defaults apply, as for a missing value */
+    }
+    Context->ParametersKey = fresh;
+    if (old != NULL) {
+        RegCloseKey(old);
+    }
+    return fresh != NULL;
+}
+
+/* Reads the settings (again), applies them to what Windows holds now and watches the key, or retries later. */
+static VOID Refresh(_In_ PDEVICE_CONTEXT Context, _In_ BOOL Resend)
+{
+    BOOL open = ReopenKey(Context);
+    ReadMode(Context); /* default LeftCtrl, Delete, Native when the key or a value is missing */
+    if (Resend) {
+        /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
+           None releases an added Left Ctrl at once (the installer uses this as its emergency stop), and a new
+           ModifierLayout moves a held modifier to its new meaning. */
+        OrchardResendForMode(Context);
+    }
+    if (!open || !ArmWatch(Context)) {
+        ScheduleRetry(Context);
+    }
 }
 
 static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance, _Inout_opt_ PVOID Param,
@@ -112,42 +175,59 @@ static VOID CALLBACK OnParametersChanged(_Inout_ PTP_CALLBACK_INSTANCE Instance,
     if (ctx == NULL || InterlockedCompareExchange(&ctx->WatchStopping, 0, 0)) {
         return;
     }
-    ReadMode(ctx);
-    /* Apply the new mapping to what Windows holds now, not only to the next key press: switching to
-       None releases an added Left Ctrl at once (the installer uses this as its emergency stop). */
-    OrchardResendForMode(ctx);
-    ArmWatch(ctx);
+    Refresh(ctx, TRUE);
+}
+
+static VOID CALLBACK OnSettingsRetry(_Inout_ PTP_CALLBACK_INSTANCE Instance, _Inout_opt_ PVOID Param,
+                                     _Inout_ PTP_TIMER Timer)
+{
+    PDEVICE_CONTEXT ctx = (PDEVICE_CONTEXT)Param;
+    UNREFERENCED_PARAMETER(Instance);
+    UNREFERENCED_PARAMETER(Timer);
+    if (ctx == NULL || InterlockedCompareExchange(&ctx->WatchStopping, 0, 0)) {
+        return;
+    }
+    Refresh(ctx, TRUE);
 }
 
 VOID OrchardSettingsStart(_In_ PDEVICE_CONTEXT Context)
 {
     InterlockedExchange(&Context->WatchStopping, 0);
-    if (Context->ParametersKey == NULL &&
-        RegOpenKeyExW(HKEY_LOCAL_MACHINE, ORCHARD_PARAMETERS_KEY, 0, KEY_QUERY_VALUE | KEY_NOTIFY,
-                      &Context->ParametersKey) != ERROR_SUCCESS) {
-        Context->ParametersKey = NULL;
-    }
-    ReadMode(Context); /* default LeftCtrl when the key or value is missing */
-    if (Context->ParametersKey == NULL) {
-        return;        /* nothing to watch; a restart of the device picks up a new key */
-    }
     if (Context->ParametersEvent == NULL) {
         Context->ParametersEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
     }
     if (Context->ParametersWait == NULL && Context->ParametersEvent != NULL) {
         Context->ParametersWait = CreateThreadpoolWait(OnParametersChanged, Context, NULL);
     }
-    if (Context->ParametersWait != NULL) {
-        ArmWatch(Context);
+    if (Context->ParametersRetry == NULL) {
+        Context->ParametersRetry = CreateThreadpoolTimer(OnSettingsRetry, Context, NULL);
     }
+    /* No resend: nothing has gone up yet. Only this thread touches the key until the watch or the retry is armed. */
+    Refresh(Context, FALSE);
 }
 
 VOID OrchardSettingsStop(_In_ PDEVICE_CONTEXT Context)
 {
+    int round;
     InterlockedExchange(&Context->WatchStopping, 1);
+    /* A callback that began before WatchStopping was set may still arm the other one (the wait callback the
+       retry timer, the timer callback the wait). Twice round: every callback after the first round sees
+       WatchStopping and returns at once, so nothing is armed after the second. */
+    for (round = 0; round < 2; round++) {
+        if (Context->ParametersWait != NULL) {
+            SetThreadpoolWait(Context->ParametersWait, NULL, NULL);
+            WaitForThreadpoolWaitCallbacks(Context->ParametersWait, TRUE);
+        }
+        if (Context->ParametersRetry != NULL) {
+            SetThreadpoolTimer(Context->ParametersRetry, NULL, 0, 0);
+            WaitForThreadpoolTimerCallbacks(Context->ParametersRetry, TRUE);
+        }
+    }
+    if (Context->ParametersRetry != NULL) {
+        CloseThreadpoolTimer(Context->ParametersRetry);
+        Context->ParametersRetry = NULL;
+    }
     if (Context->ParametersWait != NULL) {
-        SetThreadpoolWait(Context->ParametersWait, NULL, NULL);
-        WaitForThreadpoolWaitCallbacks(Context->ParametersWait, TRUE);
         CloseThreadpoolWait(Context->ParametersWait);
         Context->ParametersWait = NULL;
     }
@@ -187,12 +267,13 @@ VOID OrchardWriteDiagnostics(_In_ PDEVICE_CONTEXT Context)
     if (l->Valid) {
         StringCchPrintfW(text, ARRAYSIZE(text),
                          L"report=0x%02X bits=%u fn=%u/%u usage=0x%08X leftctrl=%u f24=%hs array=%u x%u maxinput=%u "
-                         L"lock=%hs%u delete=%hs",
+                         L"lock=%hs%u delete=%hs mods=%hs",
                          l->ReportId, l->ReportBits, l->FnBit, l->FnSize, l->FnUsage, l->LeftCtrlBit,
                          l->F24Kind == FnRemapF24Array ? "array" : (l->F24Kind == FnRemapF24Bitmap ? "bitmap" : "none"),
                          l->ArrayBit, l->ArrayCount, l->MaxInputReportBytes,
                          l->HasLock ? "" : "none/", l->LockBit,
-                         l->DeleteKind == FnRemapF24Array ? "array" : (l->DeleteKind == FnRemapF24Bitmap ? "bitmap" : "none"));
+                         l->DeleteKind == FnRemapF24Array ? "array" : (l->DeleteKind == FnRemapF24Bitmap ? "bitmap" : "none"),
+                         l->HasModifiers ? "yes" : "no");
     } else {
         StringCchPrintfW(text, ARRAYSIZE(text), L"no Fn bit found; reports pass through unchanged (maxinput=%u)",
                          l->MaxInputReportBytes);

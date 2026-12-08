@@ -51,7 +51,8 @@ light and dark.
 Everyday use needs none. These ask Windows for permission once each time:
 
 - installing or removing the trackpad driver, and saving its settings;
-- installing or removing the globe key driver, and changing what globe does (the `FnMapping` value under
+- installing or removing the globe key driver, and changing what globe does, the lock key or (with the driver
+  installed) the modifier layout (the `FnMapping`, `LockMapping` and `ModifierLayout` values under
   `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters`);
 - turning "Also work in admin windows" on or off. On: a Task Scheduler logon task, "Orchard start as
   administrator", runs `Orchard.exe --background` with highest privileges, and the normal Run key entry is
