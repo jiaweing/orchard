@@ -71,6 +71,43 @@ public static class KeyboardDriverControl
         };
     }
 
+    /// <summary>
+    /// The driver version in the scripts folder's prebuilt\package.json ("driverVer": "12/08/2026,1.7.0.0"), which an
+    /// Orchard update may have replaced with a newer one. Null if missing or unreadable.
+    /// </summary>
+    public static Version? ParsePackageVersion(string? packageJson)
+    {
+        if (string.IsNullOrWhiteSpace(packageJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(packageJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("driverVer", out JsonElement value) || value.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            string text = value.GetString() ?? string.Empty;
+            int comma = text.LastIndexOf(',');
+            return Version.TryParse(text[(comma + 1)..].Trim(), out Version? v) ? v : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The installed driver is older than the one in Orchard's folder (after an update): the Keyboard tab offers to
+    /// reinstall. Never installed by itself: installing a driver always goes through the Keyboard tab and its prompt.
+    /// </summary>
+    public static bool NewerDriverAvailable(Version? installed, Version? bundled) =>
+        installed is not null && bundled is not null && bundled > installed;
+
     private static string? OnlyTransport(IReadOnlyCollection<string>? transports) =>
         transports is { Count: 1 } && (transports.Contains(TransportUsb) || transports.Contains(TransportBluetooth)) ? transports.First() : null;
 

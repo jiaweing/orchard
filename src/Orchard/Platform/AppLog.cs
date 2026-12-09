@@ -12,7 +12,8 @@ internal static class AppLog
     private const long MaxBytes = 512 * 1024;
     private static readonly object Gate = new();
 
-    public static string Folder { get; } =
+    /// <summary>Settable for tests only, so they never write to the real log.</summary>
+    public static string Folder { get; internal set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orchard", "logs");
 
     public static string FilePath => Path.Combine(Folder, "orchard.log");

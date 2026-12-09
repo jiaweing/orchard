@@ -19,7 +19,13 @@ internal sealed record KeyboardDriverInfo(
     LockKeyBehavior LockKey = LockKeyBehavior.Delete,
     ModifierLayout DriverModifierLayout = ModifierLayout.Native,
     IReadOnlyList<string>? Transports = null,
-    bool DriverAppliesLayout = false);
+    bool DriverAppliesLayout = false,
+    Version? InstalledVersion = null,
+    Version? BundledVersion = null)
+{
+    /// <summary>An Orchard update brought a newer driver than the one installed: the Keyboard tab offers to reinstall.</summary>
+    public bool NewerDriverAvailable => KeyboardDriverControl.NewerDriverAvailable(InstalledVersion, BundledVersion);
+}
 
 /// <summary>
 /// The app side of the globe key driver in drivers/keyboard (owned by its own scripts): reads its status and
@@ -65,6 +71,7 @@ internal static class KeyboardDriverClient
         LockKeyBehavior lockKey = LockKeyBehavior.Delete;
         ModifierLayout driverLayout = ModifierLayout.Native;
         IReadOnlyList<string>? transports = null;
+        Version? installedVersion = null;
         try
         {
             using (RegistryKey? service = Registry.LocalMachine.OpenSubKey(KeyboardDriverControl.ServiceKey))
@@ -95,7 +102,9 @@ internal static class KeyboardDriverClient
                     bool started = CfgMgr.CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) == CfgMgr.CR_SUCCESS
                         && (status & CfgMgr.DN_STARTED) != 0 && problem == 0;
                     running |= ours && started;
-                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion));
+                    string? driverVersion = ours ? CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion) : null;
+                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(driverVersion);
+                    installedVersion = Oldest(installedVersion, driverVersion);
                 }
             }
 
@@ -108,7 +117,9 @@ internal static class KeyboardDriverClient
                     bool started = CfgMgr.CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) == CfgMgr.CR_SUCCESS
                         && (status & CfgMgr.DN_STARTED) != 0 && problem == 0;
                     running |= ours && started;
-                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion));
+                    string? driverVersion = ours ? CfgMgr.GetDevNodeString(node, CfgMgr.DEVPKEY_Device_DriverVersion) : null;
+                    appliesLayout |= ours && started && KeyboardDriverSettings.AppliesModifierLayout(driverVersion);
+                    installedVersion = Oldest(installedVersion, driverVersion);
                 }
             }
         }
@@ -117,7 +128,8 @@ internal static class KeyboardDriverClient
             // Leave what was read so far.
         }
 
-        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, ScriptsFolder, Supported, lockKey, driverLayout, transports, appliesLayout);
+        string? scripts = ScriptsFolder;
+        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, scripts, Supported, lockKey, driverLayout, transports, appliesLayout, installedVersion, BundledVersion(scripts));
     }
 
     /// <summary>
@@ -242,6 +254,29 @@ internal static class KeyboardDriverClient
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
             return DriverScriptResult.Cancelled;
+        }
+    }
+
+    // The oldest driver version among the keyboard's connections: one connection on an old driver is enough to offer a reinstall.
+    private static Version? Oldest(Version? current, string? driverVersion) =>
+        Version.TryParse(driverVersion?.Trim(), out Version? v) && (current is null || v < current) ? v : current;
+
+    // The driver version in the scripts folder (prebuilt\package.json), which an Orchard update may have replaced.
+    private static Version? BundledVersion(string? scriptsFolder)
+    {
+        if (scriptsFolder is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            string package = Path.Combine(scriptsFolder, "prebuilt", "package.json");
+            return File.Exists(package) ? KeyboardDriverControl.ParsePackageVersion(File.ReadAllText(package)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

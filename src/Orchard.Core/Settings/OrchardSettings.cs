@@ -124,6 +124,12 @@ public sealed class OrchardSettings
 
     public bool Paused { get; set; }
 
+    /// <summary>
+    /// "Check for updates automatically": every few hours ask GitHub for a newer Orchard release, download it, check its
+    /// SHA-256 and install it (see Platform/Updater.cs). Never installs drivers.
+    /// </summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     public KeyboardSettings Keyboard { get; set; } = new();
 
     public TrackpadSettings Trackpad { get; set; } = new();

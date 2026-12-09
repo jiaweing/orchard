@@ -70,6 +70,9 @@ internal static class Program
             return UiPreview.Run(args);
         }
 
+        // Started by an update: let the copy that installed it exit first, so this one takes over.
+        Updater.WaitForPreviousCopy(args);
+
         bool background = args.Contains("--background", StringComparer.OrdinalIgnoreCase);
         bool elevated = ElevatedStart.IsElevated;
         string? sharedWith = elevated ? ElevatedStart.CurrentUserSid : null;
@@ -102,7 +105,16 @@ internal static class Program
             }
         }
 
-        bool restartElevated;
+        // An update downloaded and checked before Orchard last exited installs now, before anything starts, and the new
+        // version takes over (usually at sign-in, so nobody sees it).
+        if (store.Load().CheckForUpdates && Updater.TryInstallStaged(out _))
+        {
+            mutex.Dispose();
+            Updater.StartNewVersion(openSettings: !background);
+            return 0;
+        }
+
+        bool restartElevated, restartUpdated;
         using (mutex)
         {
             InstallCrashHandlers();
@@ -112,6 +124,14 @@ internal static class Program
             using var app = new TrayApp(store, showEvent, openSettings: !background);
             Application.Run(app);
             restartElevated = app.RestartElevatedRequested;
+            restartUpdated = app.RestartUpdatedRequested;
+        }
+
+        // An update was put in place: this copy has released the mutex, start the new version.
+        if (restartUpdated)
+        {
+            Updater.StartNewVersion();
+            return 0;
         }
 
         // The settings window asked to restart as administrator: this copy has released the mutex, start the task.

@@ -1,6 +1,8 @@
 using Orchard.Core.Battery;
 using Orchard.Core.Input;
 using Orchard.Core.Settings;
+using Orchard.Core.Updates;
+using Orchard.Native;
 using Orchard.Platform;
 
 namespace Orchard.UI;
@@ -21,6 +23,11 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private readonly RegisteredWaitHandle showWait;
     private readonly ToolStripMenuItem pauseItem;
     private readonly ToolStripMenuItem fkeysItem;
+    private readonly ToolStripMenuItem updateItem;
+    private readonly Updater updater = new();
+    private readonly System.Windows.Forms.Timer updateTimer;
+    private readonly DateTime firstUpdateCheckUtc = DateTime.UtcNow + UpdatePolicy.FirstCheckDelay;
+    private Action? balloonClicked;
     private Icon icon;
     private SettingsWindow? form;
     private BatteryFlyout? flyout;
@@ -51,7 +58,13 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             out fkeysItem,
             out pauseItem);
 
+        // Shown only while a downloaded update waits (see OnUpdateChanged).
+        updateItem = new ToolStripMenuItem("Restart to update", null, (_, _) => RestartToUpdate()) { Visible = false, Padding = new Padding(4, 5, 10, 5) };
+        menu.Items.Insert(1, updateItem);
+
         tray = new NotifyIcon { Icon = icon, Text = "Orchard", ContextMenuStrip = menu, Visible = true };
+        tray.BalloonTipClicked += (_, _) => Interlocked.Exchange(ref balloonClicked, null)?.Invoke();
+        tray.BalloonTipClosed += (_, _) => balloonClicked = null;
         Theme.Changed += UpdateTrayIcon;
         // Left click: the battery panel. Double click: the settings window. Right click: the menu.
         tray.MouseClick += (_, e) =>
@@ -79,6 +92,15 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             rescanDebounce.Stop();
             Rescan();
         };
+
+        // Updates: a check at most every few hours (after the first minutes), and a downloaded update installs once
+        // nobody is using the PC. The timer only looks; Updater does the work in the background.
+        updater.Changed += () => ui.Post(_ => OnUpdateChanged(), null);
+        updateTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
+        updateTimer.Tick += (_, _) => OnUpdateTimer();
+        updateTimer.Start();
+        OnUpdateChanged();
+        ShowUpdatedNotice();
 
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => ui.Post(_ => ShowSettings(), null), null, Timeout.Infinite, executeOnlyOnce: false);
 
@@ -134,6 +156,30 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         RestartElevatedRequested = true;
         ExitThread();
+    }
+
+    /// <summary>Set when an update was put in place; Program starts the new version after exit.</summary>
+    public bool RestartUpdatedRequested { get; private set; }
+
+    public string UpdateStatus => updater.StatusText;
+
+    public bool CanUpdate => updater.Stage != UpdateStage.NotInstalledCopy;
+
+    public bool UpdateBusy => updater.Stage is UpdateStage.Checking or UpdateStage.Downloading;
+
+    public bool UpdateReady => updater.Stage == UpdateStage.Ready;
+
+    public event Action? UpdateChanged;
+
+    public void CheckForUpdatesNow() => _ = updater.CheckAsync();
+
+    public void RestartToUpdate()
+    {
+        if (updater.TryInstall())
+        {
+            RestartUpdatedRequested = true;
+            ExitThread();
+        }
     }
 
     /// <summary>The Run key entry. Always off while "Also work in admin windows" is on: the logon task starts Orchard then.</summary>
@@ -203,6 +249,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             Theme.Changed -= UpdateTrayIcon;
             showWait.Unregister(null);
             batteryTimer.Dispose();
+            updateTimer.Dispose();
+            updater.Dispose();
             rescanDebounce.Dispose();
             input.Dispose();
             tray.Dispose();
@@ -270,9 +318,62 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         {
             if (d.Battery is { } b && alerts.ShouldAlert(d.StableKey, b, Settings.Battery.LowBatteryPercent))
             {
+                balloonClicked = null;
                 tray.ShowBalloonTip(10_000, "Low battery", $"{d.Name} is at {b.Percent}%. Charge it soon.", ToolTipIcon.Warning);
             }
         }
+    }
+
+    private void OnUpdateTimer()
+    {
+        if (!Settings.CheckForUpdates)
+        {
+            return;
+        }
+
+        if (updater.Stage == UpdateStage.Ready)
+        {
+            // Install while nobody is at the PC: no key can be held down, and nobody is mid-task in the settings window.
+            if (UpdatePolicy.CanRestartQuietly(User32.IdleTime(), settingsWindowOpen: form is not null))
+            {
+                RestartToUpdate();
+            }
+        }
+        else if (!UpdateBusy && DateTime.UtcNow >= firstUpdateCheckUtc && Updater.CheckIsDue)
+        {
+            CheckForUpdatesNow();
+        }
+    }
+
+    private void OnUpdateChanged()
+    {
+        updateItem.Visible = UpdateReady;
+        updateItem.Text = updater.ReadyVersion is { } v ? $"Restart to update to Orchard {v.ToString(3)}" : "Restart to update";
+        UpdateChanged?.Invoke();
+    }
+
+    // Started by an update: one small notice. If the update brought a newer globe key driver than the one installed,
+    // say where to install it (it is never installed without the Keyboard tab's prompt).
+    private void ShowUpdatedNotice()
+    {
+        if (Updater.TakeInstalledNotice() is not { } version)
+        {
+            return;
+        }
+
+        AppLog.Write($"Update: now running Orchard {version.ToString(3)}.");
+        Task.Run(() => KeyboardDriverClient.Read().NewerDriverAvailable).ContinueWith(
+            t =>
+            {
+                bool newerDriver = t.IsCompletedSuccessfully && t.Result;
+                balloonClicked = ShowSettings;
+                tray.ShowBalloonTip(
+                    8_000,
+                    "Orchard updated",
+                    $"Now on version {version.ToString(3)}." + (newerDriver ? " A newer globe key driver came with it: install it from Settings, Keyboard." : string.Empty),
+                    ToolTipIcon.Info);
+            },
+            TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     // Windows switched between light and dark: the taskbar may have changed colour, so draw the matching mark.

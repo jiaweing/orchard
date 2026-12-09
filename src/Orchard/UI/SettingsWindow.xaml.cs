@@ -860,10 +860,15 @@ internal sealed partial class SettingsWindow : Window
         {
             status += @" Its files (drivers\keyboard) were not found next to Orchard.exe.";
         }
+        else if (globeInfo.NewerDriverAvailable)
+        {
+            // An Orchard update replaced the driver's files, never the driver: installing it stays the user's choice.
+            status += $" Version {globeInfo.BundledVersion} came with this Orchard (installed: {globeInfo.InstalledVersion}). Reinstall to use it.";
+        }
 
         globeStatus.Text = status;
         installGlobe.Content = installed ? "Reinstall globe key driver…" : "Install globe key driver…";
-        installGlobe.Style = St(installed ? "Btn" : "BtnPrimary");
+        installGlobe.Style = St(installed && !globeInfo.NewerDriverAvailable ? "Btn" : "BtnPrimary");
         installGlobe.IsEnabled = globeInfo.Supported && globeInfo.ScriptsFolder is not null;
         removeGlobe.IsEnabled = installed && globeInfo.ScriptsFolder is not null;
 

@@ -39,6 +39,27 @@ internal interface ISettingsHost
     /// <summary>Quit and start again through the elevated logon task.</summary>
     void RestartElevated();
 
+    /// <summary>What the updater is doing, for the About page (see <see cref="Updater"/>).</summary>
+    string UpdateStatus { get; }
+
+    /// <summary>This copy runs from its install folder, so it can update itself; "Check now" is offered only then.</summary>
+    bool CanUpdate { get; }
+
+    /// <summary>A check or download is running.</summary>
+    bool UpdateBusy { get; }
+
+    /// <summary>A newer version is downloaded and checked: the About page offers "Restart to update".</summary>
+    bool UpdateReady { get; }
+
+    /// <summary>Raised on the UI thread when the update status changes.</summary>
+    event Action? UpdateChanged;
+
+    /// <summary>Check GitHub now, whatever the time since the last check.</summary>
+    void CheckForUpdatesNow();
+
+    /// <summary>Install the downloaded update and start the new version.</summary>
+    void RestartToUpdate();
+
     /// <summary>Register or remove the elevated logon task (one administrator prompt). 0 on success, -1 if declined.</summary>
     Task<int> SetElevatedStartAsync(bool enable) => ElevatedStart.SetAsync(enable);
 

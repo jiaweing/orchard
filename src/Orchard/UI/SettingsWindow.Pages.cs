@@ -441,12 +441,14 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(mark);
         stack.Children.Add(Text("Orchard " + Version, "H1"));
         stack.Children.Add(Text("Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.", "Desc"));
+        stack.Children.Add(Section("Updates"));
+        stack.Children.Add(UpdatesCard());
         stack.Children.Add(Section("Independent project"));
         stack.Children.Add(Card(Paragraph("Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.")));
         stack.Children.Add(Section("Privacy"));
-        stack.Children.Add(Card(Paragraph("No telemetry. Apart from the optional trackpad driver download, Orchard makes no network connections. Settings are stored in " + app.SettingsPathText + ".")));
+        stack.Children.Add(Card(Paragraph("No telemetry and no account. Orchard goes online for two things only. With \"Check for updates automatically\" on (or when you press Check now), it asks GitHub for the list of Orchard releases at most every few hours and downloads a newer one from github.com/jiaweing/orchard; that request carries nothing about you or your devices beyond what any web request does (your IP address, and Orchard's version). And it downloads the trackpad driver when you choose to install it. Settings are stored in " + app.SettingsPathText + ".")));
         stack.Children.Add(Section("Trackpad driver"));
-        stack.Children.Add(Card(Paragraph("Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Orchard downloads it from the project's official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it. Installing it is the only time Orchard uses the network.")));
+        stack.Children.Add(Card(Paragraph("Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Orchard downloads it from the project's official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it.")));
         stack.Children.Add(Section("Links"));
         stack.Children.Add(CardAround(links));
 
@@ -455,6 +457,45 @@ internal sealed partial class SettingsWindow
         column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.0001, GridUnitType.Star) });
         column.Children.Add(stack);
         return new ScrollViewer { Content = column, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    /// <summary>
+    /// "Check for updates automatically", what the updater is doing, and Check now / Restart to update. Each button shows
+    /// only when it can do something: Check now needs an installed copy, Restart to update a downloaded update.
+    /// </summary>
+    private Border UpdatesCard()
+    {
+        TextBlock status = Text(string.Empty, "Hint");
+        status.TextWrapping = TextWrapping.Wrap;
+        Button checkNow = Btn("Check now", "Btn");
+        checkNow.Click += (_, _) => app.CheckForUpdatesNow();
+        Button restart = Btn("Restart to update", "BtnPrimary");
+        restart.Click += (_, _) => app.RestartToUpdate();
+
+        StackPanel buttons = Buttons(restart, checkNow);
+        void Show()
+        {
+            status.Text = app.UpdateStatus;
+            checkNow.Visibility = app.CanUpdate && !app.UpdateReady ? Visibility.Visible : Visibility.Collapsed;
+            checkNow.IsEnabled = !app.UpdateBusy;
+            restart.Visibility = app.UpdateReady ? Visibility.Visible : Visibility.Collapsed;
+            buttons.Visibility = checkNow.Visibility == Visibility.Visible || app.UpdateReady ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        app.UpdateChanged += Show;
+        Closed += (_, _) => app.UpdateChanged -= Show;
+        refreshers.Add(Show);
+
+        var panel = new StackPanel { Margin = new Thickness(18, 6, 18, 10) };
+        panel.Children.Add(status);
+        panel.Children.Add(WithMargin(buttons, new Thickness(0, 10, 0, 0)));
+        return Card(
+            Check(
+                "Check for updates automatically",
+                "Every few hours Orchard looks for a new release on GitHub, checks the download's SHA-256 and installs it while you are away from the PC, then restarts. Drivers are never installed this way.",
+                () => S.CheckForUpdates,
+                v => S.CheckForUpdates = v),
+            panel);
     }
 
     private static TextBlock Paragraph(string text)

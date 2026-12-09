@@ -61,6 +61,29 @@ internal sealed class PreviewHost : ISettingsHost
 
     public Task<int> SetElevatedStartAsync(bool enable) => Task.FromResult(0);
 
+    // The preview never goes online: no checks, no downloads, and no "Check now" button.
+    public string UpdateStatus => "UI preview: Orchard does not check for updates here.";
+
+    public bool CanUpdate => false;
+
+    public bool UpdateBusy => false;
+
+    public bool UpdateReady => false;
+
+    public event Action? UpdateChanged
+    {
+        add { }
+        remove { }
+    }
+
+    public void CheckForUpdatesNow()
+    {
+    }
+
+    public void RestartToUpdate()
+    {
+    }
+
     public KeyboardDriverInfo ReadKeyboardDriver() => sampleDevices
         ? new KeyboardDriverInfo(KeyboardDriverStatus.Running, KeyboardOnUsb: true, FnKeyMapping.LeftCtrl, ScriptsFolder: "sample", Supported: true)
         : KeyboardDriverClient.Read();
