@@ -297,10 +297,6 @@
   .step h3 { font: 600 17px var(--display); margin: 0 0 6px; }
   .step p { margin: 0; color: var(--muted); font-size: 15px; }
   code { font: 13px/1.5 var(--mono); }
-  .cmd { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--bg); border-radius: 999px; padding: 8px 8px 8px 18px; }
-  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--fg); scrollbar-width: none; }
-  .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 999px; height: 28px; padding: 0 10px; font: 500 12.5px var(--text); }
-  .copy-btn:hover { background: var(--btn2-hover); }
 
   /* Closing */
   .closing { text-align: center; background: var(--card); border-radius: 40px; padding: 72px 24px; margin-top: 128px; }
@@ -362,17 +358,17 @@
       <a href="#install">Install</a>
       <a class="gh" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub"><span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
     </nav>
-    <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases">Download</a>
+    <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe">Download</a>
   </div>
 </header>
 
 <main id="top">
   <div class="wrap hero">
-    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.8</b> Free and open source</a>
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.9</b> Free and open source</a>
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
+      <a class="btn primary" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
       <a class="gh lg" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub"><span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
     </div>
     <div class="facts"><span>No account</span><span>No telemetry</span><span>No admin rights to install</span><span>x64 and Arm</span></div>
@@ -457,9 +453,9 @@
       <div class="feature">
         <div class="copy">
           <p class="eyebrow">Magic Mouse</p>
-          <h2>Clear about what works today.</h2>
-          <p class="sub">Pointer movement, left and right click and the battery level work now. Scrolling needs a kernel driver, which is in progress.</p>
-          <p class="note">The Magic Mouse scrolling driver is experimental and not yet signed, so Orchard does not offer to install it yet.</p>
+          <h2>Know when to charge it.</h2>
+          <p class="sub">Orchard shows your Magic Mouse's battery level next to your keyboard and trackpad, so it never runs flat mid-task. Pointer movement and left and right click work as usual.</p>
+          <p class="note">Scrolling, swipes and middle click are not part of Orchard. On Windows they need a signed kernel filter driver, and Orchard only installs what runs on a normal Windows setup, with no test-signing mode.</p>
         </div>
         <div class="ow-host" data-start="mouse"></div>
       </div>
@@ -474,12 +470,11 @@
       <div class="steps">
         <div class="step">
           <h3>Download</h3>
-          <p>Get the zip for your PC from the <a href="https://github.com/jiaweing/orchard/releases">releases page</a>: <code>win-x64</code>, or <code>win-arm64</code> for Arm PCs. Unzip it.</p>
+          <p><a href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe">Orchard-Setup.exe</a> is one installer for every Windows PC, Intel, AMD and Arm.</p>
         </div>
         <div class="step">
           <h3>Install</h3>
-          <p>Run this in the unzipped folder.</p>
-          <div class="cmd"><code id="cmd">powershell -ExecutionPolicy Bypass -File install.ps1</code><button class="copy-btn" type="button" data-copy="cmd">Copy</button></div>
+          <p>Open it and Orchard installs in seconds, with no admin prompt. If Windows says it protected your PC, click More info, then Run anyway. Orchard is open source and not code signed.</p>
         </div>
         <div class="step">
           <h3>Connect</h3>
@@ -492,7 +487,7 @@
         <h2>Bring your Mac accessories along.</h2>
         <p class="sub">Free and open source, for Windows 10 and 11.</p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
+          <a class="btn primary" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
           <a class="gh lg" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub"><span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
         </div>
       </div>
@@ -517,16 +512,6 @@
   </div>
 </footer>
 
-<script>
-  document.querySelectorAll('[data-copy]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var t = document.getElementById(b.dataset.copy).textContent;
-      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () {
-        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400);
-      }, function () {});
-    });
-  });
-</script>
 <script>
   /* The GitHub star count, kept the way Alchemy keeps it (packages/shared/src/github.ts): GitHub's public API is asked at
      most once an hour; until then the count the page was published with, or the last one this browser saw, is shown.
@@ -723,10 +708,10 @@
     }
 
     function mousePage() {
-      return page('mouse', 'Mouse', 'What Orchard can and cannot do for a Magic Mouse today.',
+      return page('mouse', 'Mouse', 'What Orchard does for a Magic Mouse.',
         sec('Magic Mouse') + card(p('ow-body ow-pad', 'Magic Mouse connected over Bluetooth, battery 12%.')) +
-        sec('What works today') + para('Pointer movement, left and right click, and the battery level (read from the mouse\'s battery report).') +
-        sec('What does not work yet') + para('Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so this needs a kernel filter driver. Orchard has an experimental one (drivers/magicmouse in the source), but it is not signed yet and would only run in Windows test-signing mode, so Orchard does not offer to install it.'));
+        sec('Supported') + para('Pointer movement, left and right click, and the battery level (read from the mouse\'s battery report).') +
+        sec('Not supported') + para('Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so they need a signed kernel filter driver. Orchard only installs what runs on a normal Windows setup, so it leaves them out.'));
     }
 
     function diagnosticsPage() {
