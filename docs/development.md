@@ -71,8 +71,26 @@ It sends nothing else. If the interface is not bound, or another app has it open
 Orchard does not include a trackpad driver. **Install trackpad driver** downloads
 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) (GPL-2.0, by Vito
 Plantamura and Bingxing Wang, based on [imbushuo/mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad))
-from its official release, checks a pinned SHA-256 and the Microsoft signature, and installs it. That is the only
-network access in Orchard. Details: [driver-integration.md](driver-integration.md).
+from its official release, checks a pinned SHA-256 and the Microsoft signature, and installs it. Details:
+[driver-integration.md](driver-integration.md).
+
+## Updates
+
+An installed copy (`%LOCALAPPDATA%\Programs\Orchard`) updates itself while **About > Check for updates
+automatically** is on (the default). At most every 6 hours it asks the GitHub Releases API for
+`jiaweing/orchard` (anonymous, no token) for a newer `vX.Y.Z` release, downloads `Orchard-X.Y.Z-<rid>.zip`, and
+requires the zip's SHA-256 to match both the release's `SHA256SUMS.txt` and the digest GitHub reports for the
+upload. It unpacks only what `install.ps1` installs (Orchard.exe, uninstall.ps1, `drivers\keyboard`) into
+`%LOCALAPPDATA%\Orchard\updates` and checks the new exe's version. Once nobody has used the PC for 5 minutes (or
+on **Restart to update**, or at the next start) it renames the running exe to `Orchard.exe.old`, puts the new one
+in place and starts it; the new copy shows one "Orchard updated" notice and deletes the leftovers. No installer,
+console window or administrator prompt. Drivers are never installed by an update: the Keyboard tab notices a newer
+globe key driver in `drivers\keyboard` and offers **Reinstall** behind its usual prompt. Releases are not
+Authenticode-signed; `gh attestation verify` checks a download against the release workflow's build attestation.
+`tools/release.ps1` refuses to publish a release without the zips and checksum lines the updater needs. Code:
+`src/Orchard/Platform/Updater.cs`, `src/Orchard.Core/Updates`.
+
+Network access in Orchard is that update check and download, and the trackpad driver download.
 
 ## Uninstall
 

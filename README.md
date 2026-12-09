@@ -25,6 +25,7 @@
 - **Trackpad gestures**: one button installs a Precision Touchpad driver, with Mac-style presets.
 - **Battery**: click the tray icon to see every device's level, and get an alert before one runs out.
 - **Only your Apple devices** are changed. No account, no telemetry, one small exe.
+- **Updates itself** quietly from GitHub releases (checksum-verified, no admin prompt). Turn it off in About.
 
 ## Install
 

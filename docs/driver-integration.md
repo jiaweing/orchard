@@ -12,8 +12,8 @@ Full research, sources and signing costs: [driver-research.md](driver-research.m
   driver** button runs [`drivers/trackpad/Install-OrchardTrackpadDriver.ps1`](../drivers/trackpad/Install-OrchardTrackpadDriver.ps1)
   elevated. The script downloads the official release pinned in
   [`driver-pins.json`](../drivers/trackpad/driver-pins.json), checks the SHA-256 and the Microsoft signer,
-  checks for conflicting drivers/utilities and installs with `pnputil`. This is the only network access
-  in Orchard, and only on that button.
+  checks for conflicting drivers/utilities and installs with `pnputil`. It downloads only on that button.
+  (Orchard's other network access is its own update check; see development.md. Updates never install a driver.)
 - The scripts are embedded in Orchard.exe. To start them, Orchard writes them to a temp folder; the
   elevated PowerShell copies them into a new folder under `%SystemRoot%\Temp`, checks the SHA-256 Orchard
   computed from its embedded copy, and only then runs them (`ElevatedScriptCommand`, unit-tested

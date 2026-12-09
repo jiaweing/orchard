@@ -6,6 +6,9 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 ## [Unreleased]
 
 - install.ps1 waits for a running Orchard to exit before replacing Orchard.exe (updating over a running 0.3.7 failed with "file in use").
+- Automatic updates. An installed Orchard checks GitHub for a new release at most every 6 hours, downloads the zip for its CPU, requires its SHA-256 to match the release's SHA256SUMS.txt and GitHub's own digest, and installs it per user while nobody is using the PC (or on "Restart to update" in the tray menu or About), then restarts on the new version with one "Orchard updated" notice. No installer, console window or administrator prompt. About > "Check for updates automatically" (on by default) turns it off. Updates never install drivers: when one brings a newer globe key driver, the Keyboard tab says so and offers Reinstall behind its usual prompt.
+- About > Privacy now says what Orchard sends over the network: the update check and download, and the trackpad driver download.
+- Release script: refuses to publish without the zips and SHA256SUMS.txt lines that installed copies update from.
 
 ## [0.3.8] - 2026-12-08
 
