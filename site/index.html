@@ -58,6 +58,7 @@
   .btn.primary:hover { background: var(--primary-hover); }
   .btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 999px; }
   .btn svg { width: 17px; height: 17px; }
+  .btn svg.os { width: .72em; height: .72em; margin-right: 1px; }
   /* GitHub star count: written into the page when it is published (.github/workflows/pages.yml), hidden if that failed. */
   .stars { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 2px; }
   .stars svg { width: 14px; height: 14px; }
@@ -76,8 +77,183 @@
   .facts span::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; margin-right: 8px; vertical-align: middle; }
 
   .stage { position: relative; margin: 72px auto 0; max-width: 1040px; }
-  .window { border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); background: var(--bg); }
-  .flyout { position: absolute; right: -28px; bottom: -40px; width: 30%; max-width: 330px; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); }
+  .stage-note { margin: 64px auto 0; max-width: 36rem; font-size: 13.5px; color: var(--muted); text-wrap: balance; }
+
+  /* The app itself, rebuilt live: the settings window and the tray panel at their real sizes (logical pixels),
+     scaled to fit. Sizes, colours and wording come from src/Orchard/UI (Theme.xaml, Theme.cs, SettingsWindow*.cs,
+     BatteryFlyout.cs, Dialog.cs). */
+  .ow, .owf {
+    --o-bg: #ffffff; --o-fg: #09090b; --o-muted: #71717a; --o-card: #f4f4f5; --o-control: #ffffff; --o-control-h: #e8e8ea;
+    --o-btn2: #e4e4e7; --o-btn2-h: #d4d4d8; --o-primary-h: #27272a; --o-nav-a: #f0f0f1; --o-nav-h: #f7f7f8;
+    --o-sw-off: #d4d4d8; --o-thumb-off: #ffffff; --o-popup: #ffffff; --o-popup-h: #f4f4f5; --o-flyout: #ffffff; --o-tile: #f4f4f5;
+    --o-scroll: #d4d4d8; --o-ring: #a1a1aa; --o-danger: #dc2626;
+    --o-text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --o-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    font: 14px/20px var(--o-text); color: var(--o-fg); text-align: left; -webkit-user-select: none; user-select: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    .ow, .owf {
+      --o-bg: #09090b; --o-fg: #fafafa; --o-muted: #a1a1aa; --o-card: #18181b; --o-control: #27272a; --o-control-h: #3f3f46;
+      --o-btn2: #27272a; --o-btn2-h: #3f3f46; --o-primary-h: #e4e4e7; --o-nav-a: #27272a; --o-nav-h: #18181b;
+      --o-sw-off: #3f3f46; --o-thumb-off: #fafafa; --o-popup: #27272a; --o-popup-h: #3f3f46; --o-flyout: #18181b; --o-tile: #27272a;
+      --o-scroll: #3f3f46; --o-ring: #71717a; --o-danger: #f87171;
+    }
+  }
+  :where(.ow, .owf) p { margin: 0; }
+  :where(.ow, .owf) button { border: 0; margin: 0; padding: 0; font: inherit; color: inherit; background: none; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  :where(.ow, .owf) a { color: var(--o-fg); }
+  .ow :focus-visible, .owf :focus-visible { outline: 2px solid var(--o-ring); outline-offset: 2px; }
+  .ow svg, .owf svg { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  .ow-host { position: relative; }
+  .ow-host:not(.ow-ready) { aspect-ratio: 864 / 612; }
+  .ow { position: relative; width: 864px; background: var(--o-bg); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow); transform-origin: 0 0; }
+  @media (prefers-color-scheme: dark) { .ow, .owf { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), var(--shadow); } }
+  .ow-cap { height: 31px; display: flex; align-items: center; }
+  .ow-cap > span { flex: 1; padding-left: 14px; font-size: 12px; line-height: 16px; }
+  .ow-cap i { width: 46px; height: 31px; display: grid; place-items: center; }
+  .ow-cap svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; }
+  .ow-client { position: relative; display: flex; height: 581px; }
+  .ow-side { width: 216px; flex: none; display: flex; flex-direction: column; padding: 6px 6px 16px 12px; }
+  .ow-brand { display: flex; align-items: center; margin: 10px 0 22px 10px; }
+  .ow-brand svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
+  .ow-brand span { margin: 0 0 1px 10px; font: 600 16px/21px var(--o-display); }
+  .ow-nav { display: flex; flex-direction: column; }
+  .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 10px; border-radius: 8px; }
+  .ow-nav button > * { opacity: .72; }
+  .ow-nav button:hover { background: var(--o-nav-h); }
+  .ow-nav button[aria-current="page"] { background: var(--o-nav-a); font-weight: 500; }
+  .ow-nav button[aria-current="page"] > * { opacity: 1; }
+  .ow-nav svg { width: 18px; height: 18px; stroke-width: 1.7; }
+  .ow-nav span { margin: 0 0 1px 11px; }
+  .ow-ver { margin: auto 0 0 10px; }
+  .ow-main { position: relative; flex: 1; min-width: 0; }
+  .ow-page { height: 100%; overflow-x: hidden; overflow-y: auto; }
+  :where(.ow, .owf) [hidden] { display: none !important; }
+  .ow-page::-webkit-scrollbar { width: 8px; }
+  .ow-page::-webkit-scrollbar-thumb { background: var(--o-scroll); border: 1px solid transparent; border-radius: 4px; background-clip: padding-box; }
+  @supports (-moz-appearance: none) { .ow-page { scrollbar-width: thin; scrollbar-color: var(--o-scroll) transparent; } }
+  .ow-stack { max-width: 712px; margin: 22px 20px 28px 28px; }
+  .ow-h1 { font: 600 24px/32px var(--o-display); }
+  .ow-desc { margin-top: 4px; color: var(--o-muted); line-height: 19px; }
+  .ow-sec { margin: 26px 0 10px 2px; font-size: 13px; line-height: 17px; font-weight: 600; }
+  .ow-hint { font-size: 12.5px; line-height: 18px; color: var(--o-muted); }
+  .ow-note { margin: 10px 4px 0; }
+  .ow-card { background: var(--o-card); border-radius: 12px; padding: 7px 0; }
+  /* WPF adds neighbouring margins where CSS would collapse them. */
+  .ow-card, .ow-devs { display: flex; flex-direction: column; }
+  .ow-pad { margin: 10px 18px; }
+  .ow-row { display: flex; align-items: center; min-height: 36px; margin: 8px 18px; }
+  .ow-lbl { flex: 1; min-width: 0; }
+  .ow-ctl { margin-left: 20px; flex: none; }
+  .ow-swrow { cursor: pointer; }
+  .ow-res { min-height: 18px; }
+  .ow-res[hidden] { display: none; }
+  .ow-dis { opacity: .45; }
+  .ow-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ow-btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border-radius: 8px; background: var(--o-btn2); font: 500 13.5px var(--o-text); white-space: nowrap; text-decoration: none; }
+  .ow-btn:hover { background: var(--o-btn2-h); }
+  .ow-btn:active { opacity: .8; }
+  .ow-btn.pri { background: var(--o-fg); color: var(--o-bg); }
+  .ow-btn.pri:hover { background: var(--o-primary-h); }
+  .ow-btn.ghost { background: transparent; }
+  .ow-btn.ghost:hover { background: var(--o-btn2); }
+  .ow-btn[aria-disabled="true"], .ow-btn:disabled { opacity: .45; cursor: default; }
+  .ow-btn:disabled:hover { background: var(--o-btn2); }
+  .ow-btn[aria-disabled="true"]:hover { background: var(--o-btn2); }
+  .ow-btn.ghost[aria-disabled="true"]:hover { background: transparent; }
+  .ow-switch { position: relative; width: 40px; height: 22px; border-radius: 11px; background: var(--o-sw-off); transition: background .12s; }
+  .ow-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--o-thumb-off); transition: transform .12s, background .12s; }
+  .ow-switch[aria-checked="true"] { background: var(--o-fg); }
+  .ow-switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--o-bg); }
+  .ow-switch:disabled { opacity: .45; cursor: default; }
+  .ow-sel { display: flex; align-items: center; height: 36px; max-width: 100%; padding: 0 12px; border-radius: 8px; background: var(--o-control); font-size: 13.5px; }
+  .ow-sel:hover { background: var(--o-control-h); }
+  .ow-sel span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ow-sel svg { width: 10px; height: 6px; margin: 1px 0 0 10px; stroke: var(--o-muted); stroke-width: 1.5; }
+  .ow-pop { position: absolute; z-index: 5; margin: 0; padding: 4px; list-style: none; background: var(--o-popup); border-radius: 10px; box-shadow: 0 5px 20px rgba(0, 0, 0, .2); outline: none; }
+  .ow-pop li { display: flex; align-items: center; padding: 7px 10px; border-radius: 6px; font-size: 13.5px; line-height: 18px; white-space: nowrap; cursor: pointer; }
+  .ow-pop li.on { background: var(--o-popup-h); }
+  .ow-pop li svg { width: 12px; height: 10px; margin: 0 2px 0 auto; padding-left: 14px; box-sizing: content-box; stroke-width: 1.6; }
+  .ow-range { -webkit-appearance: none; appearance: none; width: 170px; height: 20px; margin: 0; background: transparent; cursor: pointer; }
+  .ow-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--o-fg) var(--p), var(--o-sw-off) var(--p)); }
+  .ow-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--o-fg); }
+  .ow-range::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--o-fg) var(--p), var(--o-sw-off) var(--p)); }
+  .ow-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--o-fg); }
+  .ow-range:focus-visible { outline-offset: 4px; }
+  .ow-lowv { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+  .ow-sechead { display: flex; justify-content: space-between; align-items: flex-start; }
+  .ow-sechead .ow-btn { height: 30px; margin-top: 16px; padding: 0 12px; }
+  .ow-dev { display: flex; align-items: center; margin: 9px 18px; }
+  .ow-devs.ow-fade { animation: ow-fade .25s ease-out; }
+  @keyframes ow-fade { from { opacity: 0; } }
+  .ow-tile { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--o-control); }
+  .ow-tile svg { width: 19px; height: 19px; stroke-width: 1.7; }
+  .ow-devt { flex: 1; min-width: 0; margin-left: 14px; }
+  .ow-devt b { display: block; font-weight: 600; }
+  .ow-bat { margin-left: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ow-low { color: var(--o-danger); }
+  .ow-pill { margin-left: 16px; padding: 4px 11px 5px; border-radius: 13px; background: var(--o-control); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
+  .ow-paused { display: flex; align-items: center; }
+  .ow-paused .ow-btn { margin-left: 20px; }
+  .ow-diag { display: flex; flex-direction: column; height: 100%; padding: 22px 28px 28px; }
+  .ow-log { position: relative; flex: 1; min-height: 120px; margin-top: 12px; border-radius: 12px; background: var(--o-card); }
+  .ow-log p { margin: 14px 18px 0; }
+  .ow-mark44 { display: block; width: 44px; height: 44px; margin: 4px 0 16px; fill: currentColor; stroke: none; }
+  .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; place-items: center; padding: 12px; }
+  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-bg); border-radius: 8px; box-shadow: 0 0 0 1px rgba(128, 128, 128, .22), 0 18px 50px rgba(0, 0, 0, .3); }
+  .ow-dlg .ow-cap > span { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
+  .ow-dlg .ow-cap > span img { width: 16px; height: 16px; }
+  .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: 8px; }
+  .ow-dlg .ow-cap button:hover { background: #c42b1c; color: #fff; }
+  .ow-dlgbody { padding: 14px 24px 22px; }
+  .ow-dlgbody p { white-space: pre-line; }
+  .ow-dlgbody .ow-btns { justify-content: flex-end; margin-top: 24px; }
+  .ow-dlgbody .ow-btn { min-width: 88px; }
+  /* The tray panel */
+  /* The tray panel sits over the empty foot of the window's sidebar, so it never hides a working control. */
+  .owf-host { position: absolute; left: max(-48px, calc((100% - 100vw) / 2 + 8px)); bottom: -40px; z-index: 2; }
+  .owf { width: 368px; padding: 8px; border-radius: 16px; background: var(--o-flyout); box-shadow: 0 0 0 1px rgba(9, 9, 11, .04), 0 8px 28px rgba(0, 0, 0, .22); transform-origin: 0 0; }
+  .owf, .owf-rows { display: flex; flex-direction: column; }
+  .owf-head { display: flex; align-items: center; margin: 8px 12px; }
+  .owf-head svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+  .owf-head span { margin: 0 0 1px 9px; font: 600 14px/19px var(--o-display); }
+  .owf-head em { margin-left: auto; padding: 2px 10px 3px; border-radius: 11px; background: var(--o-tile); font: 12.5px/18px var(--o-text); font-style: normal; }
+  .owf-row { display: flex; align-items: center; margin: 9px 12px; }
+  .owf-row .ow-tile { margin-right: 12px; background: var(--o-tile); }
+  .owf-info { flex: 1; min-width: 0; }
+  /* The app lays the name and level out in a 26px line: the name at its top, the level centred. */
+  .owf-top { display: flex; align-items: flex-start; height: 26px; font-weight: 500; }
+  .owf-top b { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .owf-top span { align-self: center; margin-left: 12px; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+  .owf-top svg { width: 12px; height: 12px; margin: 1px 4px 0 0; stroke: none; fill: currentColor; }
+  .owf-bar { height: 4px; margin: 7px 0 6px; border-radius: 2px; background: var(--o-sw-off); }
+  .owf-bar i { display: block; height: 4px; border-radius: 2px; background: var(--o-fg); }
+  .owf-bar i.ow-low { background: var(--o-danger); }
+  .owf .ow-hint { line-height: 17px; }
+  .owf-foot { display: flex; align-items: center; width: 100%; height: 38px; margin-top: 4px; padding: 0 12px; border-radius: 10px; font: 500 13.5px var(--o-text); }
+  .owf-foot:hover { background: var(--o-tile); }
+  .owf-foot svg { width: 14px; height: 14px; margin-left: auto; stroke: var(--o-muted); stroke-width: 1.7; }
+  /* Narrow screens: the same window, stacked instead of scaled down to an unreadable size. */
+  .ow-stacked .ow { width: auto; }
+  .ow-stacked .ow-client { flex-direction: column; height: auto; }
+  .ow-stacked .ow-side { width: auto; padding: 2px 12px 6px; }
+  .ow-stacked .ow-brand { margin: 6px 0 10px 4px; }
+  .ow-stacked .ow-nav { flex-direction: row; flex-wrap: wrap; gap: 2px; }
+  .ow-stacked .ow-nav button { padding: 0 10px 0 8px; }
+  .ow-stacked .ow-ver { display: none; }
+  .ow-stacked .ow-main { flex: none; height: 560px; }
+  .ow-stacked .ow-stack { margin: 16px 12px 24px 16px; }
+  .ow-stacked .ow-diag { padding: 16px; }
+  .ow-stacked .ow-row, .ow-stacked .ow-dev { flex-wrap: wrap; row-gap: 8px; margin-inline: 14px; }
+  .ow-stacked .ow-pad { margin-inline: 14px; }
+  .ow-stacked .ow-row > .ow-ctl:not(.ow-switch) { margin-left: 0; max-width: 100%; }
+  .ow-stacked .ow-row > .ow-lbl:has(+ .ow-ctl:not(.ow-switch)) { flex-basis: 100%; }
+  .ow-stacked .ow-devt { flex-basis: calc(100% - 52px); }
+  .ow-stacked .ow-bat { margin-left: 52px; }
+  .ow-stacked .ow-paused { flex-wrap: wrap; row-gap: 10px; }
+  .ow-stacked .ow-paused .ow-btn { margin-left: 0; }
+  .ow-stacked .ow-btn { white-space: normal; text-align: center; height: auto; min-height: 34px; padding-block: 7px; line-height: 20px; }
+  .owf-host.ow-stacked { position: relative; left: auto; bottom: auto; margin: 28px auto 0; }
 
   /* Sections */
   section { padding: 128px 0 0; }
@@ -98,7 +274,6 @@
   .grid > *, .steps > *, .feature > * { min-width: 0; }
   .feature.flip .copy { order: 2; }
   .feature + .feature { margin-top: 112px; }
-  .shot { border-radius: 24px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
   .list { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 12px; }
   .list li { display: flex; gap: 12px; font-size: 15.5px; }
   .list li svg { flex: none; width: 18px; height: 18px; margin-top: 3px; }
@@ -132,18 +307,16 @@
     .grid, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 36px; }
     .feature.flip .copy { order: 0; }
-    .flyout { right: -8px; bottom: -28px; width: 36%; }
   }
   @media (max-width: 620px) {
     .wrap { width: min(1120px, 100% - 32px); }
     .nav nav a:not(.keep) { display: none; }
     .grid, .steps { grid-template-columns: minmax(0, 1fr); }
     .hero { padding-top: 56px; }
-    .flyout { display: none; }
     section { padding-top: 96px; }
     .feature + .feature { margin-top: 80px; }
   }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
   <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
 </head>
@@ -151,9 +324,22 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
+    <symbol id="ow-mark" viewBox="40 40 432 432"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
-    <symbol id="star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol> viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="windows" viewBox="0 0 20 20"><path fill="currentColor" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></symbol>
+    <!-- The settings window's icons (24 box, drawn with a 1.7 stroke as in SettingsWindow.xaml.cs) -->
+    <symbol id="ow-devices" viewBox="0 0 24 24"><path d="M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/></symbol>
+    <symbol id="ow-keyboard" viewBox="0 0 24 24"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M6.5 10h0.01 M10.2 10h0.01 M13.8 10h0.01 M17.5 10h0.01 M8 14h8"/></symbol>
+    <symbol id="ow-trackpad" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z M3 15h18 M12 15v5"/></symbol>
+    <symbol id="ow-mouse" viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 1 6 6v8a6 6 0 0 1 -12 0v-8a6 6 0 0 1 6 -6z M12 6v4"/></symbol>
+    <symbol id="ow-diagnostics" viewBox="0 0 24 24"><path d="M3 12h4l3 -8l4 16l3 -8h4"/></symbol>
+    <symbol id="ow-about" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M12 11v5 M12 8h0.01"/></symbol>
+    <symbol id="ow-bolt" viewBox="0 0 24 24"><path fill="currentColor" d="M13 2 L4.5 13.5 H11 L10 22 L19.5 9.5 H13 Z"/></symbol>
+    <symbol id="ow-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"/></symbol>
+    <symbol id="ow-chevron" viewBox="0 0 10 6"><path d="M1 1 L5 5 L9 1"/></symbol>
+    <symbol id="ow-check" viewBox="0 0 12 10"><path d="M1 5 L4.5 8.5 L11 1.5"/></symbol>
   </defs>
 </svg>
 
@@ -175,21 +361,16 @@
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
+      <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
       <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>View on GitHub<span class="stars" data-stars hidden><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count></span></span></a>
     </div>
     <div class="facts"><span>No account</span><span>No telemetry</span><span>No admin rights to install</span><span>x64 and Arm</span></div>
 
     <div class="stage">
-      <picture class="window">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/devices-dark.png">
-        <img src="assets/devices-light.png" width="1728" height="1162" alt="Orchard's Devices page, listing a Magic Keyboard, Magic Trackpad and Magic Mouse with their battery levels">
-      </picture>
-      <picture class="flyout">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/flyout-dark.png">
-        <img src="assets/flyout-light.png" alt="The battery panel that opens from the tray icon" loading="lazy">
-      </picture>
+      <div class="ow-host" data-start="devices" data-max="1.2"></div>
+      <div class="owf-host"></div>
     </div>
+    <p class="stage-note">Orchard's settings window and tray panel, rebuilt live in this page with example devices. Click around: nothing here changes your PC.</p>
   </div>
 
   <section id="features">
@@ -245,10 +426,7 @@
             <li><svg><use href="#check"/></svg>Fn layer, Eject and the globe key</li>
           </ul>
         </div>
-        <picture class="shot">
-          <source media="(prefers-color-scheme: dark)" srcset="assets/keyboard-dark.png">
-          <img src="assets/keyboard-light.png" alt="Orchard's Keyboard page with the modifier layout and globe key settings" loading="lazy">
-        </picture>
+        <div class="ow-host" data-start="keyboard"></div>
       </div>
 
       <div class="feature flip">
@@ -262,10 +440,7 @@
             <li><svg><use href="#check"/></svg>Remove the driver again with one click</li>
           </ul>
         </div>
-        <picture class="shot">
-          <source media="(prefers-color-scheme: dark)" srcset="assets/trackpad-dark.png">
-          <img src="assets/trackpad-light.png" alt="Orchard's Trackpad page with driver status and settings" loading="lazy">
-        </picture>
+        <div class="ow-host" data-start="trackpad"></div>
       </div>
 
       <div class="feature">
@@ -275,10 +450,7 @@
           <p class="sub">Pointer movement, left and right click and the battery level work now. Scrolling needs a kernel driver, which is in progress.</p>
           <p class="note">The Magic Mouse scrolling driver is experimental and not yet signed, so Orchard does not offer to install it yet.</p>
         </div>
-        <picture class="shot">
-          <source media="(prefers-color-scheme: dark)" srcset="assets/mouse-dark.png">
-          <img src="assets/mouse-light.png" alt="Orchard's Mouse page showing what works today and what does not yet" loading="lazy">
-        </picture>
+        <div class="ow-host" data-start="mouse"></div>
       </div>
     </div>
   </section>
@@ -309,7 +481,7 @@
         <h2>Bring your Mac accessories along.</h2>
         <p class="sub">Free and open source, for Windows 10 and 11.</p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg><use href="#download"/></svg>Download for Windows</a>
+          <a class="btn primary" href="https://github.com/jiaweing/orchard/releases"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
           <a class="btn" href="https://github.com/jiaweing/orchard"><svg><use href="#github"/></svg>Star on GitHub<span class="stars" data-stars hidden><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count></span></span></a>
         </div>
       </div>
@@ -342,6 +514,494 @@
       }, function () {});
     });
   });
+</script>
+<script>
+  /* Orchard's settings window and tray panel, rebuilt live. The wording, sizes and example devices are the ones the app's
+     own UI preview shows (Orchard.exe --ui-preview); every switch and list answers here, and nothing reaches the PC. */
+  (function () {
+    'use strict';
+    var WIDTH = 864;
+    var OPT = {
+      layout: ['Mac: Command = Ctrl, Control = Windows key', 'As Windows sees it: Command = Windows key', 'Windows positions: Command = Alt, Option = Windows key'],
+      globe: ['Ctrl', 'Fn layer (F24)', 'Nothing'],
+      toprow: ['Detect from keyboard model', 'Mission Control, Launchpad (2015 and older)', 'Mission Control, Spotlight, Dictation, Do Not Disturb (2021+)'],
+      fnkey: ['Only the Fn key (when Windows reports it)', 'Right Option', 'Right Command'],
+      key: ['Delete', 'Nothing'],
+      haptics: ['Off (also disables the force-touch button)', 'Light', 'Medium', 'Firm (driver default)', 'Maximum (very loud)'],
+      preset: ['Mac style', 'Windows default', 'Custom'],
+      swipe: ['Nothing', 'Switch apps, Task View, show desktop', 'Switch desktops, Task View, show desktop', 'Change audio and volume'],
+      tap: ['Nothing', 'Open Search', 'Open notification centre', 'Play / pause', 'Middle mouse button']
+    };
+    // Mac style and Windows default, as in Orchard.Core/Gestures/TouchpadGestures.cs.
+    var PRESETS = [
+      { s3: 2, t3: 1, s4: 1, t4: 2, natural: true, scroll: true, zoom: true, tap: true, twofinger: true, drag: true, corner: false },
+      { s3: 1, t3: 1, s4: 2, t4: 2, natural: true, scroll: true, zoom: true, tap: true, twofinger: true, drag: true, corner: true }
+    ];
+    var S = {
+      start: true, admin: false, paused: false, notify: true, low: 15,
+      kb: true, layout: 0, globe: 0, fkeys: false, toprow: 0, fnnav: true, fnkey: 0, f24: true, eject: 0, lock: 0,
+      cmdtab: true, cmdq: true, cmdspace: true, shot: true, lines: true, words: true, others: false,
+      haptics: 3, silent: false, palm: false, near: true, button: false, invert: false, nonadmin: false,
+      preset: 0, s3: 2, t3: 1, s4: 1, t4: 2, natural: true, scroll: true, zoom: true, tap: true, twofinger: true, drag: true, corner: false,
+      live: false, updates: true
+    };
+    var DEVICES = [
+      { name: 'Magic Keyboard', kind: 'Keyboard', icon: 'keyboard', via: 'Bluetooth', pct: 87, charging: false },
+      { name: 'Magic Trackpad', kind: 'Trackpad', icon: 'trackpad', via: 'USB', pct: 64, charging: true },
+      { name: 'Magic Mouse', kind: 'Mouse', icon: 'mouse', via: 'Bluetooth', pct: 12, charging: false }
+    ];
+    var PAGES = [['devices', 'Devices'], ['keyboard', 'Keyboard'], ['trackpad', 'Trackpad'], ['mouse', 'Mouse'], ['diagnostics', 'Diagnostics'], ['about', 'About']];
+    var CLOSE = '<svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg>';
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function icon(id, cls) { return '<svg' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true"><use href="#' + id + '"/></svg>'; }
+    function p(cls, html, attrs) { return '<p class="' + cls + '"' + (attrs || '') + '>' + html + '</p>'; }
+    function sec(t) { return p('ow-sec', esc(t)); }
+    function note(t) { return p('ow-hint ow-note', esc(t)); }
+    function card(html, attrs) { return '<div class="ow-card"' + (attrs || '') + '>' + html + '</div>'; }
+    function para(t) { return card(p('ow-body ow-pad', esc(t))); }
+    function lbl(l, h) { return '<div class="ow-lbl">' + p('ow-body', esc(l)) + (h ? p('ow-hint', esc(h)) : '') + '</div>'; }
+    function row(l, h, control) { return '<div class="ow-row">' + lbl(l, h) + control + '</div>'; }
+    function sw(k, l, h) {
+      return '<div class="ow-row ow-swrow">' + lbl(l, h) + '<button type="button" role="switch" class="ow-switch ow-ctl" data-k="' + k + '" aria-label="' + esc(l) + '" aria-checked="false"></button></div>';
+    }
+    function sel(k, o, w, l, h) {
+      return row(l, h, '<button type="button" class="ow-sel ow-ctl" data-k="' + k + '" data-o="' + o + '" data-l="' + esc(l) + '" aria-haspopup="listbox" aria-expanded="false" style="width:' + w + 'px"><span></span>' + icon('ow-chevron') + '</button>');
+    }
+    function btn(t, cls, act) { return '<button type="button" class="ow-btn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '">' + esc(t) + '</button>'; }
+    function link(t, href) { return '<a href="' + href + '" target="_blank" rel="noopener">' + esc(t) + '</a>'; }
+    function heading(t) { return p('ow-h1', esc(t), ' role="heading" aria-level="3"'); }
+    function page(id, title, desc, html) {
+      return '<div class="ow-page" data-page="' + id + '" hidden><div class="ow-stack">' + heading(title) + p('ow-desc', esc(desc)) + html + '</div></div>';
+    }
+    function isLow(d) { return !d.charging && d.pct <= S.low; }
+    function deviceStatus(d) {
+      return d.kind === 'Keyboard' ? (S.paused ? 'Paused' : !S.kb ? 'Remapping off' : 'Remapping active') : d.kind === 'Trackpad' ? 'Precision Touchpad' : 'Basic mouse';
+    }
+
+    function devicesPage() {
+      return page('devices', 'Devices', 'Apple keyboards, trackpads and mice connected to this PC.',
+        '<div class="ow-sechead">' + sec('Apple devices') + btn('Refresh', '', 'refresh') + '</div>' +
+        card('<div class="ow-devs"></div>') +
+        note('Pair a device in Windows Settings > Bluetooth & devices > Add device, or connect it with a USB cable. It appears here automatically.') +
+        sec('General') +
+        card(sw('start', 'Start Orchard when I sign in') +
+          sw('admin', 'Also work in admin windows', 'Starts Orchard as administrator when you sign in, so keys also remap in apps run as administrator. Windows asks for permission when you change this.') +
+          sw('paused', 'Pause Orchard', 'All keys behave as without Orchard.') +
+          sw('notify', 'Notify me when a device battery is low') +
+          row('Low battery level', null, '<div class="ow-ctl" style="display:flex;align-items:center"><input type="range" class="ow-range" min="1" max="50" step="1" aria-label="Low battery level"><span class="ow-lowv"></span></div>')));
+    }
+
+    function keyboardPage() {
+      return page('keyboard', 'Keyboard', 'Make an Apple keyboard behave on Windows the way it does on a Mac.',
+        card('<div class="ow-paused ow-pad"><div class="ow-lbl">' + p('ow-body', 'Orchard is paused', ' style="font-weight:600"') +
+          p('ow-hint', 'Every key works as without Orchard, so the settings on this tab do nothing until you resume.') + '</div>' + btn('Resume Orchard', 'pri', 'resume') + '</div>',
+          ' data-show="paused" role="group" aria-label="Orchard is paused" style="margin-top:22px"') +
+        '<div style="height:22px"></div>' +
+        card(sw('kb', 'Use Orchard for Apple keyboards')) +
+        sec('Modifier keys') +
+        card(sel('layout', 'layout', 380, 'Layout')) +
+        note('Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused. With the globe key driver installed on the Magic Keyboard with USB-C, the driver swaps the keys itself: Windows gets real key presses, so apps that ignore Orchard\'s keys see them too, and the swap stays while Orchard is paused. Changing the layout then asks for administrator permission.') +
+        sec('Globe key') +
+        card('<div class="ow-pad">' + p('ow-body', 'Installed and running.') +
+          p('ow-hint', 'A small driver for the Magic Keyboard with USB-C (2024), over its cable or Bluetooth, so the globe key reaches Windows.', ' style="margin-top:2px"') +
+          '<div class="ow-btns" style="margin-top:14px">' + btn('Reinstall globe key driver…', '', 'globe-install') + btn('Remove globe key driver…', '', 'globe-remove') + '</div>' +
+          p('ow-hint ow-res', '', ' data-r="globe" role="status" style="margin-top:10px" hidden') + '</div>' +
+          sel('globe', 'globe', 200, 'Globe key acts as', 'Fn layer sends F24, which Orchard turns into Fn.')) +
+        note('Installing asks for administrator permission and sets up the cable and Bluetooth in one go. Follow the PowerShell window: press globe on its own when it asks (within 90 seconds), then plug in or unplug the cable for the other connection and press globe again. A step that is not confirmed undoes itself, and it is undone at once if Ctrl stays held.') +
+        sec('Top row and Fn') +
+        card(sw('fkeys', 'Use F1, F2, etc. as standard function keys', 'Hold Fn for brightness, media and volume.') +
+          sel('toprow', 'toprow', 400, 'Top-row symbols') +
+          sw('fnnav', 'Fn + Backspace = Delete, Fn + arrows = Home / End / Page Up / Page Down') +
+          sel('fnkey', 'fnkey', 300, 'Key that acts as Fn') +
+          sw('f24', 'Treat F24 from an Apple keyboard as Fn', 'For a patched descriptor or driver.') +
+          sel('eject', 'key', 150, 'Eject key') +
+          sel('lock', 'key', 150, 'Lock key', 'Top right on newer keyboards. Delete is forward delete, not Backspace. On the Magic Keyboard with USB-C the globe key driver sends it, so changing it there asks for administrator permission.')) +
+        p('ow-hint ow-note', '', ' data-fn') +
+        sec('Mac shortcuts') +
+        card(sw('cmdtab', 'Command + Tab switches apps') +
+          sw('cmdq', 'Command + Q closes the window', 'Sends Alt + F4.') +
+          sw('cmdspace', 'Command + Space opens Search') +
+          sw('shot', 'Command + Shift + 3 / 4 / 5 takes a screenshot', 'Opens Snipping Tool.') +
+          sw('lines', 'Command + arrows jump to line start / end and document top / bottom') +
+          sw('words', 'Option + arrows jump by word, Option + Backspace deletes a word')) +
+        sec('Other keyboards') +
+        card(sw('others', 'Also apply these settings to non-Apple keyboards')));
+    }
+
+    function trackpadPage() {
+      return page('trackpad', 'Trackpad', 'Gestures, scrolling and clicking for a Magic Trackpad.',
+        sec('Driver') +
+        card('<div class="ow-pad">' + p('ow-body', 'Precision Touchpad driver active. Gestures below are handled by Windows.') +
+          p('ow-body', 'MagicTrackpad2ForWindows driver is installed.', ' style="margin-top:2px"') +
+          '<div class="ow-btns" style="margin-top:14px">' + btn('Reinstall or update trackpad driver…', '', 'trackpad-install') + btn('Remove trackpad driver…', '', 'trackpad-remove') + '</div>' +
+          p('ow-hint ow-res', '', ' data-r="driver" role="status" style="margin-top:10px"') +
+          p('ow-hint', 'Driver: ' + link('MagicTrackpad2ForWindows', 'https://github.com/vitoplantamura/MagicTrackpad2ForWindows') + ' by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded from its official GitHub release, not bundled with Orchard.', ' style="margin-top:4px"') + '</div>') +
+        sec('Trackpad driver settings') +
+        card(sel('haptics', 'haptics', 300, 'Click feedback') +
+          sw('silent', 'Silent clicking', 'Keep the click feel, drop the sound.') +
+          sw('palm', 'Palm rejection') +
+          sw('near', 'Ignore fingers resting near the edge while another finger moves') +
+          sw('button', 'Ignore a finger resting in the click area') +
+          sw('invert', 'Invert pointer movement') +
+          sw('nonadmin', 'Let Orchard read the trackpad battery without administrator rights') +
+          '<div class="ow-pad">' + btn('Save driver settings…', '', 'driver-save') +
+          p('ow-hint', 'These settings belong to the driver and are stored for all users, so Windows asks for administrator permission when you save.', ' style="margin-top:10px"') + '</div>') +
+        sec('Gestures') +
+        card(sel('preset', 'preset', 200, 'Preset') + sel('s3', 'swipe', 330, 'Three-finger swipe') + sel('t3', 'tap', 330, 'Three-finger tap') +
+          sel('s4', 'swipe', 330, 'Four-finger swipe') + sel('t4', 'tap', 330, 'Four-finger tap')) +
+        note('Orchard sets Windows\' own Precision Touchpad gestures. They need a Precision Touchpad driver for the trackpad.') +
+        sec('Scrolling and clicking') +
+        card(sw('natural', 'Natural scrolling', 'Content moves with your fingers.') + sw('scroll', 'Two-finger scrolling') + sw('zoom', 'Pinch to zoom') +
+          sw('tap', 'Tap to click') + sw('twofinger', 'Two-finger tap or click to right-click') + sw('drag', 'Tap twice and drag to select') +
+          sw('corner', 'Press the lower-right corner to right-click')) +
+        '<div class="ow-btns" style="margin-top:18px">' + btn('Apply', 'pri', 'apply') +
+        '<a class="ow-btn ghost" href="ms-settings:devices-touchpad" data-win>Open Windows touchpad settings</a></div>' +
+        p('ow-hint ow-res ow-note', '', ' data-r="trackpad" role="status"'));
+    }
+
+    function mousePage() {
+      return page('mouse', 'Mouse', 'What Orchard can and cannot do for a Magic Mouse today.',
+        sec('Magic Mouse') + card(p('ow-body ow-pad', 'Magic Mouse connected over Bluetooth, battery 12%.')) +
+        sec('What works today') + para('Pointer movement, left and right click, and the battery level (read from the mouse\'s battery report).') +
+        sec('What does not work yet') + para('Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so this needs a kernel filter driver. Orchard has an experimental one (drivers/magicmouse in the source), but it is not signed yet and would only run in Windows test-signing mode, so Orchard does not offer to install it.'));
+    }
+
+    function diagnosticsPage() {
+      return '<div class="ow-page ow-diag" data-page="diagnostics" hidden>' + heading('Diagnostics') +
+        p('ow-desc', 'See which device each key came from and the raw Apple HID reports, to help add support for new devices.') +
+        card(sw('live', 'Show live key and HID events', 'Nothing here is saved or sent anywhere; it stops when you leave this tab.'), ' style="margin-top:22px"') +
+        '<div class="ow-btns" style="margin-top:12px"><button type="button" class="ow-btn" disabled>Copy</button><button type="button" class="ow-btn" disabled>Clear</button></div>' +
+        '<div class="ow-log" role="log" aria-label="Events">' + p('ow-hint', 'Turn on live events to see keys and HID reports here.') + '</div></div>';
+    }
+
+    function aboutPage() {
+      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.3.8') +
+        p('ow-desc', 'Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.') +
+        sec('Updates') +
+        card(sw('updates', 'Check for updates automatically', 'Every few hours Orchard looks for a new release on GitHub, checks the download\'s SHA-256 and installs it while you are away from the PC, then restarts. Drivers are never installed this way.') +
+          p('ow-hint', 'UI preview: Orchard does not check for updates here.', ' style="margin:6px 18px 10px"')) +
+        sec('Independent project') +
+        para('Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.') +
+        sec('Privacy') +
+        para('No telemetry and no account. Orchard goes online for two things only. With "Check for updates automatically" on (or when you press Check now), it asks GitHub for the list of Orchard releases at most every few hours and downloads a newer one from github.com/jiaweing/orchard; that request carries nothing about you or your devices beyond what any web request does (your IP address, and Orchard\'s version). And it downloads the trackpad driver when you choose to install it. Settings are stored in %APPDATA%\\Orchard\\settings.json.') +
+        sec('Trackpad driver') +
+        para('Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo\'s mac-precision-touchpad). Orchard downloads it from the project\'s official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it.') +
+        sec('Links') +
+        card('<div class="ow-pad">' + p('ow-body', link('github.com/jiaweing/orchard', 'https://github.com/jiaweing/orchard')) +
+          p('ow-body', link('github.com/vitoplantamura/MagicTrackpad2ForWindows', 'https://github.com/vitoplantamura/MagicTrackpad2ForWindows'), ' style="margin-top:6px"') + '</div>') +
+        '</div></div>';
+    }
+
+    function windowHTML() {
+      var nav = PAGES.map(function (pg) {
+        return '<button type="button" data-nav="' + pg[0] + '">' + icon('ow-' + pg[0]) + '<span>' + pg[1] + '</span></button>';
+      }).join('');
+      return '<div class="ow" role="group" aria-roledescription="window" aria-label="Orchard settings, a live recreation">' +
+        '<div class="ow-cap" aria-hidden="true"><span>Orchard</span>' +
+        '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
+        '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
+        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.3.8') + '</div>' +
+        '<div class="ow-main">' + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
+    }
+
+    function flyoutHTML() {
+      return '<div class="owf" role="group" aria-roledescription="panel" aria-label="Orchard tray panel, a live recreation">' +
+        '<div class="owf-head">' + icon('ow-mark') + '<span>Orchard</span><em data-show="paused" hidden>Paused</em></div>' +
+        '<div class="owf-rows"></div><button type="button" class="owf-foot" data-act="open-settings">Open settings' + icon('ow-arrow') + '</button></div>';
+    }
+
+    function deviceRows() {
+      return DEVICES.map(function (d) {
+        return '<div class="ow-dev" role="group" aria-label="' + d.name + '"><div class="ow-tile">' + icon('ow-' + d.icon) + '</div>' +
+          '<div class="ow-devt"><b class="ow-body">' + d.name + '</b>' + p('ow-hint', d.kind + ', ' + d.via) + '</div>' +
+          '<span class="ow-bat' + (isLow(d) ? ' ow-low' : '') + '">' + d.pct + '%' + (d.charging ? ', charging' : '') + '</span>' +
+          '<span class="ow-pill">' + deviceStatus(d) + '</span></div>';
+      }).join('');
+    }
+
+    function flyoutRows() {
+      return DEVICES.map(function (d) {
+        var low = isLow(d), state = d.charging ? 'charging' : d.via === 'USB' ? 'plugged in' : low ? 'low battery' : '';
+        return '<div class="owf-row" role="group" aria-label="' + d.name + '"><div class="ow-tile">' + icon('ow-' + d.icon) + '</div><div class="owf-info">' +
+          '<div class="owf-top"><b>' + d.name + '</b><span' + (low ? ' class="ow-low"' : '') + '>' + (d.charging ? icon('ow-bolt') : '') + d.pct + '%</span></div>' +
+          '<div class="owf-bar"><i' + (low ? ' class="ow-low"' : '') + ' style="width:max(4px, ' + d.pct + '%)"></i></div>' +
+          p('ow-hint', d.via + (state ? ', ' + state : '')) + '</div></div>';
+      }).join('');
+    }
+
+    function isOn(k) { return k === 'start' ? S.start || S.admin : S[k]; }
+
+    function sync() {
+      document.querySelectorAll('.ow, .owf').forEach(function (r) {
+        r.querySelectorAll('.ow-switch').forEach(function (b) {
+          b.setAttribute('aria-checked', isOn(b.dataset.k) ? 'true' : 'false');
+          if (b.dataset.k === 'start') b.disabled = S.admin;
+        });
+        r.querySelectorAll('.ow-sel').forEach(function (b) {
+          var t = OPT[b.dataset.o][S[b.dataset.k]];
+          b.firstChild.textContent = t;
+          b.setAttribute('aria-label', b.dataset.l + ': ' + t);
+        });
+        r.querySelectorAll('.ow-range').forEach(function (i) {
+          i.value = S.low;
+          i.style.setProperty('--p', (8 + (S.low - 1) / 49 * 154) + 'px');
+          i.nextElementSibling.textContent = S.low + '%';
+        });
+        r.querySelectorAll('[data-show]').forEach(function (e) { e.hidden = !S[e.dataset.show]; });
+        r.querySelectorAll('.ow-devs').forEach(function (e) { e.innerHTML = deviceRows(); });
+        r.querySelectorAll('.owf-rows').forEach(function (e) { e.innerHTML = flyoutRows(); });
+        r.querySelectorAll('[data-fn]').forEach(function (e) {
+          e.textContent = S.globe === 1
+            ? 'The globe key driver sends F24 for globe, so the Fn shortcuts here work with globe.'
+            : 'The globe key driver is running. Set globe to Fn layer (F24) above to use it for these Fn shortcuts.';
+        });
+      });
+    }
+
+    function result(root, name, text) {
+      var e = root.querySelector('[data-r="' + name + '"]');
+      e.textContent = text;
+      e.hidden = false;
+    }
+
+    function detectPreset() {
+      for (var i = 0; i < PRESETS.length; i++) {
+        var same = true;
+        for (var k in PRESETS[i]) if (S[k] !== PRESETS[i][k]) same = false;
+        if (same) return i;
+      }
+      return 2;
+    }
+
+    function set(k, v, root) {
+      S[k] = v;
+      // In the UI preview the globe key driver reads as installed and running (Ctrl, Native layout, lock = Delete),
+      // so these changes would ask for administrator permission; the preview says so instead.
+      if (k === 'globe') {
+        if (v === 1) S.f24 = true;
+        result(root, 'globe', 'UI preview: nothing was changed.');
+      }
+      if ((k === 'layout' && v !== 1) || (k === 'lock' && v !== 0)) result(root, 'globe', 'UI preview: nothing was changed.');
+      if (k === 'preset' && v !== 2) Object.keys(PRESETS[v]).forEach(function (g) { S[g] = PRESETS[v][g]; });
+      if (k in PRESETS[0]) S.preset = detectPreset();
+      sync();
+    }
+
+    function show(root, id) {
+      if (root.dataset.page === 'diagnostics' && id !== 'diagnostics' && S.live) { S.live = false; sync(); }
+      root.dataset.page = id;
+      root.querySelectorAll('[data-nav]').forEach(function (b) {
+        if (b.dataset.nav === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      root.querySelectorAll('.ow-page').forEach(function (pg) { pg.hidden = pg.dataset.page !== id; });
+      closePop(false);
+    }
+
+    function dialog(root, title, message, confirm, done) {
+      closePop(false);
+      var client = root.querySelector('.ow-client'), opener = document.activeElement, modal = document.createElement('div');
+      modal.className = 'ow-modal';
+      modal.innerHTML = '<div class="ow-dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+        '<div class="ow-cap"><span><img src="assets/orchard-icon.svg" alt="" width="16" height="16">' + esc(title) + '</span><button type="button" data-d="0" aria-label="Close">' + CLOSE + '</button></div>' +
+        '<div class="ow-dlgbody">' + p('ow-body', esc(message)) + '<div class="ow-btns"><button type="button" class="ow-btn" data-d="0">Cancel</button>' +
+        '<button type="button" class="ow-btn pri" data-d="1">' + esc(confirm) + '</button></div></div></div>';
+      root.appendChild(modal);
+      client.inert = true;
+      var buttons = modal.querySelectorAll('button');
+      function close(ok) {
+        modal.remove();
+        client.inert = false;
+        if (ok) done();
+        if (opener && opener.focus) opener.focus({ preventScroll: true });
+      }
+      modal.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var b = e.target.closest('[data-d]');
+        if (b) close(b.dataset.d === '1');
+      });
+      modal.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); close(false); }
+        if (e.key === 'Tab') {
+          var list = [].slice.call(buttons), i = list.indexOf(document.activeElement);
+          e.preventDefault();
+          list[(i + (e.shiftKey ? list.length - 1 : 1)) % list.length].focus();
+        }
+      });
+      modal.querySelector('.pri').focus({ preventScroll: true });
+    }
+
+    var DIALOGS = {
+      'globe-install': ['Install globe key driver', 'Orchard will run the globe key driver\'s install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on the USB-C cable and over Bluetooth, starting with the connection in use now.\n\nStay at the Apple keyboard and follow the window: it asks you to press Left Shift or globe on its own, and then to plug in or unplug the cable so it can set up the other connection the same way (Esc in the window skips that part). A step that is not confirmed in time undoes itself; the connection confirmed first keeps its driver.', 'Continue', 'globe', 'UI preview: nothing was installed.'],
+      'globe-remove': ['Remove globe key driver', 'Remove the globe key driver? The Magic Keyboard goes back to Windows\' own driver and globe does nothing again.', 'Remove', 'globe', 'UI preview: nothing was removed.'],
+      'trackpad-install': ['Install trackpad driver', 'Orchard will download the MagicTrackpad2ForWindows driver (about 60 MB, GPL-2.0) from its official GitHub release, check its pinned SHA-256 and Microsoft signature, and install it. Windows will ask for administrator permission.\n\nRemove other trackpad drivers or utilities (Magic Utilities, Trackpad++, Apple\'s driver) first.', 'Continue', 'driver', 'UI preview: nothing was installed.'],
+      'trackpad-remove': ['Remove trackpad driver', 'Remove the Magic Trackpad driver that Orchard installed? The trackpad goes back to working as a basic mouse.', 'Remove', 'driver', 'UI preview: nothing was removed.']
+    };
+
+    function act(name, root) {
+      var d = DIALOGS[name];
+      if (d) { dialog(root, d[0], d[1], d[2], function () { result(root, d[3], d[4]); }); return; }
+      if (name === 'refresh') {
+        root.querySelectorAll('.ow-devs').forEach(function (e) {
+          e.innerHTML = deviceRows();
+          e.classList.remove('ow-fade');
+          void e.offsetWidth;
+          e.classList.add('ow-fade');
+        });
+      } else if (name === 'resume') {
+        set('paused', false, root);
+      } else if (name === 'driver-save') {
+        result(root, 'driver', 'UI preview: nothing was changed.');
+      } else if (name === 'apply') {
+        result(root, 'trackpad', 'UI preview: nothing was changed.');
+      } else if (name === 'open-settings') {
+        var hero = document.querySelector('.ow');
+        show(hero, 'devices');
+        hero.querySelector('[data-nav="devices"]').focus({ preventScroll: true });
+        hero.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+      }
+    }
+
+    function onClick(e) {
+      var root = e.currentTarget, t = e.target, el;
+      if ((el = t.closest('[data-nav]'))) return show(root, el.dataset.nav);
+      if ((el = t.closest('.ow-switch'))) return set(el.dataset.k, !isOn(el.dataset.k), root);
+      if ((el = t.closest('.ow-sel'))) return openSel(el, e.detail === 0);
+      if ((el = t.closest('[data-act]'))) return act(el.dataset.act, root);
+      if (t.closest('a, input, .ow-pop')) return;
+      if ((el = t.closest('.ow-swrow'))) {
+        var b = el.querySelector('.ow-switch');
+        if (!b.disabled) set(b.dataset.k, !isOn(b.dataset.k), root);
+      }
+    }
+
+    // Drop-down lists: the app's Select style, opened below the box with a check on the current choice.
+    var pop = null, uid = 0;
+    function openSel(b, keyboard) {
+      if (pop && pop.btn === b) { closePop(true); return; }
+      closePop(false);
+      var root = b.closest('.ow'), cur = S[b.dataset.k], ul = document.createElement('ul');
+      ul.className = 'ow-pop';
+      ul.tabIndex = -1;
+      ul.setAttribute('role', 'listbox');
+      ul.setAttribute('aria-label', b.dataset.l);
+      ul.innerHTML = OPT[b.dataset.o].map(function (t, i) {
+        return '<li role="option" id="ow-o' + (++uid) + '" data-i="' + i + '" aria-selected="' + (i === cur) + '">' + esc(t) + (i === cur ? icon('ow-check') : '') + '</li>';
+      }).join('');
+      root.appendChild(ul);
+      var o = root.getBoundingClientRect(), r = b.getBoundingClientRect(), s = o.width / root.offsetWidth;
+      ul.style.minWidth = b.offsetWidth + 'px';
+      var left = (r.left - o.left) / s, top = (r.bottom - o.top) / s + 4;
+      if (top + ul.offsetHeight > root.offsetHeight - 6) top = Math.max(6, (r.top - o.top) / s - 4 - ul.offsetHeight);
+      if (left + ul.offsetWidth > root.offsetWidth - 6) left = Math.max(6, root.offsetWidth - 6 - ul.offsetWidth);
+      ul.style.left = left + 'px';
+      ul.style.top = top + 'px';
+      pop = { ul: ul, btn: b, i: cur, t: Date.now() };
+      b.setAttribute('aria-expanded', 'true');
+      highlight(cur, keyboard);
+      ul.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) choose(+li.dataset.i); });
+      ul.addEventListener('mousemove', function (e) { var li = e.target.closest('li'); if (li && pop) highlight(+li.dataset.i, true); });
+      ul.addEventListener('keydown', popKey);
+      ul.focus({ preventScroll: true });
+    }
+    function highlight(i, visible) {
+      pop.i = i;
+      [].forEach.call(pop.ul.children, function (li, j) { li.classList.toggle('on', visible && j === i); });
+      pop.ul.setAttribute('aria-activedescendant', pop.ul.children[i].id);
+    }
+    function choose(i) {
+      var b = pop.btn, k = b.dataset.k;
+      closePop(true);
+      if (i !== S[k]) set(k, i, b.closest('.ow'));
+    }
+    function closePop(focus) {
+      if (!pop) return;
+      var b = pop.btn;
+      pop.ul.remove();
+      pop = null;
+      b.setAttribute('aria-expanded', 'false');
+      if (focus) b.focus({ preventScroll: true });
+    }
+    function popKey(e) {
+      var n = pop.ul.children.length;
+      switch (e.key) {
+        case 'ArrowDown': highlight(Math.min(n - 1, pop.i + 1), true); break;
+        case 'ArrowUp': highlight(Math.max(0, pop.i - 1), true); break;
+        case 'Home': highlight(0, true); break;
+        case 'End': highlight(n - 1, true); break;
+        case 'Enter': case ' ': choose(pop.i); break;
+        case 'Escape': closePop(true); break;
+        case 'Tab': closePop(true); return;
+        default: return;
+      }
+      e.preventDefault();
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (pop && !pop.ul.contains(e.target) && !pop.btn.contains(e.target)) closePop(false);
+    });
+    // Close when the page scrolls, but not for the tail of a smooth scroll that was already running when the list opened.
+    document.addEventListener('scroll', function (e) { if (pop && Date.now() - pop.t > 250 && !pop.ul.contains(e.target)) closePop(false); }, true);
+
+    // Build every window, then keep each one at the app's size scaled to its column, or stacked on a narrow screen.
+    var hosts = [].slice.call(document.querySelectorAll('.ow-host')), fhost = document.querySelector('.owf-host');
+    hosts.forEach(function (h) {
+      h.innerHTML = windowHTML();
+      var root = h.firstElementChild;
+      root.addEventListener('click', onClick);
+      root.addEventListener('input', function (e) { if (e.target.matches('.ow-range')) { S.low = +e.target.value; sync(); } });
+      root.addEventListener('keydown', function (e) {
+        var b = e.target.closest && e.target.closest('.ow-sel');
+        if (b && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openSel(b, true); }
+      });
+      show(root, h.dataset.start);
+      h.classList.add('ow-ready');
+    });
+    if (fhost) {
+      fhost.innerHTML = flyoutHTML();
+      fhost.firstElementChild.addEventListener('click', onClick);
+    }
+    if (!/Windows/.test(navigator.userAgent)) {
+      document.querySelectorAll('[data-win]').forEach(function (a) { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); });
+    }
+    sync();
+
+    function fit() {
+      hosts.forEach(function (h) {
+        var ow = h.firstElementChild, w = h.clientWidth, stacked = w < 600;
+        h.classList.toggle('ow-stacked', stacked);
+        if (stacked) {
+          h.scale = 1;
+          ow.style.transform = ow.style.marginLeft = h.style.height = '';
+        } else {
+          var s = Math.min(+(h.dataset.max || 1), w / WIDTH);
+          h.scale = s;
+          ow.style.transform = 'scale(' + s + ')';
+          ow.style.marginLeft = (w - WIDTH * s) / 2 + 'px';
+          h.style.height = ow.offsetHeight * s + 'px';
+        }
+      });
+      if (fhost && hosts[0]) {
+        var f = fhost.firstElementChild, stacked = hosts[0].classList.contains('ow-stacked');
+        var s = stacked ? Math.min(1, fhost.parentElement.clientWidth / 368) : hosts[0].scale * 0.7;
+        fhost.classList.toggle('ow-stacked', stacked);
+        f.style.transform = 'scale(' + s + ')';
+        fhost.style.width = 368 * s + 'px';
+        fhost.style.height = f.offsetHeight * s + 'px';
+      }
+    }
+    fit();
+    if (window.ResizeObserver) {
+      var last = [];
+      new ResizeObserver(function () {
+        var widths = hosts.map(function (h) { return h.clientWidth; });
+        if (widths.join() !== last.join()) { last = widths; closePop(false); fit(); }
+      }).observe(document.querySelector('main'));
+    } else {
+      window.addEventListener('resize', fit);
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  })();
 </script>
 </body>
 </html>
