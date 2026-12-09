@@ -29,9 +29,11 @@
 
 ## Install
 
-1. Download the zip for your PC from the [latest release](https://github.com/jiaweing/orchard/releases/latest) (`win-x64`, or `win-arm64` for Arm PCs) and unzip it.
-2. Run `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder. No admin rights needed.
+1. Download **[Orchard-Setup.exe](https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe)**, one installer for every Windows PC (Intel, AMD and Arm).
+2. Open it. Orchard installs in seconds, with no admin prompt, and starts in the tray. If Windows says it protected your PC, click **More info**, then **Run anyway**: Orchard is open source and not code signed.
 3. Pair your devices over Bluetooth or plug them in, then click the Orchard tray icon.
+
+To remove it, use Settings > Apps > Installed apps > Orchard > Uninstall. The zips and `install.ps1` stay in each release for scripted installs.
 
 <p>
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/flyout-dark.png"><img src="docs/images/flyout-light.png" alt="Battery panel" width="31%"></picture>
