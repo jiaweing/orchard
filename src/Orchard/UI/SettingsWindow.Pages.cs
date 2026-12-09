@@ -373,13 +373,13 @@ internal sealed partial class SettingsWindow
         status.Children.Add(mouseStatus);
         return Page(
             "Mouse",
-            "What Orchard can and cannot do for a Magic Mouse today.",
+            "What Orchard does for a Magic Mouse.",
             Section("Magic Mouse"),
             CardAround(status),
-            Section("What works today"),
+            Section("Supported"),
             Card(Paragraph("Pointer movement, left and right click, and the battery level (read from the mouse's battery report).")),
-            Section("What does not work yet"),
-            Card(Paragraph("Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so this needs a kernel filter driver. Orchard has an experimental one (drivers/magicmouse in the source), but it is not signed yet and would only run in Windows test-signing mode, so Orchard does not offer to install it.")));
+            Section("Not supported"),
+            Card(Paragraph("Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so they need a signed kernel filter driver. Orchard only installs what runs on a normal Windows setup, so it leaves them out.")));
     }
 
     private FrameworkElement DiagnosticsPage()
