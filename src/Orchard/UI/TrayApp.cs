@@ -21,6 +21,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private readonly System.Windows.Forms.Timer batteryTimer;
     private readonly System.Windows.Forms.Timer rescanDebounce;
     private readonly RegisteredWaitHandle showWait;
+    private readonly RegisteredWaitHandle quitWait;
     private readonly ToolStripMenuItem pauseItem;
     private readonly ToolStripMenuItem fkeysItem;
     private readonly ToolStripMenuItem updateItem;
@@ -32,7 +33,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private SettingsWindow? form;
     private BatteryFlyout? flyout;
 
-    public TrayApp(SettingsStore store, EventWaitHandle showEvent, bool openSettings)
+    public TrayApp(SettingsStore store, EventWaitHandle showEvent, EventWaitHandle quitEvent, bool openSettings)
     {
         this.store = store;
         Settings = store.Load();
@@ -103,6 +104,10 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         ShowUpdatedNotice();
 
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => ui.Post(_ => ShowSettings(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+
+        // The installer asks a running copy to exit before it replaces Orchard.exe: exit as from the tray menu, so the
+        // input engine lets go of every key it holds.
+        quitWait = ThreadPool.RegisterWaitForSingleObject(quitEvent, (_, _) => ui.Post(_ => ExitThread(), null), null, Timeout.Infinite, executeOnlyOnce: true);
 
         // Make the Run key match the setting (also repairs the path if the exe moved).
         TrySetAutoStart(Settings.StartWithWindows);
@@ -248,6 +253,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         {
             Theme.Changed -= UpdateTrayIcon;
             showWait.Unregister(null);
+            quitWait.Unregister(null);
             batteryTimer.Dispose();
             updateTimer.Dispose();
             updater.Dispose();

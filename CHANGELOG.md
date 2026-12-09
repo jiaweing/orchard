@@ -3,12 +3,25 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
-## [Unreleased]
+## [0.3.9] - 2026-12-10
 
+Preview build. A real installer: download Orchard-Setup.exe and open it. No zip, no PowerShell. Also the first version that updates itself.
+
+- Orchard-Setup.exe, one installer for x64 and Arm PCs. It installs per user into the same folder as before (%LOCALAPPDATA%\Programs\Orchard) with no administrator prompt, adds the Start menu shortcut, lists Orchard in Settings, Apps with its version, and starts it. Installing over an older version (from install.ps1 or an earlier Setup) keeps your settings: a running Orchard 0.3.9 or later is asked to quit first so it lets go of every key it holds; older versions are closed as install.ps1 closed them.
+- Uninstall from Settings, Apps removes the app, its shortcut, its start-at-sign-in entry, its settings and any update waiting to install, like uninstall.ps1. If "Also work in admin windows" made the administrator logon task, Windows asks once to remove it. Drivers stay installed; remove them from the Keyboard and Trackpad tabs first if you want them gone.
+- Setup is black and white like the app, with a light and a dark version that follow your Windows setting.
+- The app icon has clear space around the keycap, as in the brand kit, so it no longer touches the edges of the taskbar button or title bar.
+- Updates that Orchard installs itself keep the version in Settings, Apps current.
+- Releases are now published as normal GitHub releases (still titled preview), so the site's Download button always gets the newest Orchard-Setup.exe.
+- Release script and CI build Orchard-Setup.exe with Inno Setup 6.7.3 (pinned by SHA-256 on CI) and, on CI, install it, install it again over the top, run the installed Orchard's self-check and uninstall it.
 - install.ps1 waits for a running Orchard to exit before replacing Orchard.exe (updating over a running 0.3.7 failed with "file in use").
 - Automatic updates. An installed Orchard checks GitHub for a new release at most every 6 hours, downloads the zip for its CPU, requires its SHA-256 to match the release's SHA256SUMS.txt and GitHub's own digest, and installs it per user while nobody is using the PC (or on "Restart to update" in the tray menu or About), then restarts on the new version with one "Orchard updated" notice. No installer, console window or administrator prompt. About > "Check for updates automatically" (on by default) turns it off. Updates never install drivers: when one brings a newer globe key driver, the Keyboard tab says so and offers Reinstall behind its usual prompt.
 - About > Privacy now says what Orchard sends over the network: the update check and download, and the trackpad driver download.
 - Release script: refuses to publish without the zips and SHA256SUMS.txt lines that installed copies update from.
+
+Install: download Orchard-Setup.exe and open it. If Windows SmartScreen says it protected your PC, click More info, then Run anyway (Orchard is not code signed yet). The zips and install.ps1 are still attached for scripted installs. To install the globe key driver, use the Keyboard tab, or see docs/keyboard-driver.md.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
 
 ## [0.3.8] - 2026-12-08
 

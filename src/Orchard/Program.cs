@@ -12,6 +12,9 @@ internal static class Program
     private const string MutexName = @"Local\Orchard.SingleInstance";
     private const string ShowEventName = @"Local\Orchard.ShowSettings";
 
+    // Set by the installer (installer/Orchard.iss) to close a running copy cleanly before it replaces Orchard.exe.
+    private const string QuitEventName = @"Local\Orchard.Quit";
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -121,7 +124,8 @@ internal static class Program
             CheckWpf();
             ApplicationConfiguration.Initialize();
             using EventWaitHandle showEvent = NamedObjects.CreateEvent(ShowEventName, sharedWith);
-            using var app = new TrayApp(store, showEvent, openSettings: !background);
+            using EventWaitHandle quitEvent = NamedObjects.CreateEvent(QuitEventName, sharedWith);
+            using var app = new TrayApp(store, showEvent, quitEvent, openSettings: !background);
             Application.Run(app);
             restartElevated = app.RestartElevatedRequested;
             restartUpdated = app.RestartUpdatedRequested;

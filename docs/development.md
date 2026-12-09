@@ -82,7 +82,7 @@ An installed copy (`%LOCALAPPDATA%\Programs\Orchard`) updates itself while **Abo
 automatically** is on (the default). At most every 6 hours it asks the GitHub Releases API for
 `jiaweing/orchard` (anonymous, no token) for a newer `vX.Y.Z` release, downloads `Orchard-X.Y.Z-<rid>.zip`, and
 requires the zip's SHA-256 to match both the release's `SHA256SUMS.txt` and the digest GitHub reports for the
-upload. It unpacks only what `install.ps1` installs (Orchard.exe, uninstall.ps1, `drivers\keyboard`) into
+upload. It unpacks only what `Orchard-Setup.exe` and `install.ps1` install (Orchard.exe, uninstall.ps1, `drivers\keyboard`) into
 `%LOCALAPPDATA%\Orchard\updates` and checks the new exe's version. Once nobody has used the PC for 5 minutes (or
 on **Restart to update**, or at the next start) it renames the running exe to `Orchard.exe.old`, puts the new one
 in place and starts it; the new copy shows one "Orchard updated" notice and deletes the leftovers. No installer,
@@ -94,8 +94,23 @@ Authenticode-signed; `gh attestation verify` checks a download against the relea
 
 Network access in Orchard is that update check and download, and the trackpad driver download.
 
+## Installer
+
+`Orchard-Setup.exe` ([installer/Orchard.iss](../installer/Orchard.iss), Inno Setup 6.7) is what the site and the
+README link to. One file for x64 and Arm: it installs the build for the PC's CPU per user into
+`%LOCALAPPDATA%\Programs\Orchard`, the folder `install.ps1` and the updater use, with no administrator prompt. It
+adds the Start menu shortcut and an entry in Settings, Apps (HKCU, AppId `{30894144-5E9D-4BB0-9970-656284A9BB99}`;
+never change it). Before it replaces Orchard.exe it sets the `Local\Orchard.Quit` event so a running copy exits as
+from its tray menu, and ends older copies that do not listen for it. `/VERYSILENT` installs quietly and `/LAUNCH=0`
+skips starting Orchard. `tools/release.ps1` builds it into every release (its name has no version, so
+`releases/latest/download/Orchard-Setup.exe` always works), and on CI `tools/test-installer.ps1` installs it,
+installs it again over the top, runs the installed copy's self-check and uninstalls it. Locally, add
+`-TestInstaller` to run that test (it replaces your own installed Orchard). Releases are published as normal
+GitHub releases, not pre-releases, so `releases/latest` points at the newest one.
+
 ## Uninstall
 
+Settings > Apps > Installed apps > Orchard > Uninstall (the installer's uninstaller), or
 `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\Orchard\uninstall.ps1"` (add `-KeepSettings`
 to keep `%APPDATA%\Orchard`). Remove the trackpad and globe key drivers from their tabs first. Without installing,
 run `Orchard.exe --unregister`, exit from the tray menu and delete the file.

@@ -5,7 +5,7 @@ import opentype from "opentype.js";
 import { zipSync } from "fflate";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { INK, MASTER, PAPER, n, png, tileBody } from "./make-logo";
+import { INK, MASTER, PAPER, appIconBody, n, png, tileBody } from "./make-logo";
 
 const root = join(import.meta.dir, "..", "..");
 const site = join(root, "site", "brand");
@@ -63,14 +63,14 @@ for (const { name, folder, width, body } of logos) {
 	console.log(`${name}: ${width} x ${H}; PNG ${PNG_WIDTHS.map((w) => `${w} x ${Math.round((w * H) / width)}`).join(", ")}`);
 }
 
-// The Windows app icon, 16 to 256 px, as the exe carries it. Its small sizes are drawn by hand (TILE in make-logo.ts).
+// The Windows app icon, 16 to 256 px, as the exe carries it. Clear space is built in and the small sizes are drawn by hand (APP in make-logo.ts).
 save("app-icon", "orchard.ico", readFileSync(join(root, "src", "Orchard", "Assets", "orchard.ico")));
 
 // For the page only: those hand-drawn sizes side by side, each at its real size.
 const sizes = [64, 48, 32, 24, 16], step = 16;
 let x = 0, row = "";
 for (const s of sizes) {
-	row += `<g transform="translate(${x} ${sizes[0] - s})">${tileBody(s)}</g>`;
+	row += `<g transform="translate(${x} ${sizes[0] - s})">${appIconBody(s)}</g>`;
 	x += s + step;
 }
 writeFileSync(join(site, "app-icon-sizes.svg"), svg(x - step, sizes[0], row).replace("<title>Orchard</title>", ""));

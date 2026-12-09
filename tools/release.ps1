@@ -19,6 +19,9 @@ param(
   [switch]$Publish,
   [switch]$NoBuild,
   [switch]$SkipTests,
+  # Install, reinstall over and uninstall Orchard-Setup.exe for the current user (always on CI). It replaces an
+  # Orchard installed on this PC, so it is off by default on your own machine.
+  [switch]$TestInstaller,
   [string[]]$Runtimes = @('win-x64', 'win-arm64')
 )
 
@@ -32,6 +35,29 @@ $isCI = $env:GITHUB_ACTIONS -eq 'true'
 
 function Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
+# Inno Setup's compiler. On CI runners without it, install the pinned 6.7.3 from its official GitHub release (the
+# version installer/Orchard.iss is written for), checking its SHA-256 first.
+function Get-Iscc {
+  $candidates = @($env:ISCC,
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+    (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')) | Where-Object { $_ }
+  $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($found) { return $found }
+  if (-not $isCI) { throw 'Inno Setup 6 (ISCC.exe) is needed to build Orchard-Setup.exe: install it from jrsoftware.org, or set $env:ISCC.' }
+  $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+  $sha = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+  $file = Join-Path ([IO.Path]::GetTempPath()) 'innosetup-6.7.3.exe'
+  Invoke-WebRequest $url -OutFile $file
+  if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) { throw 'Inno Setup download does not match its pinned SHA-256.' }
+  $dir = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6'
+  $p = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"" -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Inno Setup install failed (exit $($p.ExitCode))." }
+  $iscc = Join-Path $dir 'ISCC.exe'
+  if (-not (Test-Path $iscc)) { throw "Inno Setup installed without $iscc." }
+  return $iscc
+}
+
 # Version and tag.
 [xml]$props = Get-Content (Join-Path $root 'Directory.Build.props') -Raw
 $version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version }) | Where-Object { $_ } | Select-Object -First 1
@@ -39,11 +65,15 @@ if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
   throw "Directory.Build.props has no valid <Version> (found '$version')."
 }
 $tag = "v$version"
-$prerelease = $version.StartsWith('0.') -or $version.Contains('-')
+# 0.x releases are titled "(preview)" but published as normal releases, so GitHub marks the newest one Latest and
+# releases/latest/download/Orchard-Setup.exe (the site's download button) always gets it. Only -suffix versions are
+# GitHub pre-releases.
+$preview = $version.StartsWith('0.') -or $version.Contains('-')
+$prerelease = $version.Contains('-')
 if ($isCI -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
   throw "Tag $($env:GITHUB_REF_NAME) does not match Directory.Build.props version $version. Bump the version or fix the tag."
 }
-Step "Orchard $version ($tag)$(if ($prerelease) { ', preview' })"
+Step "Orchard $version ($tag)$(if ($preview) { ', preview' })"
 
 # Release notes from CHANGELOG.md: the lines under "## [x.y.z]" (or "## x.y.z") up to the next "## ".
 function Get-ReleaseNotes {
@@ -128,6 +158,20 @@ if (-not $NoBuild) {
   }
   Copy-Item install.ps1, uninstall.ps1 $out
 
+  # Orchard-Setup.exe: what people download and double-click (installer/Orchard.iss). One file for both CPUs. Its name
+  # has no version so the site can link to releases/latest/download/Orchard-Setup.exe.
+  Step 'Installer'
+  $iscc = Get-Iscc
+  $isccArgs = @('/Q', "/DAppVersion=$version", "/DStageX64=$(Join-Path $artifacts 'stage/win-x64')", "/O$out")
+  if ($Runtimes -contains 'win-arm64') { $isccArgs += "/DStageArm64=$(Join-Path $artifacts 'stage/win-arm64')" }
+  & $iscc @isccArgs (Join-Path $root 'installer/Orchard.iss')
+  $setup = Join-Path $out 'Orchard-Setup.exe'
+  if (-not (Test-Path $setup)) { throw 'Inno Setup produced no Orchard-Setup.exe.' }
+  if ($isCI -or $TestInstaller) {
+    Step 'Installer test'
+    & (Join-Path $PSScriptRoot 'test-installer.ps1') -Setup $setup -Version $version
+  }
+
   Step 'Checksums'
   $sums = Get-ChildItem $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
@@ -155,6 +199,8 @@ foreach ($rid in $Runtimes) {
   } finally { $zip.Dispose() }
   Write-Host "  $zipName  $zipHash"
 }
+# The site's download button links to releases/latest/download/Orchard-Setup.exe.
+if (-not (Test-Path (Join-Path $out 'Orchard-Setup.exe'))) { throw 'Missing Orchard-Setup.exe: the site downloads it from the latest release.' }
 Get-ChildItem $out -File | ForEach-Object { '{0,-36} {1,8:N1} MB' -f $_.Name, ($_.Length / 1MB) }
 
 if (-not $Publish) { Step "Done. Files in $out"; return }
@@ -186,7 +232,7 @@ Step "Create GitHub release $tag"
 $notesFile = Join-Path $artifacts 'release-notes.md'
 Set-Content $notesFile $notes -Encoding utf8
 $ghArgs = @('release', 'create', $tag) + (Get-ChildItem $out -File | ForEach-Object FullName) +
-  @('--title', "Orchard $version$(if ($prerelease) { ' (preview)' })", '--notes-file', $notesFile, '--verify-tag')
-if ($prerelease) { $ghArgs += '--prerelease' }
+  @('--title', "Orchard $version$(if ($preview) { ' (preview)' })", '--notes-file', $notesFile, '--verify-tag')
+if ($prerelease) { $ghArgs += '--prerelease' } else { $ghArgs += '--latest' }
 gh @ghArgs
 Step "Released $tag"
