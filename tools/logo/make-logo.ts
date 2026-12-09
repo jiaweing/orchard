@@ -50,6 +50,28 @@ export const tileBody = (size: number, bg = INK, fg = PAPER) => {
 };
 export const tile = (size: number, bg = INK, fg = PAPER) => wrap(size, tileBody(size, bg, fg));
 
+// Windows app icon (orchard.ico, also Setup's and the uninstaller's): the tile with clear space around it, as the
+// brand kit's icon files have it (a 512 tile in a 736 canvas), so it never runs into the edge of a title bar or
+// taskbar button. [tile px, mark px, hole px, corner px, tile radius px], tuned by hand onto whole pixels.
+const APP: Record<number, number[]> = {
+	16: [12, 8, 2, 0.5, 2.75],
+	20: [14, 10, 4, 0.75, 3.25],
+	24: [16, 12, 4, 0.75, 3.5],
+	32: [22, 16, 6, 1.25, 5],
+	40: [28, 20, 6, 1.5, 6.5],
+	48: [34, 24, 8, 2, 7.75],
+	64: [44, 30, 10, 2.5, 10],
+	128: [88, 60, 20, 5, 20],
+	256: [178, 122, 38, 9.5, 40.5],
+};
+export const APP_ICON_SIZES = Object.keys(APP).map(Number);
+export const appIconBody = (size: number, bg = INK, fg = PAPER) => {
+	const [t, m, h, k, rx] = APP[size];
+	const o = (size - t) / 2;
+	return `<rect x="${o}" y="${o}" width="${t}" height="${t}" rx="${rx}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`;
+};
+export const appIcon = (size: number) => wrap(size, appIconBody(size));
+
 if (import.meta.main) {
 	const out = process.argv[2] ?? "final";
 	mkdirSync(out, { recursive: true });
@@ -74,9 +96,8 @@ if (import.meta.main) {
 		writeFileSync(`${out}/tray-${name}.ico`, await pngToIco(bufs));
 	}
 
-	// 3. Exe icon, 16 to 256
-	const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-	writeFileSync(`${out}/orchard.ico`, await pngToIco(sizes.map((s) => png(tile(s)))));
+	// 3. Exe icon, 16 to 256, with clear space (copy to src/Orchard/Assets/orchard.ico)
+	writeFileSync(`${out}/orchard.ico`, await pngToIco(APP_ICON_SIZES.map((s) => png(appIcon(s)))));
 
 	// 4. README header, light and dark. Static Segoe UI cuts: resvg does not apply variable font weights.
 	const hf = { fontFiles: ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/segoeui.ttf"], loadSystemFonts: false, defaultFontFamily: "Segoe UI" };
@@ -114,15 +135,15 @@ if (import.meta.main) {
 		let x = 50;
 		for (const s of [16, 20, 24, 32, 40, 48]) {
 			const z = 4;
-			body += `<image x="${x}" y="${y + 110 - (s * z) / 2}" width="${s * z}" height="${s * z}" image-rendering="optimizeSpeed" href="${uri(png(tile(s)))}"/>`;
+			body += `<image x="${x}" y="${y + 110 - (s * z) / 2}" width="${s * z}" height="${s * z}" image-rendering="optimizeSpeed" href="${uri(png(appIcon(s)))}"/>`;
 			x += s * z + 24;
 		}
 		x = 50;
 		for (const s of [16, 20, 24, 32, 40, 48, 64]) {
-			body += `<image x="${x}" y="${y + 250 - s / 2}" width="${s}" height="${s}" href="${uri(png(tile(s)))}"/>`;
+			body += `<image x="${x}" y="${y + 250 - s / 2}" width="${s}" height="${s}" href="${uri(png(appIcon(s)))}"/>`;
 			x += s + 20;
 		}
-		body += `<image x="${880}" y="${y + 22}" width="256" height="256" href="${uri(png(tile(256)))}"/>`;
+		body += `<image x="${880}" y="${y + 22}" width="256" height="256" href="${uri(png(appIcon(256)))}"/>`;
 		y += 320;
 	}
 	writeFileSync(`${out}/proof-sizes.png`, png(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${y + 10}" viewBox="0 0 1200 ${y + 10}"><rect width="1200" height="${y + 10}" fill="#ffffff"/>${body}</svg>`));

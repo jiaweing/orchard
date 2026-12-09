@@ -33,7 +33,7 @@ internal enum UpdateStage
 /// <item>Every <see cref="UpdatePolicy.CheckInterval"/> at most, ask the GitHub Releases API for jiaweing/orchard
 /// (anonymous, read-only) whether a newer release exists (<see cref="ReleaseFeed"/>).</item>
 /// <item>Download its zip for this CPU and its SHA256SUMS.txt from the release, and require the zip's SHA-256 to match
-/// the checksum file and the digest GitHub reports for the upload. Unpack only the files install.ps1 installs
+/// the checksum file and the digest GitHub reports for the upload. Unpack only the files the installer installs
 /// (<see cref="UpdatePackage"/>) into %LOCALAPPDATA%\Orchard\updates, and check the new exe's version.</item>
 /// <item>When nobody is using the PC (or the user picks "Restart to update", or at the next start), rename the
 /// running exe aside, put the new one in its place, refresh the driver files, and start the new version.</item>
@@ -94,7 +94,7 @@ internal sealed class Updater : IDisposable
 
     public string StatusText => Stage switch
     {
-        UpdateStage.NotInstalledCopy => "This copy of Orchard does not run from its install folder, so it does not update itself. Install it with install.ps1 to get updates.",
+        UpdateStage.NotInstalledCopy => "This copy of Orchard does not run from its install folder, so it does not update itself. Install it with Orchard-Setup from the releases page to get updates.",
         UpdateStage.Checking => "Checking for updates…",
         UpdateStage.Downloading => $"Downloading Orchard {downloading?.ToString(3)}…",
         UpdateStage.Ready => $"Orchard {ReadyVersion?.ToString(3)} is downloaded and checked. It installs the next time you are away from the PC for a few minutes, or restart Orchard now.",
@@ -240,9 +240,34 @@ internal sealed class Updater : IDisposable
             AppLog.Error("update marker", ex);
         }
 
+        SetUninstallEntryVersion(ready.Version);
         AppLog.Write($"Update: installed Orchard {ready.Version.ToString(3)} over {CurrentVersion.ToString(3)}; restarting.");
         installed = ready.Version;
         return true;
+    }
+
+    /// <summary>
+    /// Installed with Orchard-Setup: show the new version in Settings, Apps (the installer's uninstall entry). A copy
+    /// installed with install.ps1 has no entry and none is made.
+    /// </summary>
+    private static void SetUninstallEntryVersion(Version version)
+    {
+        try
+        {
+            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UpdatePackage.UninstallKey, writable: true);
+            if (key is null)
+            {
+                return;
+            }
+
+            key.SetValue("DisplayVersion", version.ToString(3), Microsoft.Win32.RegistryValueKind.String);
+            key.SetValue("MajorVersion", version.Major, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("MinorVersion", version.Minor, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            AppLog.Error("update uninstall entry", ex);
+        }
     }
 
     /// <summary>

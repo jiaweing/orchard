@@ -1,13 +1,21 @@
 namespace Orchard.Core.Updates;
 
 /// <summary>
-/// What an update takes from a release zip and puts in the install folder: the same files install.ps1 copies
-/// (Orchard.exe, uninstall.ps1 and the globe key driver's files in drivers\keyboard). Driver files are only copied:
-/// a driver is installed or updated only from the Keyboard tab, after the user agrees.
+/// What an update takes from a release zip and puts in the install folder: the same files the installer
+/// (installer/Orchard.iss) and install.ps1 copy (Orchard.exe, uninstall.ps1 and the globe key driver's files in
+/// drivers\keyboard). Driver files are only copied: a driver is installed or updated only from the Keyboard tab, after
+/// the user agrees.
 /// </summary>
 public static class UpdatePackage
 {
     public const string ExeName = "Orchard.exe";
+
+    /// <summary>
+    /// The entry Orchard-Setup.exe writes under HKCU (its AppId in installer/Orchard.iss plus Inno Setup's "_is1"), which
+    /// Windows lists in Settings, Apps. An update keeps its version current. Never change the GUID: installed copies
+    /// would get a second entry.
+    /// </summary>
+    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{30894144-5E9D-4BB0-9970-656284A9BB99}_is1";
 
     public const string UninstallScript = "uninstall.ps1";
 
@@ -47,7 +55,7 @@ public static class UpdatePackage
     }
 
     /// <summary>
-    /// The per-user install folder install.ps1 uses (%LOCALAPPDATA%\Programs\Orchard). Only a copy running from there
+    /// The per-user install folder the installer and install.ps1 use (%LOCALAPPDATA%\Programs\Orchard). Only a copy running from there
     /// updates itself: a copy run from a download or a build folder is left alone.
     /// </summary>
     public static string InstallFolder(string localAppData) => Path.Combine(localAppData, "Programs", "Orchard");

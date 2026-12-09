@@ -31,7 +31,7 @@ public static partial class ReleaseFeed
     /// <summary>The checksum file in every release: "&lt;sha256&gt;  &lt;file name&gt;" per line.</summary>
     public const string SumsAsset = "SHA256SUMS.txt";
 
-    /// <summary>The newest releases (drafts are never listed without a token). Every 0.x release is a pre-release, so /latest cannot be used.</summary>
+    /// <summary>The newest releases (drafts are never listed without a token). Up to 0.3.8 every release was a pre-release, which /latest skips, so the list is read.</summary>
     public static Uri ReleasesApi { get; } = new($"https://api.github.com/repos/{Owner}/{Repository}/releases?per_page=10");
 
     /// <summary>Release assets are only ever downloaded from this repository's own release download URLs.</summary>
@@ -60,8 +60,8 @@ public static partial class ReleaseFeed
 
     /// <summary>
     /// The newest published release newer than <paramref name="current"/> that has a zip for <paramref name="runtimeId"/>
-    /// and a checksum file, or null. Drafts and tags that are not plain vX.Y.Z are skipped. Pre-releases count: every
-    /// 0.x release is published as one.
+    /// and a checksum file, or null. Drafts and tags that are not plain vX.Y.Z are skipped. Pre-releases count (0.3.8
+    /// and earlier were published as pre-releases).
     /// </summary>
     public static UpdateCandidate? FindNewer(string releasesJson, Version current, string runtimeId)
     {
