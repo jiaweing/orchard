@@ -13,9 +13,12 @@ const dir = join(site, "logos");
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 
-// Every file is 512 high. The bare mark keeps the 40 margin of its master; the tile runs edge to edge.
-// Wordmark size, gap and tracking are the README header's (make-logo.ts), scaled up.
-const H = 512, PAD = 40, MARK = H - 2 * PAD, GAP = 132, SIZE = 340, TRACKING = -3 / 104;
+// The logo is drawn 512 high and every file carries clear space of one keycap (the 112 square in the middle of the
+// mark) on every side, so a file dropped into a page never sits tight against its edges. The bare mark keeps the 40
+// margin of its master inside that, so the icon files of every variant line up. Wordmark size, gap and tracking are
+// the README header's (make-logo.ts), scaled up.
+const LOGO = 512, PAD = 40, MARK = LOGO - 2 * PAD, KEYCAP = 112, GAP = 132, SIZE = 340, TRACKING = -3 / 104;
+const H = LOGO + 2 * KEYCAP;
 const PNG_WIDTHS = [512, 1024, 2048];
 
 const face = opentype.loadSync("C:/Windows/Fonts/seguisb.ttf");
@@ -25,21 +28,25 @@ const wordWidth = box.x2 - box.x1;
 /** "Orchard" as outlines: left edge at x, centred on the icon's middle line. */
 const wordmark = (x: number, fill: string) =>
 	`<path fill="${fill}" d="${face.getPath("Orchard", x - box.x1, H / 2 - (box.y1 + box.y2) / 2, SIZE, spacing).toPathData(2)}"/>`;
+/** The 512 tile or bare mark with its top left corner at (x, KEYCAP). */
+const at = (x: number, body: string) => `<g transform="translate(${x} ${KEYCAP})">${body}</g>`;
 const bloom = (fill: string) => `<path fill="${fill}" fill-rule="evenodd" d="${MASTER}"/>`;
 const svg = (w: number, h: number, body: string) =>
-	`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><title>Orchard</title>${body}</svg>\n`;
+	`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><title>Orchard</title>${body}</svg>
+`;
 
-const tileLogoWidth = Math.ceil(H + GAP + wordWidth);
-const markLogoWidth = Math.ceil(PAD + MARK + GAP + wordWidth + PAD);
+// Icon files are square. Lockups keep one keycap left of the mark's visible edge and right of the wordmark.
+const tileLogoWidth = Math.ceil(KEYCAP + LOGO + GAP + wordWidth + KEYCAP);
+const markLogoWidth = Math.ceil(KEYCAP + MARK + GAP + wordWidth + KEYCAP);
 const logos: { name: string; folder: string; width: number; body: string }[] = [
-	{ name: "orchard-icon-color", folder: "icon", width: H, body: tileBody(H, INK, PAPER) },
-	{ name: "orchard-icon-color-on-dark", folder: "icon", width: H, body: tileBody(H, PAPER, INK) },
-	{ name: "orchard-icon-black", folder: "icon", width: H, body: bloom(INK) },
-	{ name: "orchard-icon-white", folder: "icon", width: H, body: bloom(PAPER) },
-	{ name: "orchard-logo-color", folder: "logo", width: tileLogoWidth, body: tileBody(H, INK, PAPER) + wordmark(H + GAP, INK) },
-	{ name: "orchard-logo-color-on-dark", folder: "logo", width: tileLogoWidth, body: tileBody(H, PAPER, INK) + wordmark(H + GAP, PAPER) },
-	{ name: "orchard-logo-black", folder: "logo", width: markLogoWidth, body: bloom(INK) + wordmark(PAD + MARK + GAP, INK) },
-	{ name: "orchard-logo-white", folder: "logo", width: markLogoWidth, body: bloom(PAPER) + wordmark(PAD + MARK + GAP, PAPER) },
+	{ name: "orchard-icon-color", folder: "icon", width: H, body: at(KEYCAP, tileBody(LOGO, INK, PAPER)) },
+	{ name: "orchard-icon-color-on-dark", folder: "icon", width: H, body: at(KEYCAP, tileBody(LOGO, PAPER, INK)) },
+	{ name: "orchard-icon-black", folder: "icon", width: H, body: at(KEYCAP, bloom(INK)) },
+	{ name: "orchard-icon-white", folder: "icon", width: H, body: at(KEYCAP, bloom(PAPER)) },
+	{ name: "orchard-logo-color", folder: "logo", width: tileLogoWidth, body: at(KEYCAP, tileBody(LOGO, INK, PAPER)) + wordmark(KEYCAP + LOGO + GAP, INK) },
+	{ name: "orchard-logo-color-on-dark", folder: "logo", width: tileLogoWidth, body: at(KEYCAP, tileBody(LOGO, PAPER, INK)) + wordmark(KEYCAP + LOGO + GAP, PAPER) },
+	{ name: "orchard-logo-black", folder: "logo", width: markLogoWidth, body: at(KEYCAP - PAD, bloom(INK)) + wordmark(KEYCAP + MARK + GAP, INK) },
+	{ name: "orchard-logo-white", folder: "logo", width: markLogoWidth, body: at(KEYCAP - PAD, bloom(PAPER)) + wordmark(KEYCAP + MARK + GAP, PAPER) },
 ];
 
 const kit: Record<string, Uint8Array> = {};
@@ -74,6 +81,7 @@ kit["orchard-brand-kit/README.txt"] = new TextEncoder().encode(
 		"https://orchard.jiaweing.com/brand",
 		"",
 		"icon/      The mark on its own. SVG, and PNG at 512, 1024 and 2048 px, transparent background.",
+		"           Every file already has one keycap of clear space around the logo.",
 		"logo/      The mark with the Orchard wordmark. SVG, and PNG 512, 1024 and 2048 px wide.",
 		"app-icon/  orchard.ico, the Windows app icon, 16 to 256 px.",
 		"",
@@ -85,7 +93,7 @@ kit["orchard-brand-kit/README.txt"] = new TextEncoder().encode(
 		`Colours: Ink ${INK.toUpperCase()}, Paper ${PAPER.toUpperCase()}.`,
 		"",
 		"Using the logo",
-		"- Keep clear space of at least one keycap (the square in the middle of the mark) on every side.",
+		"- Keep clear space of at least one keycap (the square in the middle of the mark) on every side. The files include it.",
 		"- Smallest sizes on screen: icon 16 px, icon with wordmark 20 px high. At 48 px and below, use orchard.ico.",
 		"- Do not stretch, rotate or recolour it, and do not add outlines, shadows or other effects.",
 		"- Do not use it in a way that suggests Orchard endorses or is part of another product.",

@@ -95,7 +95,7 @@
   .stage.auto { background: var(--bg); }
   .stage img { width: 46%; }
   .two .stage { aspect-ratio: 5 / 2; }
-  .two .stage img { width: 58%; }
+  .two .stage img { width: 52%; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 16px; }
   .file { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--btn2); font: 500 13px var(--text); text-decoration: none; white-space: nowrap; transition: background .15s; }
   .file:hover { background: var(--btn2-hover); }
@@ -124,19 +124,19 @@
   /* Usage */
   .stage.wide { aspect-ratio: 5 / 3; }
   .stage.wide > svg { width: 42%; height: auto; }
-  .stage.wide picture, .stage.wide .tint { width: 56%; }
+  .stage.wide picture, .stage.wide .tint { width: 60%; }
   .stage.wide picture img { width: 100%; }
   .sizes { display: flex; align-items: flex-end; justify-content: center; gap: 36px; font-size: 12.5px; color: var(--muted); }
   .sizes div { display: grid; justify-items: center; gap: 12px; }
   .sizes svg { width: 16px; height: 16px; color: var(--fg); }
-  .sizes img { height: 20px; width: auto; }
+  .sizes img { height: 28.75px; width: auto; margin: -4.375px 0; } /* the file has clear space around the 20 px logo */
   .rule { display: flex; align-items: center; gap: 8px; }
   .rule svg { flex: none; width: 18px; height: 18px; }
   .rule.no svg { color: var(--danger); }
   .squash img { transform: scaleX(1.5) scaleY(.7); }
   .tilt img { transform: rotate(-12deg); }
   .glow img { filter: drop-shadow(0 6px 5px color-mix(in srgb, var(--fg) 55%, transparent)); }
-  .tint { aspect-ratio: 1795 / 512; background: var(--danger); -webkit-mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; }
+  .tint { aspect-ratio: 1939 / 736; background: var(--danger); -webkit-mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; }
   .terms { background: var(--card); border-radius: 28px; padding: 26px 28px; margin-top: 12px; }
   .terms p { margin: 0; max-width: 46rem; color: var(--muted); font-size: 15px; }
   .terms p + p { margin-top: 10px; }
@@ -214,7 +214,7 @@
       <h3 class="group">Icon</h3>
       <div class="cards">
         <div class="card">
-          <div class="stage light"><img src="logos/orchard-icon-color.svg" alt="Orchard icon: black tile with the white mark" width="512" height="512"></div>
+          <div class="stage light"><img src="logos/orchard-icon-color.svg" alt="Orchard icon: black tile with the white mark" width="736" height="736"></div>
           <div class="body">
             <h3>Colour</h3>
             <p>For light backgrounds.</p>
@@ -227,7 +227,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage dark"><img src="logos/orchard-icon-color-on-dark.svg" alt="Orchard icon: white tile with the black mark" width="512" height="512"></div>
+          <div class="stage dark"><img src="logos/orchard-icon-color-on-dark.svg" alt="Orchard icon: white tile with the black mark" width="736" height="736"></div>
           <div class="body">
             <h3>Colour, on dark</h3>
             <p>For dark backgrounds.</p>
@@ -240,7 +240,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage light"><img src="logos/orchard-icon-black.svg" alt="Orchard mark in black" width="512" height="512"></div>
+          <div class="stage light"><img src="logos/orchard-icon-black.svg" alt="Orchard mark in black" width="736" height="736"></div>
           <div class="body">
             <h3>Black</h3>
             <p>One colour, for light backgrounds.</p>
@@ -253,7 +253,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage dark"><img src="logos/orchard-icon-white.svg" alt="Orchard mark in white" width="512" height="512"></div>
+          <div class="stage dark"><img src="logos/orchard-icon-white.svg" alt="Orchard mark in white" width="736" height="736"></div>
           <div class="body">
             <h3>White</h3>
             <p>One colour, for dark backgrounds.</p>
@@ -270,7 +270,7 @@
       <h3 class="group">Icon and wordmark</h3>
       <div class="cards two">
         <div class="card">
-          <div class="stage light"><img src="logos/orchard-logo-color.svg" alt="Orchard logo: black tile icon with the wordmark in black" width="1795" height="512"></div>
+          <div class="stage light"><img src="logos/orchard-logo-color.svg" alt="Orchard logo: black tile icon with the wordmark in black" width="2019" height="736"></div>
           <div class="body">
             <h3>Colour</h3>
             <p>For light backgrounds.</p>
@@ -283,7 +283,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage dark"><img src="logos/orchard-logo-color-on-dark.svg" alt="Orchard logo: white tile icon with the wordmark in white" width="1795" height="512"></div>
+          <div class="stage dark"><img src="logos/orchard-logo-color-on-dark.svg" alt="Orchard logo: white tile icon with the wordmark in white" width="2019" height="736"></div>
           <div class="body">
             <h3>Colour, on dark</h3>
             <p>For dark backgrounds.</p>
@@ -296,7 +296,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage light"><img src="logos/orchard-logo-black.svg" alt="Orchard logo in black" width="1795" height="512"></div>
+          <div class="stage light"><img src="logos/orchard-logo-black.svg" alt="Orchard logo in black" width="1939" height="736"></div>
           <div class="body">
             <h3>Black</h3>
             <p>One colour, for light backgrounds.</p>
@@ -309,7 +309,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage dark"><img src="logos/orchard-logo-white.svg" alt="Orchard logo in white" width="1795" height="512"></div>
+          <div class="stage dark"><img src="logos/orchard-logo-white.svg" alt="Orchard logo in white" width="1939" height="736"></div>
           <div class="body">
             <h3>White</h3>
             <p>One colour, for dark backgrounds.</p>
@@ -474,14 +474,14 @@
           </div>
           <div class="body">
             <h3 class="rule"><svg aria-hidden="true"><use href="#check"/></svg>Give it room</h3>
-            <p>Keep clear space of at least one keycap, the square in the middle of the mark, on every side.</p>
+            <p>Keep clear space of at least one keycap, the square in the middle of the mark, on every side. Every file here already includes it.</p>
           </div>
         </div>
         <div class="card">
           <div class="stage auto wide">
             <div class="sizes">
               <div><svg aria-hidden="true"><use href="#mark"/></svg>16 px</div>
-              <div><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="" width="70" height="20"></picture>20 px high</div>
+              <div><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="" width="76" height="29"></picture>20 px high</div>
             </div>
           </div>
           <div class="body">
@@ -490,7 +490,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage auto wide squash"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo stretched out of shape" width="1795" height="512"></picture></div>
+          <div class="stage auto wide squash"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo stretched out of shape" width="1939" height="736"></picture></div>
           <div class="body">
             <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't stretch it</h3>
             <p>Scale it evenly. Never squash, stretch or crop it.</p>
@@ -504,14 +504,14 @@
           </div>
         </div>
         <div class="card">
-          <div class="stage auto wide tilt"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo tilted" width="1795" height="512"></picture></div>
+          <div class="stage auto wide tilt"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo tilted" width="1939" height="736"></picture></div>
           <div class="body">
             <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't rotate it</h3>
             <p>Keep it level, and keep the icon and the wordmark in the arrangement shown here.</p>
           </div>
         </div>
         <div class="card">
-          <div class="stage auto wide glow"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo with a shadow" width="1795" height="512"></picture></div>
+          <div class="stage auto wide glow"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo with a shadow" width="1939" height="736"></picture></div>
           <div class="body">
             <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't add effects</h3>
             <p>No shadows, outlines or glows, and nothing placed on top of it.</p>
