@@ -37,7 +37,7 @@
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--text); -webkit-font-smoothing: antialiased; }
   img { display: block; max-width: 100%; height: auto; }
   a { color: inherit; }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 10px; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 14px; }
   .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
   .muted { color: var(--muted); }
 
@@ -47,16 +47,16 @@
   .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; gap: 4px; margin-left: auto; }
-  .nav nav a { text-decoration: none; font-size: 14.5px; color: var(--muted); padding: 7px 12px; border-radius: 8px; transition: background .15s, color .15s; }
+  .nav nav a { text-decoration: none; font-size: 14.5px; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
   .nav nav a:hover { color: var(--fg); background: var(--card); }
 
   /* Buttons, as in the app: primary (filled), secondary (soft fill) */
-  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 10px; font: 500 15px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px; font: 500 15px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
   .btn:hover { background: var(--btn2-hover); }
   .btn:active { opacity: .8; }
   .btn.primary { background: var(--fg); color: var(--bg); }
   .btn.primary:hover { background: var(--primary-hover); }
-  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
+  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 999px; }
   .btn svg { width: 17px; height: 17px; }
   /* GitHub star count: written into the page when it is published (.github/workflows/pages.yml), hidden if that failed. */
   .stars { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 2px; }
@@ -76,8 +76,8 @@
   .facts span::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; margin-right: 8px; vertical-align: middle; }
 
   .stage { position: relative; margin: 72px auto 0; max-width: 1040px; }
-  .window { border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); background: var(--bg); }
-  .flyout { position: absolute; right: -28px; bottom: -40px; width: 30%; max-width: 330px; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+  .window { border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); background: var(--bg); }
+  .flyout { position: absolute; right: -28px; bottom: -40px; width: 30%; max-width: 330px; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); }
 
   /* Sections */
   section { padding: 128px 0 0; }
@@ -86,38 +86,38 @@
   .sub { color: var(--muted); font-size: 17px; max-width: 36rem; margin: 14px 0 0; }
 
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 44px; }
-  .tile { background: var(--card); border-radius: 16px; padding: 26px 26px 28px; }
-  .tile .ico { width: 42px; height: 42px; border-radius: 11px; background: var(--bg); display: grid; place-items: center; margin-bottom: 20px; }
+  .tile { background: var(--card); border-radius: 28px; padding: 26px 26px 28px; }
+  .tile .ico { width: 42px; height: 42px; border-radius: 14px; background: var(--bg); display: grid; place-items: center; margin-bottom: 20px; }
   .tile .ico svg { width: 21px; height: 21px; }
   .tile h3 { font: 600 17px var(--display); margin: 0 0 6px; }
   .tile p { margin: 0; color: var(--muted); font-size: 15px; }
-  kbd { font: 500 13px var(--text); background: var(--bg); padding: 1px 7px; border-radius: 6px; color: var(--fg); white-space: nowrap; }
+  kbd { font: 500 13px var(--text); background: var(--bg); padding: 1px 8px; border-radius: 8px; color: var(--fg); white-space: nowrap; }
 
   .feature { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
   .feature.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
   .grid > *, .steps > *, .feature > * { min-width: 0; }
   .feature.flip .copy { order: 2; }
   .feature + .feature { margin-top: 112px; }
-  .shot { border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
+  .shot { border-radius: 24px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
   .list { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 12px; }
   .list li { display: flex; gap: 12px; font-size: 15.5px; }
   .list li svg { flex: none; width: 18px; height: 18px; margin-top: 3px; }
-  .note { margin-top: 20px; font-size: 14px; color: var(--muted); background: var(--card); border-radius: 12px; padding: 14px 16px; }
+  .note { margin-top: 20px; font-size: 14px; color: var(--muted); background: var(--card); border-radius: 18px; padding: 14px 18px; }
 
   /* Install */
   .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 44px; counter-reset: step; }
-  .step { background: var(--card); border-radius: 16px; padding: 26px; }
+  .step { background: var(--card); border-radius: 28px; padding: 26px; }
   .step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fg); color: var(--bg); font: 600 14px var(--text); margin-bottom: 18px; }
   .step h3 { font: 600 17px var(--display); margin: 0 0 6px; }
   .step p { margin: 0; color: var(--muted); font-size: 15px; }
   code { font: 13px/1.5 var(--mono); }
-  .cmd { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--bg); border-radius: 10px; padding: 10px 10px 10px 14px; }
+  .cmd { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--bg); border-radius: 999px; padding: 8px 8px 8px 18px; }
   .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--fg); scrollbar-width: none; }
-  .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 7px; height: 28px; padding: 0 10px; font: 500 12.5px var(--text); }
+  .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 999px; height: 28px; padding: 0 10px; font: 500 12.5px var(--text); }
   .copy-btn:hover { background: var(--btn2-hover); }
 
   /* Closing */
-  .closing { text-align: center; background: var(--card); border-radius: 24px; padding: 72px 24px; margin-top: 128px; }
+  .closing { text-align: center; background: var(--card); border-radius: 40px; padding: 72px 24px; margin-top: 128px; }
   .closing .mark { width: 52px; height: 52px; margin: 0 auto 22px; }
   .closing .sub { margin-inline: auto; }
 
