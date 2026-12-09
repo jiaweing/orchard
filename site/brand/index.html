@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orchard brand kit: logo, colours and type</title>
+<meta name="description" content="The Orchard logo as SVG and PNG, the app icon, brand colours, fonts and short notes on how to use them.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://orchard.jiaweing.com/brand/">
+<link rel="icon" href="../assets/orchard-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/orchard-icon-512.png">
+<meta property="og:title" content="Orchard brand kit">
+<meta property="og:description" content="Logo files, colours, fonts and usage notes for Orchard.">
+<meta property="og:image" content="https://orchard.jiaweing.com/assets/social-preview.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  /* The same look as the landing page (../index.html) and the app: black and white (zinc), no borders or divider
+     lines, things separated by spacing and soft fills. Tokens, header, buttons and footer match that page. */
+  :root {
+    --bg: #ffffff; --fg: #09090b; --muted: #71717a; --card: #f4f4f5; --btn2: #e4e4e7; --btn2-hover: #d4d4d8;
+    --primary-hover: #27272a; --ring: #a1a1aa; --danger: #dc2626;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --ink: #09090b; --paper: #fafafa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --card: #18181b; --btn2: #27272a; --btn2-hover: #3f3f46;
+      --primary-hover: #e4e4e7; --ring: #71717a; --danger: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  html, body { overflow-x: clip; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--text); -webkit-font-smoothing: antialiased; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 14px; }
+  .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+
+  /* Header */
+  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+  .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; }
+  .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .nav nav a { text-decoration: none; font-size: 14.5px; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
+  .nav nav a:hover { color: var(--fg); background: var(--card); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px; font: 500 15px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn:hover { background: var(--btn2-hover); }
+  .btn:active { opacity: .8; }
+  .btn.primary { background: var(--fg); color: var(--bg); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
+  .btn svg { width: 17px; height: 17px; }
+  .btn small { font-size: 13px; font-weight: 400; opacity: .7; }
+
+  /* Hero */
+  .hero { text-align: center; padding: 88px 0 0; }
+  .pill { display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
+  h1 { font: 600 clamp(40px, 6.4vw, 72px)/1.04 var(--display); letter-spacing: -0.025em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  h1 span { color: var(--muted); }
+  .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
+
+  /* Sections */
+  section { padding: 128px 0 0; scroll-margin-top: 0; }
+  .eyebrow { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 12px; }
+  h2 { font: 600 clamp(30px, 4vw, 44px)/1.1 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+  h3 { font: 600 17px var(--display); margin: 0; }
+  .sub { color: var(--muted); font-size: 17px; max-width: 38rem; margin: 14px 0 0; }
+  .group { font: 600 17px var(--display); margin: 56px 0 16px; }
+  .sub + .group { margin-top: 44px; }
+
+  /* Cards */
+  .cards { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cards > * { min-width: 0; }
+  .card { background: var(--card); border-radius: 28px; padding: 12px; display: flex; flex-direction: column; }
+  .card .body { padding: 16px 14px 12px; display: flex; flex-direction: column; flex: 1; }
+  .card p { margin: 4px 0 0; color: var(--muted); font-size: 14.5px; }
+  .card code { font: 13px/1.5 var(--mono); color: var(--fg); }
+
+  /* A logo on the background it is made for. The two tile colours stay the same in light and dark mode. */
+  .stage { border-radius: 18px; display: grid; place-items: center; aspect-ratio: 1; }
+  .stage.light { background: #ffffff; }
+  .stage.dark { background: #09090b; }
+  .stage.auto { background: var(--bg); }
+  .stage img { width: 46%; }
+  .two .stage { aspect-ratio: 5 / 2; }
+  .two .stage img { width: 58%; }
+  .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 16px; }
+  .file { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--btn2); font: 500 13px var(--text); text-decoration: none; white-space: nowrap; transition: background .15s; }
+  .file:hover { background: var(--btn2-hover); }
+  .file:focus-visible, .copy-btn:focus-visible, .btn:focus-visible { border-radius: 999px; }
+
+  .card.app { flex-direction: row; align-items: stretch; }
+  .card.app .stage { aspect-ratio: auto; flex: 0 0 42%; min-height: 168px; padding: 24px; }
+  .card.app .stage img { width: 248px; }
+  .card.app .body { padding: 20px 24px; justify-content: center; }
+  .card.app .files { margin-top: 0; }
+
+  /* Colours */
+  .swatch { height: 104px; border-radius: 18px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+  .cards.greys .swatch { height: 72px; }
+  .hex { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 14px; }
+  .hex code { font-size: 14px; }
+  .copy-btn { flex: none; border: 0; cursor: pointer; background: var(--btn2); color: var(--fg); border-radius: 999px; height: 30px; min-width: 64px; padding: 0 12px; font: 500 13px var(--text); transition: background .15s; }
+  .copy-btn:hover { background: var(--btn2-hover); }
+
+  /* Type */
+  .specimen { background: var(--bg); border-radius: 18px; padding: 24px; min-height: 168px; display: flex; align-items: center; overflow: hidden; }
+  .specimen.display { font: 600 34px/1.1 var(--display); letter-spacing: -0.02em; }
+  .specimen.text { font: 400 17px/1.55 var(--text); }
+  .specimen.mono { font: 13.5px/1.6 var(--mono); overflow-wrap: anywhere; }
+
+  /* Usage */
+  .stage.wide { aspect-ratio: 5 / 3; }
+  .stage.wide > svg { width: 42%; height: auto; }
+  .stage.wide picture, .stage.wide .tint { width: 56%; }
+  .stage.wide picture img { width: 100%; }
+  .sizes { display: flex; align-items: flex-end; justify-content: center; gap: 36px; font-size: 12.5px; color: var(--muted); }
+  .sizes div { display: grid; justify-items: center; gap: 12px; }
+  .sizes svg { width: 16px; height: 16px; color: var(--fg); }
+  .sizes img { height: 20px; width: auto; }
+  .rule { display: flex; align-items: center; gap: 8px; }
+  .rule svg { flex: none; width: 18px; height: 18px; }
+  .rule.no svg { color: var(--danger); }
+  .squash img { transform: scaleX(1.5) scaleY(.7); }
+  .tilt img { transform: rotate(-12deg); }
+  .glow img { filter: drop-shadow(0 6px 5px color-mix(in srgb, var(--fg) 55%, transparent)); }
+  .tint { aspect-ratio: 1795 / 512; background: var(--danger); -webkit-mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; }
+  .terms { background: var(--card); border-radius: 28px; padding: 26px 28px; margin-top: 12px; }
+  .terms p { margin: 0; max-width: 46rem; color: var(--muted); font-size: 15px; }
+  .terms p + p { margin-top: 10px; }
+  .terms b { color: var(--fg); font-weight: 600; }
+
+  footer { padding: 96px 0 64px; font-size: 13.5px; color: var(--muted); }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+  footer a:hover, footer a[aria-current] { color: var(--fg); }
+  footer .brand { color: var(--fg); }
+  footer p { margin: 18px 0 0; max-width: 46rem; }
+
+  @media (max-width: 900px) {
+    .cards, .cards.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards.greys { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 620px) {
+    .wrap { width: min(1120px, 100% - 32px); }
+    .nav nav { display: none; }
+    .nav { gap: 12px; justify-content: space-between; }
+    .hero { padding-top: 56px; }
+    section { padding-top: 96px; }
+    .cards.two, .cards.three { grid-template-columns: minmax(0, 1fr); }
+    .cards.greys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card.app { flex-direction: column; }
+    .card.app .stage { flex: none; }
+    .card.app .body { padding: 16px 14px 12px; }
+    .card.app .files { margin-top: auto; }
+    .hex { flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+  <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="../" aria-label="Orchard home"><svg><use href="#mark"/></svg>Orchard</a>
+    <nav aria-label="Main">
+      <a href="../#features">Features</a>
+      <a href="../#install">Install</a>
+      <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <span class="pill">Brand kit</span>
+    <h1>The Orchard logo, <span>colours and type</span></h1>
+    <p class="lead">For anyone writing about Orchard, listing it or linking to it. Take one file or the whole kit.</p>
+    <div class="cta">
+      <a class="btn primary" href="orchard-brand-kit.zip" download><svg aria-hidden="true"><use href="#download"/></svg>Download all <small>zip, 615 KB</small></a>
+      <a class="btn" href="#usage">How to use it</a>
+    </div>
+  </div>
+
+  <section id="logo">
+    <div class="wrap">
+      <p class="eyebrow">Logo</p>
+      <h2>Keycap bloom.</h2>
+      <p class="sub">Four round petals around one keycap. Every file has a transparent background. PNG sizes are widths in pixels.</p>
+
+      <h3 class="group">Icon</h3>
+      <div class="cards">
+        <div class="card">
+          <div class="stage light"><img src="logos/orchard-icon-color.svg" alt="Orchard icon: black tile with the white mark" width="512" height="512"></div>
+          <div class="body">
+            <h3>Colour</h3>
+            <p>For light backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-icon-color.svg" download aria-label="Icon, colour, SVG">SVG</a>
+              <a class="file" href="logos/orchard-icon-color-512.png" download aria-label="Icon, colour, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-icon-color-1024.png" download aria-label="Icon, colour, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-icon-color-2048.png" download aria-label="Icon, colour, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage dark"><img src="logos/orchard-icon-color-on-dark.svg" alt="Orchard icon: white tile with the black mark" width="512" height="512"></div>
+          <div class="body">
+            <h3>Colour, on dark</h3>
+            <p>For dark backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-icon-color-on-dark.svg" download aria-label="Icon, colour on dark, SVG">SVG</a>
+              <a class="file" href="logos/orchard-icon-color-on-dark-512.png" download aria-label="Icon, colour on dark, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-icon-color-on-dark-1024.png" download aria-label="Icon, colour on dark, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-icon-color-on-dark-2048.png" download aria-label="Icon, colour on dark, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage light"><img src="logos/orchard-icon-black.svg" alt="Orchard mark in black" width="512" height="512"></div>
+          <div class="body">
+            <h3>Black</h3>
+            <p>One colour, for light backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-icon-black.svg" download aria-label="Icon, black, SVG">SVG</a>
+              <a class="file" href="logos/orchard-icon-black-512.png" download aria-label="Icon, black, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-icon-black-1024.png" download aria-label="Icon, black, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-icon-black-2048.png" download aria-label="Icon, black, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage dark"><img src="logos/orchard-icon-white.svg" alt="Orchard mark in white" width="512" height="512"></div>
+          <div class="body">
+            <h3>White</h3>
+            <p>One colour, for dark backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-icon-white.svg" download aria-label="Icon, white, SVG">SVG</a>
+              <a class="file" href="logos/orchard-icon-white-512.png" download aria-label="Icon, white, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-icon-white-1024.png" download aria-label="Icon, white, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-icon-white-2048.png" download aria-label="Icon, white, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="group">Icon and wordmark</h3>
+      <div class="cards two">
+        <div class="card">
+          <div class="stage light"><img src="logos/orchard-logo-color.svg" alt="Orchard logo: black tile icon with the wordmark in black" width="1795" height="512"></div>
+          <div class="body">
+            <h3>Colour</h3>
+            <p>For light backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-logo-color.svg" download aria-label="Logo, colour, SVG">SVG</a>
+              <a class="file" href="logos/orchard-logo-color-512.png" download aria-label="Logo, colour, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-logo-color-1024.png" download aria-label="Logo, colour, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-logo-color-2048.png" download aria-label="Logo, colour, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage dark"><img src="logos/orchard-logo-color-on-dark.svg" alt="Orchard logo: white tile icon with the wordmark in white" width="1795" height="512"></div>
+          <div class="body">
+            <h3>Colour, on dark</h3>
+            <p>For dark backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-logo-color-on-dark.svg" download aria-label="Logo, colour on dark, SVG">SVG</a>
+              <a class="file" href="logos/orchard-logo-color-on-dark-512.png" download aria-label="Logo, colour on dark, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-logo-color-on-dark-1024.png" download aria-label="Logo, colour on dark, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-logo-color-on-dark-2048.png" download aria-label="Logo, colour on dark, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage light"><img src="logos/orchard-logo-black.svg" alt="Orchard logo in black" width="1795" height="512"></div>
+          <div class="body">
+            <h3>Black</h3>
+            <p>One colour, for light backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-logo-black.svg" download aria-label="Logo, black, SVG">SVG</a>
+              <a class="file" href="logos/orchard-logo-black-512.png" download aria-label="Logo, black, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-logo-black-1024.png" download aria-label="Logo, black, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-logo-black-2048.png" download aria-label="Logo, black, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage dark"><img src="logos/orchard-logo-white.svg" alt="Orchard logo in white" width="1795" height="512"></div>
+          <div class="body">
+            <h3>White</h3>
+            <p>One colour, for dark backgrounds.</p>
+            <div class="files">
+              <a class="file" href="logos/orchard-logo-white.svg" download aria-label="Logo, white, SVG">SVG</a>
+              <a class="file" href="logos/orchard-logo-white-512.png" download aria-label="Logo, white, PNG 512">PNG 512</a>
+              <a class="file" href="logos/orchard-logo-white-1024.png" download aria-label="Logo, white, PNG 1024">1024</a>
+              <a class="file" href="logos/orchard-logo-white-2048.png" download aria-label="Logo, white, PNG 2048">2048</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="group">App icon</h3>
+      <div class="card app">
+        <div class="stage light"><img src="app-icon-sizes.svg" alt="The Orchard app icon at 64, 48, 32, 24 and 16 pixels" width="248" height="64"></div>
+        <div class="body">
+          <h3>Windows app icon</h3>
+          <p>One <code>.ico</code> file with every size from 16 to 256 px. The small sizes are drawn by hand to sit on the pixel grid, so use this file at 48 px and below.</p>
+          <div class="files"><a class="file" href="logos/orchard.ico" download aria-label="App icon, ICO">ICO</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="colours">
+    <div class="wrap">
+      <p class="eyebrow">Colours</p>
+      <h2>Black and white.</h2>
+      <p class="sub">Orchard has no accent colour. The logo is Ink on light backgrounds and Paper on dark ones. The greys are for surfaces and quiet text.</p>
+
+      <div class="cards three" style="margin-top: 44px">
+        <div class="card">
+          <div class="swatch" style="background: #09090b"></div>
+          <div class="body">
+            <h3>Ink</h3>
+            <p>The logo and text on light. The page on dark.</p>
+            <div class="hex"><code>#09090B</code><button class="copy-btn" type="button" data-copy="#09090B" aria-label="Copy Ink, #09090B">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #fafafa"></div>
+          <div class="body">
+            <h3>Paper</h3>
+            <p>The logo and text on dark.</p>
+            <div class="hex"><code>#FAFAFA</code><button class="copy-btn" type="button" data-copy="#FAFAFA" aria-label="Copy Paper, #FAFAFA">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #ffffff"></div>
+          <div class="body">
+            <h3>White</h3>
+            <p>The page on light.</p>
+            <div class="hex"><code>#FFFFFF</code><button class="copy-btn" type="button" data-copy="#FFFFFF" aria-label="Copy White, #FFFFFF">Copy</button></div>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="group">Greys</h3>
+      <div class="cards three greys">
+        <div class="card">
+          <div class="swatch" style="background: #f4f4f5"></div>
+          <div class="body">
+            <h3>Zinc 100</h3>
+            <p>Cards on light.</p>
+            <div class="hex"><code>#F4F4F5</code><button class="copy-btn" type="button" data-copy="#F4F4F5" aria-label="Copy Zinc 100, #F4F4F5">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #e4e4e7"></div>
+          <div class="body">
+            <h3>Zinc 200</h3>
+            <p>Buttons on light.</p>
+            <div class="hex"><code>#E4E4E7</code><button class="copy-btn" type="button" data-copy="#E4E4E7" aria-label="Copy Zinc 200, #E4E4E7">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #a1a1aa"></div>
+          <div class="body">
+            <h3>Zinc 400</h3>
+            <p>Quiet text on dark.</p>
+            <div class="hex"><code>#A1A1AA</code><button class="copy-btn" type="button" data-copy="#A1A1AA" aria-label="Copy Zinc 400, #A1A1AA">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #71717a"></div>
+          <div class="body">
+            <h3>Zinc 500</h3>
+            <p>Quiet text on light.</p>
+            <div class="hex"><code>#71717A</code><button class="copy-btn" type="button" data-copy="#71717A" aria-label="Copy Zinc 500, #71717A">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #27272a"></div>
+          <div class="body">
+            <h3>Zinc 800</h3>
+            <p>Buttons on dark.</p>
+            <div class="hex"><code>#27272A</code><button class="copy-btn" type="button" data-copy="#27272A" aria-label="Copy Zinc 800, #27272A">Copy</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="swatch" style="background: #18181b"></div>
+          <div class="body">
+            <h3>Zinc 900</h3>
+            <p>Cards on dark.</p>
+            <div class="hex"><code>#18181B</code><button class="copy-btn" type="button" data-copy="#18181B" aria-label="Copy Zinc 900, #18181B">Copy</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="type">
+    <div class="wrap">
+      <p class="eyebrow">Type</p>
+      <h2>The fonts Windows already has.</h2>
+      <p class="sub">Orchard is set in the fonts that come with Windows 11, in the app and on this site, so there is nothing to download. Elsewhere the system's own interface font takes their place.</p>
+
+      <div class="cards three" style="margin-top: 44px">
+        <div class="card">
+          <div class="specimen display">Command is Command again.</div>
+          <div class="body">
+            <h3>Segoe UI Variable Display</h3>
+            <p>Semibold 600, for headings.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="specimen text">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows.</div>
+          <div class="body">
+            <h3>Segoe UI Variable Text</h3>
+            <p>Regular 400 for reading, Medium 500 for buttons.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="specimen mono">powershell -ExecutionPolicy Bypass -File install.ps1</div>
+          <div class="body">
+            <h3>Cascadia Mono</h3>
+            <p>For commands, file names and hex values.</p>
+          </div>
+        </div>
+      </div>
+      <div class="terms">
+        <p><b>The wordmark</b> is "Orchard" in Segoe UI Semibold with slightly tight spacing. In the logo files it is drawn as outlines, so you never need the font to use the logo.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="usage">
+    <div class="wrap">
+      <p class="eyebrow">Usage</p>
+      <h2>Using the logo.</h2>
+      <p class="sub">Use the files as they are. A few things keep the logo easy to recognise.</p>
+
+      <div class="cards three" style="margin-top: 44px">
+        <div class="card">
+          <div class="stage auto wide">
+            <svg viewBox="-160 -160 832 832" role="img" aria-label="The mark with one keycap of clear space on every side">
+              <rect x="-120" y="-120" width="752" height="752" rx="56" fill="currentColor" opacity=".06"/>
+              <g fill="currentColor" opacity=".16"><rect x="-120" y="176" width="160" height="160" rx="40"/><rect x="472" y="176" width="160" height="160" rx="40"/><rect x="176" y="-120" width="160" height="160" rx="40"/><rect x="176" y="472" width="160" height="160" rx="40"/></g>
+              <use href="#mark" width="512" height="512"/>
+            </svg>
+          </div>
+          <div class="body">
+            <h3 class="rule"><svg aria-hidden="true"><use href="#check"/></svg>Give it room</h3>
+            <p>Keep clear space of at least one keycap, the square in the middle of the mark, on every side.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage auto wide">
+            <div class="sizes">
+              <div><svg aria-hidden="true"><use href="#mark"/></svg>16 px</div>
+              <div><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="" width="70" height="20"></picture>20 px high</div>
+            </div>
+          </div>
+          <div class="body">
+            <h3 class="rule"><svg aria-hidden="true"><use href="#check"/></svg>Keep it readable</h3>
+            <p>On screen, the icon is never smaller than 16 px and the icon with wordmark never lower than 20 px.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage auto wide squash"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo stretched out of shape" width="1795" height="512"></picture></div>
+          <div class="body">
+            <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't stretch it</h3>
+            <p>Scale it evenly. Never squash, stretch or crop it.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage auto wide"><div class="tint" role="img" aria-label="The logo in red"></div></div>
+          <div class="body">
+            <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't recolour it</h3>
+            <p>Black or white only. No other colours, gradients or see-through versions.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage auto wide tilt"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo tilted" width="1795" height="512"></picture></div>
+          <div class="body">
+            <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't rotate it</h3>
+            <p>Keep it level, and keep the icon and the wordmark in the arrangement shown here.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stage auto wide glow"><picture><source srcset="logos/orchard-logo-white.svg" media="(prefers-color-scheme: dark)"><img src="logos/orchard-logo-black.svg" alt="The logo with a shadow" width="1795" height="512"></picture></div>
+          <div class="body">
+            <h3 class="rule no"><svg aria-hidden="true"><use href="#cross"/></svg>Don't add effects</h3>
+            <p>No shadows, outlines or glows, and nothing placed on top of it.</p>
+          </div>
+        </div>
+      </div>
+      <div class="terms">
+        <p><b>What it is for.</b> Use the logo to refer to Orchard, for example in an article, a video, a software list or a link to the project. Don't use it in a way that suggests Orchard made, endorses or is part of something else.</p>
+        <p><b>Not affiliated with Apple.</b> Orchard is an independent open-source project. It is not affiliated with or endorsed by Apple Inc.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <a class="brand" href="../"><svg><use href="#mark"/></svg>Orchard</a>
+      <div class="links">
+        <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/jiaweing/orchard/releases">Releases</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/docs/status.md">What is tested</a>
+        <a href="./" aria-current="page">Brand</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE">MIT licence</a>
+      </div>
+    </div>
+    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.</p>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var hex = b.dataset.copy;
+      (navigator.clipboard ? navigator.clipboard.writeText(hex) : Promise.reject()).catch(function () {
+        /* No clipboard access (an old browser, or a page not served over https): copy through a hidden field. */
+        var f = document.createElement('textarea');
+        f.value = hex; f.setAttribute('readonly', ''); f.style.cssText = 'position:fixed;opacity:0';
+        document.body.appendChild(f); f.select();
+        var ok = document.execCommand('copy');
+        f.remove();
+        if (!ok) throw new Error('copy');
+      }).then(function () {
+        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400);
+      }, function () {});
+    });
+  });
+</script>
+</body>
+</html>

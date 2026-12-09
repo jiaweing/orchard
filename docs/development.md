@@ -45,6 +45,8 @@ light and dark.
 - `drivers/keyboard`: the globe key driver for the Magic Keyboard with USB-C. See [keyboard-driver.md](keyboard-driver.md).
 - `drivers/magicmouse`: experimental KMDF filter skeleton (not built, not signed).
 - `assets/brand`, `tools/logo`: the logo and the script that makes the icons from it.
+- `site/brand`: the brand kit page of the website (logo files, colours, fonts, usage notes). Its logo files and
+  the zip are made by `bun tools/logo/make-brand-kit.ts`; run it again after any change to the logo.
 
 ## How the app uses admin rights
 

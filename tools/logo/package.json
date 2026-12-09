@@ -3,6 +3,8 @@
   "private": true,
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
+    "fflate": "^0.8.2",
+    "opentype.js": "^1.3.4",
     "png-to-ico": "^3.0.2"
   }
 }

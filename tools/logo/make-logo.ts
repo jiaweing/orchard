@@ -1,22 +1,21 @@
-// Orchard final logo assets: Keycap bloom. Usage: bun assets.ts <outDir>
+// Orchard final logo assets: Keycap bloom. Usage: bun make-logo.ts <outDir>
+// The brand kit on the website (site/brand) is made from the same shapes by make-brand-kit.ts.
 import { Resvg } from "@resvg/resvg-js";
 import pngToIco from "png-to-ico";
 import { writeFileSync, mkdirSync } from "node:fs";
 
-const out = process.argv[2] ?? "final";
-mkdirSync(out, { recursive: true });
-const INK = "#09090b", PAPER = "#fafafa";
+export const INK = "#09090b", PAPER = "#fafafa";
 const font = { fontFiles: ["C:/Windows/Fonts/SegUIVar.ttf"], loadSystemFonts: false, defaultFontFamily: "Segoe UI Variable" };
-const png = (s: string, w?: number) =>
+export const png = (s: string, w?: number) =>
 	Buffer.from(new Resvg(s, { font, fitTo: w ? { mode: "width", value: w } : { mode: "original" }, shapeRendering: 2 }).render().asPng());
-const n = (v: number) => +v.toFixed(3);
+export const n = (v: number) => +v.toFixed(3);
 
 // Master path in a 512 box: four circles (centres 256 +- 92, radius 124) joined, rounded-square hole (160, radius 40).
 export const MASTER =
 	"M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z";
 
 // The mark as one evenodd path, drawn in pixels: centre (cx, cy), full width m, hole width h, hole corner k.
-function mark(cx: number, cy: number, m: number, h: number, k: number, ratio = 0.4375) {
+export function mark(cx: number, cy: number, m: number, h: number, k: number, ratio = 0.4375) {
 	const o = (m / 2) * ratio, r = m / 2 - o, e = Math.sqrt(r * r - o * o);
 	const a = `A${n(r)} ${n(r)} 0 1 1`;
 	const outer = `M${n(cx)} ${n(cy - o - e)} ${a} ${n(cx + o + e)} ${n(cy)} ${a} ${n(cx)} ${n(cy + o + e)} ${a} ${n(cx - o - e)} ${n(cy)} ${a} ${n(cx)} ${n(cy - o - e)} Z`;
@@ -45,12 +44,15 @@ const TILE: Record<number, number[]> = {
 	128: [88, 28, 7, 29],
 	256: [176, 56, 14, 58],
 };
-export const tile = (size: number, bg = INK, fg = PAPER) => {
+export const tileBody = (size: number, bg = INK, fg = PAPER) => {
 	const [m, h, k, rx] = TILE[size] ?? [size * 0.6875, size * 0.21875, size * 0.0547, size * 0.2266];
-	return wrap(size, `<rect width="${size}" height="${size}" rx="${rx}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`);
+	return `<rect width="${size}" height="${size}" rx="${rx}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`;
 };
+export const tile = (size: number, bg = INK, fg = PAPER) => wrap(size, tileBody(size, bg, fg));
 
 if (import.meta.main) {
+	const out = process.argv[2] ?? "final";
+	mkdirSync(out, { recursive: true });
 	// 1. SVG masters
 	writeFileSync(`${out}/orchard-mark.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="${MASTER}"/></svg>\n`);
 	writeFileSync(`${out}/orchard-mark-black.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="${INK}" fill-rule="evenodd" d="${MASTER}"/></svg>\n`);
