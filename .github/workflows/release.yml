@@ -3,6 +3,8 @@ name: Release
 # Push a tag like v0.3.0 (matching <Version> in Directory.Build.props, with a CHANGELOG.md section)
 # and this builds win-x64 and win-arm64, attests the files and publishes the GitHub release.
 # Runs only while the repo is public. While private: pwsh tools/release.ps1 -Publish
+# Installed copies update themselves from every release: they need Orchard-<version>-<rid>.zip for each CPU and
+# SHA256SUMS.txt listing them (tools/release.ps1 checks both before publishing; see "Updates" in docs/development.md).
 
 on:
   push:

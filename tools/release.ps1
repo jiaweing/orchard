@@ -136,6 +136,25 @@ if (-not $NoBuild) {
 }
 
 if (-not (Test-Path (Join-Path $out 'SHA256SUMS.txt'))) { throw "No packaged files in $out. Run without -NoBuild first." }
+
+# What installed copies update from (src/Orchard/Platform/Updater.cs, src/Orchard.Core/Updates/ReleaseFeed.cs): the
+# release's 'SHA256SUMS.txt' and "Orchard-<version>-<rid>.zip" for each CPU, listed in it with the hash of the file
+# that is uploaded. Renaming either breaks updates for everyone already installed, so check before publishing.
+Step 'Update assets'
+$sumsText = Get-Content (Join-Path $out 'SHA256SUMS.txt') -Raw
+foreach ($rid in $Runtimes) {
+  $zipName = "Orchard-$version-$rid.zip"
+  $zipPath = Join-Path $out $zipName
+  if (-not (Test-Path $zipPath)) { throw "Missing ${zipName}: installed copies of Orchard update from it." }
+  $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($sumsText -notmatch "(?m)^$zipHash  $([regex]::Escape($zipName))\r?$") { throw "SHA256SUMS.txt does not list $zipName with its current hash." }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+  try {
+    if (-not ($zip.Entries | Where-Object FullName -eq 'Orchard.exe')) { throw "$zipName has no Orchard.exe at its root." }
+  } finally { $zip.Dispose() }
+  Write-Host "  $zipName  $zipHash"
+}
 Get-ChildItem $out -File | ForEach-Object { '{0,-36} {1,8:N1} MB' -f $_.Name, ($_.Length / 1MB) }
 
 if (-not $Publish) { Step "Done. Files in $out"; return }
