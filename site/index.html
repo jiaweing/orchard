@@ -299,9 +299,18 @@
   code { font: 13px/1.5 var(--mono); }
 
   /* Closing */
-  .closing { text-align: center; background: var(--card); border-radius: 40px; padding: 72px 24px; margin-top: 128px; }
+  .closing { text-align: center; background: var(--card); border-radius: 40px; padding: 72px 24px 28px; margin-top: 128px; }
   .closing .mark { width: 52px; height: 52px; margin: 0 auto 22px; }
   .closing .sub { margin-inline: auto; }
+  /* The keyboard from Setup's Installing page (tools/logo/make-installer-art.ts), fading out towards the buttons
+     with the same stops: nothing at its top edge, a hint a sixth of the way down, whole from the third row. */
+  .kb { display: block; width: min(100%, 720px); margin: 64px auto 0;
+    -webkit-mask-image: linear-gradient(transparent, rgba(0, 0, 0, .15) 16%, #000 45.7%); mask-image: linear-gradient(transparent, rgba(0, 0, 0, .15) 16%, #000 45.7%); }
+  .kb-deck { fill: var(--btn2); }
+  .kb-keys { fill: #ffffff; }
+  .kb-globe { fill: var(--fg); }
+  .kb-glyph { stroke: var(--bg); }
+  @media (prefers-color-scheme: dark) { .kb-keys { fill: #3f3f46; } }
 
   footer { padding: 56px 0 64px; font-size: 13.5px; color: var(--muted); }
   footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
@@ -490,6 +499,7 @@
           <a class="btn primary" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe"><svg class="os" aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
           <a class="gh lg" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub"><span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
         </div>
+        <svg class="kb" viewBox="0 0 417 150" aria-hidden="true"><rect class="kb-deck" width="416" height="150" rx="13"/><g class="kb-keys"><rect x="7" y="7" width="24" height="24" rx="6"/><rect x="35" y="7" width="24" height="24" rx="6"/><rect x="63" y="7" width="24" height="24" rx="6"/><rect x="91" y="7" width="24" height="24" rx="6"/><rect x="119" y="7" width="24" height="24" rx="6"/><rect x="147" y="7" width="24" height="24" rx="6"/><rect x="175" y="7" width="24" height="24" rx="6"/><rect x="203" y="7" width="24" height="24" rx="6"/><rect x="231" y="7" width="24" height="24" rx="6"/><rect x="259" y="7" width="24" height="24" rx="6"/><rect x="287" y="7" width="24" height="24" rx="6"/><rect x="315" y="7" width="24" height="24" rx="6"/><rect x="343" y="7" width="24" height="24" rx="6"/><rect x="371" y="7" width="38" height="24" rx="6"/><rect x="7" y="35" width="38" height="24" rx="6"/><rect x="49" y="35" width="24" height="24" rx="6"/><rect x="77" y="35" width="24" height="24" rx="6"/><rect x="105" y="35" width="24" height="24" rx="6"/><rect x="133" y="35" width="24" height="24" rx="6"/><rect x="161" y="35" width="24" height="24" rx="6"/><rect x="189" y="35" width="24" height="24" rx="6"/><rect x="217" y="35" width="24" height="24" rx="6"/><rect x="245" y="35" width="24" height="24" rx="6"/><rect x="273" y="35" width="24" height="24" rx="6"/><rect x="301" y="35" width="24" height="24" rx="6"/><rect x="329" y="35" width="24" height="24" rx="6"/><rect x="357" y="35" width="24" height="24" rx="6"/><rect x="385" y="35" width="24" height="24" rx="6"/><rect x="7" y="63" width="45" height="24" rx="6"/><rect x="56" y="63" width="24" height="24" rx="6"/><rect x="84" y="63" width="24" height="24" rx="6"/><rect x="112" y="63" width="24" height="24" rx="6"/><rect x="140" y="63" width="24" height="24" rx="6"/><rect x="168" y="63" width="24" height="24" rx="6"/><rect x="196" y="63" width="24" height="24" rx="6"/><rect x="224" y="63" width="24" height="24" rx="6"/><rect x="252" y="63" width="24" height="24" rx="6"/><rect x="280" y="63" width="24" height="24" rx="6"/><rect x="308" y="63" width="24" height="24" rx="6"/><rect x="336" y="63" width="24" height="24" rx="6"/><rect x="364" y="63" width="45" height="24" rx="6"/><rect x="7" y="91" width="59" height="24" rx="6"/><rect x="70" y="91" width="24" height="24" rx="6"/><rect x="98" y="91" width="24" height="24" rx="6"/><rect x="126" y="91" width="24" height="24" rx="6"/><rect x="154" y="91" width="24" height="24" rx="6"/><rect x="182" y="91" width="24" height="24" rx="6"/><rect x="210" y="91" width="24" height="24" rx="6"/><rect x="238" y="91" width="24" height="24" rx="6"/><rect x="266" y="91" width="24" height="24" rx="6"/><rect x="294" y="91" width="24" height="24" rx="6"/><rect x="322" y="91" width="24" height="24" rx="6"/><rect x="350" y="91" width="59" height="24" rx="6"/><rect x="35" y="119" width="24" height="24" rx="6"/><rect x="63" y="119" width="24" height="24" rx="6"/><rect x="91" y="119" width="31" height="24" rx="6"/><rect x="126" y="119" width="136" height="24" rx="6"/><rect x="266" y="119" width="31" height="24" rx="6"/><rect x="301" y="119" width="24" height="24" rx="6"/><rect x="329" y="132" width="24" height="11" rx="3.5"/><rect x="357" y="119" width="24" height="11" rx="3.5"/><rect x="357" y="132" width="24" height="11" rx="3.5"/><rect x="385" y="132" width="24" height="11" rx="3.5"/></g><rect class="kb-globe" x="7" y="119" width="24" height="24" rx="6"/><g class="kb-glyph" fill="none" stroke-width="1.35"><circle cx="19" cy="131" r="5.75"/><ellipse cx="19" cy="131" rx="2.4" ry="5.75"/><path d="M13.25 131H24.75"/></g></svg>
       </div>
     </div>
   </section>

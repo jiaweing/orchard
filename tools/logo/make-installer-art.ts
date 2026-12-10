@@ -1,5 +1,5 @@
-// Orchard Setup art (installer/images): the sidebar on the Welcome and Finish pages, and the small mark in the
-// top corner of the other pages. Light for a light Windows theme, dark for a dark one (WizardStyle=modern dynamic).
+// Orchard Setup art (installer/images): the sidebar on the Welcome and Finish pages, the small mark in the
+// top corner of the other pages, and the keyboard at the foot of the Installing page. Light for a light Windows theme, dark for a dark one (WizardStyle=modern dynamic).
 // Usage: bun tools/logo/make-installer-art.ts [proofDir]
 // Only brand kit colours (site/brand): Ink, Paper, White and the zinc greys. The wordmark is Segoe UI Semibold
 // as outlines, the same as the brand kit's.
@@ -85,6 +85,54 @@ function sidebar(W: number, H: number, scheme: Scheme) {
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 164 ${n(Hu)}">${s.join("")}</svg>`;
 }
 
+// The keyboard on the Installing page (installer/progress-bar.iss): a whole Magic Keyboard as wide as the progress
+// bar, sitting at the foot of the page and fading out towards the bar, the globe key in the mark's colour. The same
+// keys as the sidebar's, one step larger. Transparent, so it sits on Setup's own page colour (white, or #2b2b2b in dark).
+// Drawn on a grid 417 wide (the bar's width at 100%), keys on whole pixels there.
+const KU = 24, KPITCH = KU + GAP, KR = 6, KPAD = 7, KW = 417;
+const KROWS = [
+	[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5],
+	[1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	[1.75, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.75],
+	[2.25, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.25],
+	[1, 1, 1, 1.25, 5, 1.25, 1, -1, -2, -1], // -1: an arrow key, half height; -2: the up and down arrows
+];
+const KH = KROWS.length * KPITCH - GAP + 2 * KPAD;
+const KEYS = {
+	light: { deck: "#e4e4e7", key: "#ffffff", hero: INK, glyph: PAPER },
+	dark: { deck: "#18181b", key: "#3f3f46", hero: PAPER, glyph: INK },
+} as const;
+
+function keyboard(scheme: Scheme) {
+	const c = KEYS[scheme];
+	const s: string[] = [`<rect width="${KW - 1}" height="${KH}" rx="13" fill="${c.deck}"/>`];
+	const half = (KU - 2) / 2;
+	KROWS.forEach((row, r) => {
+		let x = KPAD;
+		const y = KPAD + r * KPITCH;
+		row.forEach((w, i) => {
+			const kw = w < 0 ? KU : w * KPITCH - GAP;
+			if (w === -2) for (const dy of [0, half + 2]) s.push(`<rect x="${x}" y="${y + dy}" width="${KU}" height="${half}" rx="3.5" fill="${c.key}"/>`);
+			else if (w === -1) s.push(`<rect x="${x}" y="${y + half + 2}" width="${KU}" height="${half}" rx="3.5" fill="${c.key}"/>`);
+			else {
+				const globe = r === KROWS.length - 1 && i === 0;
+				s.push(`<rect x="${n(x)}" y="${y}" width="${n(kw)}" height="${KU}" rx="${KR}" fill="${globe ? c.hero : c.key}"/>`);
+				if (globe) {
+					const gx = x + kw / 2, gy = y + KU / 2;
+					s.push(`<g fill="none" stroke="${c.glyph}" stroke-width="1.35"><circle cx="${n(gx)}" cy="${n(gy)}" r="5.75"/><ellipse cx="${n(gx)}" cy="${n(gy)}" rx="2.4" ry="5.75"/><path d="M${n(gx - 5.75)} ${n(gy)}H${n(gx + 5.75)}"/></g>`);
+				}
+			}
+			x += kw + GAP;
+		});
+	});
+	// The same fade as the sidebar's: nothing at the top edge, a hint by a third of the way, whole from the third row.
+	const fadeEnd = KPAD + 2.2 * KPITCH;
+	const fade = `<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${n(fadeEnd)}"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.15"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="${KW}" height="${KH}"><rect width="${KW}" height="${KH}" fill="url(#fade)"/></mask></defs>`;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${KW}" height="${KH}" viewBox="0 0 ${KW} ${KH}">${fade}<g mask="url(#m)">${s.join("")}</g></svg>`;
+}
+// The bar's width at each Windows scale Setup lays itself out for (100, 125, 150, 175 and 200%).
+const KEY_SIZES = [417, 487, 626, 695, 834];
+
 // Small mark in the top corner: the bare mark with one keycap of clear space, as every brand kit file has it
 // (mark 432 in a 736 canvas). Snapped so the mark and its hole sit on whole pixels.
 const SMALL: Record<number, [number, number]> = { 55: [33, 13], 69: [41, 15], 83: [49, 19], 110: [64, 24], 138: [80, 30] };
@@ -98,13 +146,17 @@ for (const scheme of ["light", "dark"] as Scheme[]) {
 	const tag = scheme === "dark" ? "dark-" : "";
 	for (const [W, H] of SIZES) writeFileSync(join(images, `wizard-${tag}${W}.png`), png(sidebar(W, H, scheme), W));
 	for (const S of Object.keys(SMALL).map(Number)) writeFileSync(join(images, `small-${tag}${S}.png`), png(small(S, scheme === "dark" ? PAPER : INK), S));
+	for (const W of KEY_SIZES) writeFileSync(join(images, `keys-${tag}${W}.png`), png(keyboard(scheme), W));
 }
-console.log("installer/images: wizard and small, light and dark");
+console.log("installer/images: wizard, small and keys, light and dark");
 
 if (proof) {
 	mkdirSync(proof, { recursive: true });
 	for (const scheme of ["light", "dark"] as Scheme[]) {
 		writeFileSync(join(proof, `sidebar-${scheme}.svg`), sidebar(164, 314, scheme) + "\n");
 		writeFileSync(join(proof, `sidebar-${scheme}-x3.png`), png(sidebar(328, 604, scheme), 984));
+		// The Installing page's keyboard on Setup's page colour, as it is seen.
+		const page = scheme === "dark" ? "#2b2b2b" : "#ffffff";
+		writeFileSync(join(proof, `keys-${scheme}-x2.png`), png(keyboard(scheme).replace("<defs>", `<rect width="${KW}" height="${KH}" fill="${page}"/><defs>`), 834));
 	}
 }

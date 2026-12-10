@@ -80,6 +80,9 @@ Type: filesandordirs; Name: "{app}\drivers\keyboard"
 Type: files; Name: "{app}\Orchard.exe.old"
 
 [Files]
+; The keyboard at the foot of the Installing page (progress-bar.iss). Setup reads them from itself, never installs them;
+; stored uncompressed so reading one does not unpack the solid archive in front of it.
+Source: "images\keys-*.png"; Flags: dontcopy nocompression
 #ifdef StageArm64
 Source: "{#StageArm64}\Orchard.exe"; DestDir: "{app}"; Check: IsArm64; Flags: ignoreversion
 Source: "{#StageArm64}\drivers\keyboard\*"; DestDir: "{app}\drivers\keyboard"; Check: IsArm64; Flags: ignoreversion recursesubdirs createallsubdirs
