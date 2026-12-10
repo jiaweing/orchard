@@ -32,45 +32,27 @@ export const trayGlyph = (size: number, fg: string) => {
 	return wrap(size, `<path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, size, h, k)}"/>`);
 };
 
-// App icon: ink tile, paper mark. [mark px, hole px, corner px, tile radius px]; small sizes are tuned by hand.
+// App icon: ink tile, paper mark. The tile is the mark with one keycap (the hole) of clear space on every side:
+// on a 752 grid the mark is 432 and the hole 160, the same shape as MASTER. The tile fills its canvas, so the room
+// is between the mark and the tile's edge. [mark px, hole px, corner px, tile radius px]; the sizes Windows uses
+// are tuned by hand onto whole pixels, and orchard.ico (also Setup's and the uninstaller's) is made from them.
 const TILE: Record<number, number[]> = {
-	16: [12, 4, 0.75, 3.5],
-	20: [14, 4, 1, 4.5],
-	24: [18, 6, 1.25, 5.5],
-	32: [22, 6, 1.5, 7],
-	40: [28, 8, 2, 9],
-	48: [34, 10, 2.5, 11],
-	64: [44, 14, 3.5, 14.5],
-	128: [88, 28, 7, 29],
-	256: [176, 56, 14, 58],
+	16: [10, 4, 0.75, 3.5],
+	20: [12, 4, 1, 4.5],
+	24: [14, 4, 1, 5.5],
+	32: [18, 6, 1.5, 7],
+	40: [24, 8, 2, 9],
+	48: [28, 10, 2.5, 11],
+	64: [36, 14, 3.5, 14.5],
+	128: [74, 26, 6.5, 29],
+	256: [148, 54, 13.5, 58],
 };
+export const APP_ICON_SIZES = Object.keys(TILE).map(Number);
 export const tileBody = (size: number, bg = INK, fg = PAPER) => {
-	const [m, h, k, rx] = TILE[size] ?? [size * 0.6875, size * 0.21875, size * 0.0547, size * 0.2266];
-	return `<rect width="${size}" height="${size}" rx="${rx}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`;
+	const [m, h, k, rx] = TILE[size] ?? [(size * 432) / 752, (size * 160) / 752, (size * 40) / 752, size * 0.2266];
+	return `<rect width="${size}" height="${size}" rx="${n(rx)}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`;
 };
 export const tile = (size: number, bg = INK, fg = PAPER) => wrap(size, tileBody(size, bg, fg));
-
-// Windows app icon (orchard.ico, also Setup's and the uninstaller's): the tile with clear space around it, as the
-// brand kit's icon files have it (a 512 tile in a 736 canvas), so it never runs into the edge of a title bar or
-// taskbar button. [tile px, mark px, hole px, corner px, tile radius px], tuned by hand onto whole pixels.
-const APP: Record<number, number[]> = {
-	16: [12, 8, 2, 0.5, 2.75],
-	20: [14, 10, 4, 0.75, 3.25],
-	24: [16, 12, 4, 0.75, 3.5],
-	32: [22, 16, 6, 1.25, 5],
-	40: [28, 20, 6, 1.5, 6.5],
-	48: [34, 24, 8, 2, 7.75],
-	64: [44, 30, 10, 2.5, 10],
-	128: [88, 60, 20, 5, 20],
-	256: [178, 122, 38, 9.5, 40.5],
-};
-export const APP_ICON_SIZES = Object.keys(APP).map(Number);
-export const appIconBody = (size: number, bg = INK, fg = PAPER) => {
-	const [t, m, h, k, rx] = APP[size];
-	const o = (size - t) / 2;
-	return `<rect x="${o}" y="${o}" width="${t}" height="${t}" rx="${rx}" fill="${bg}"/><path fill="${fg}" fill-rule="evenodd" d="${mark(size / 2, size / 2, m, h, k, 0.426)}"/>`;
-};
-export const appIcon = (size: number) => wrap(size, appIconBody(size));
 
 if (import.meta.main) {
 	const out = process.argv[2] ?? "final";
@@ -96,8 +78,8 @@ if (import.meta.main) {
 		writeFileSync(`${out}/tray-${name}.ico`, await pngToIco(bufs));
 	}
 
-	// 3. Exe icon, 16 to 256, with clear space (copy to src/Orchard/Assets/orchard.ico)
-	writeFileSync(`${out}/orchard.ico`, await pngToIco(APP_ICON_SIZES.map((s) => png(appIcon(s)))));
+	// 3. Exe icon, 16 to 256 (copy to src/Orchard/Assets/orchard.ico)
+	writeFileSync(`${out}/orchard.ico`, await pngToIco(APP_ICON_SIZES.map((s) => png(tile(s)))));
 
 	// 4. Proof sheet: every tray size and every ico size, enlarged with hard pixels, on light and dark.
 	const uri = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
@@ -121,15 +103,15 @@ if (import.meta.main) {
 		let x = 50;
 		for (const s of [16, 20, 24, 32, 40, 48]) {
 			const z = 4;
-			body += `<image x="${x}" y="${y + 110 - (s * z) / 2}" width="${s * z}" height="${s * z}" image-rendering="optimizeSpeed" href="${uri(png(appIcon(s)))}"/>`;
+			body += `<image x="${x}" y="${y + 110 - (s * z) / 2}" width="${s * z}" height="${s * z}" image-rendering="optimizeSpeed" href="${uri(png(tile(s)))}"/>`;
 			x += s * z + 24;
 		}
 		x = 50;
 		for (const s of [16, 20, 24, 32, 40, 48, 64]) {
-			body += `<image x="${x}" y="${y + 250 - s / 2}" width="${s}" height="${s}" href="${uri(png(appIcon(s)))}"/>`;
+			body += `<image x="${x}" y="${y + 250 - s / 2}" width="${s}" height="${s}" href="${uri(png(tile(s)))}"/>`;
 			x += s + 20;
 		}
-		body += `<image x="${880}" y="${y + 22}" width="256" height="256" href="${uri(png(appIcon(256)))}"/>`;
+		body += `<image x="${880}" y="${y + 22}" width="256" height="256" href="${uri(png(tile(256)))}"/>`;
 		y += 320;
 	}
 	writeFileSync(`${out}/proof-sizes.png`, png(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${y + 10}" viewBox="0 0 1200 ${y + 10}"><rect width="1200" height="${y + 10}" fill="#ffffff"/>${body}</svg>`));
