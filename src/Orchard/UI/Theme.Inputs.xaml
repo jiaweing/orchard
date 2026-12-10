@@ -48,7 +48,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Primary}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource SwitchOn}" />
                             <Setter TargetName="Knob" Property="Background" Value="{DynamicResource ThumbOn}" />
                         </Trigger>
                         <MultiTrigger>

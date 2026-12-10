@@ -80,6 +80,7 @@ internal sealed partial class SettingsWindow : Window
         this.app = app;
         Theme.EnsureLoaded();
         InitializeComponent();
+        WindowCaption.Apply(this);
         Icon = LoadIcon();
         VersionText.Text = "Version " + Version;
 

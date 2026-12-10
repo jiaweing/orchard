@@ -4,7 +4,7 @@
     <!--
         Orchard's look (Luma): neutral greys, Inter, full pills, no borders or divider lines. Things are separated with
         spacing, soft fills and a faint shadow in light. Colours are brushes that Theme.cs swaps for light and dark (and
-        for Mica), so everything here uses DynamicResource. The only outline is the keyboard focus ring.
+        for Mica), so everything here uses DynamicResource. The only outlines are the keyboard focus ring and the hairline window edge on Windows 10.
     -->
 
     <!-- The Orchard mark, drawn in a 512 box. This is the one place the window's logo lives: swap the geometry to change it. -->
@@ -127,6 +127,48 @@
     <Style x:Key="BtnGhost" TargetType="Button" BasedOn="{StaticResource Btn}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Tag" Value="{DynamicResource GhostHover}" />
+    </Style>
+
+    <!-- Windows 10 title bar buttons (WindowCaption.cs): 46 x 32, square, the Segoe MDL2 glyph at 10. Close turns red on hover. -->
+    <Style x:Key="CaptionBtn" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource Fg}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Tag" Value="{DynamicResource GhostHover}" />
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="B" Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="B" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="B" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="CaptionClose" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
+        <Setter Property="Tag">
+            <Setter.Value>
+                <SolidColorBrush Color="#E81123" />
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="White" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- A full-width row button in the tray panel -->

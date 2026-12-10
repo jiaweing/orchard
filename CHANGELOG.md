@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.1] - 2026-12-10
+
+Dark mode is near-black again, and Windows 10 gets a title bar that matches the window.
+
+- Settings, dark: a solid near-black window with dark grey cards, as in 0.4.0. Mica only shows in light mode, where it stays light.
+- Switches, dark: the "on" track is bright white again.
+- Windows 10: the title bar is the same colour as the window, in light and dark, instead of a white or black strip. It has its own minimise, maximise and close buttons, and dragging, snapping and resizing work as before.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.0] - 2026-12-10
 
 A new look for Orchard: softer, rounder and easier to read, in light and dark.

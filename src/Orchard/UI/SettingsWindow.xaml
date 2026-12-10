@@ -15,7 +15,7 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- Sidebar: on the window's own background (Mica on Windows 11), the active item is a card-coloured pill. No divider line. -->
+        <!-- Sidebar: on the window's own background (Mica in light mode on Windows 11), the active item is a card-coloured pill. No divider line. -->
         <DockPanel Margin="12,6,6,16">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,10,0,22">
                 <Path Data="{DynamicResource OrchardMark}" Fill="{DynamicResource Fg}" Width="24" Height="24" Stretch="Uniform" />
