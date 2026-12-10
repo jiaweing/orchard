@@ -4,7 +4,7 @@ using Orchard.Platform;
 namespace Orchard.Tests;
 
 /// <summary>
-/// The file swap an update does in the install folder (Updater.InstallFiles), on throwaway folders. A running exe is
+/// The file swap an update does in the install folder (UpdateInstaller.InstallFiles), on throwaway folders. A running exe is
 /// open with delete sharing (Windows maps it that way), so it can be renamed but not deleted or overwritten.
 /// </summary>
 public sealed class UpdaterInstallTests : IDisposable
@@ -36,7 +36,7 @@ public sealed class UpdaterInstallTests : IDisposable
         bool ok;
         using (new FileStream(Path.Combine(install, "Orchard.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
         {
-            ok = Updater.InstallFiles(staged, install);
+            ok = UpdateInstaller.InstallFiles(staged, install);
         }
 
         Assert.True(ok);
@@ -57,7 +57,7 @@ public sealed class UpdaterInstallTests : IDisposable
         bool ok;
         using (new FileStream(Path.Combine(install, "Orchard.exe"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            ok = Updater.InstallFiles(staged, install);
+            ok = UpdateInstaller.InstallFiles(staged, install);
         }
 
         Assert.False(ok);
@@ -74,7 +74,7 @@ public sealed class UpdaterInstallTests : IDisposable
         // Like a running exe, the leftover can be renamed but not deleted (here: read-only).
         Write(install, "Orchard.exe.old", "older exe, still running");
         File.SetAttributes(Path.Combine(install, "Orchard.exe.old"), FileAttributes.ReadOnly);
-        bool ok = Updater.InstallFiles(staged, install);
+        bool ok = UpdateInstaller.InstallFiles(staged, install);
         File.SetAttributes(Path.Combine(install, "Orchard.exe.old"), FileAttributes.Normal);
 
         Assert.True(ok);

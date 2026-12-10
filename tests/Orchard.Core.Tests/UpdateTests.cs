@@ -152,6 +152,17 @@ public class UpdateTests
         Assert.False(UpdatePolicy.CanRestartQuietly(TimeSpan.FromHours(1), settingsWindowOpen: true));
     }
 
+    [Fact]
+    public void OffersEachReadyVersionOnceAndNeverOverAFullScreenGame()
+    {
+        var next = new Version(0, 3, 10);
+        Assert.True(UpdatePolicy.ShouldPrompt(next, alreadyOffered: null, userBusy: false));
+        Assert.False(UpdatePolicy.ShouldPrompt(next, alreadyOffered: null, userBusy: true));
+        Assert.False(UpdatePolicy.ShouldPrompt(next, alreadyOffered: new Version(0, 3, 10), userBusy: false));
+        Assert.True(UpdatePolicy.ShouldPrompt(new Version(0, 3, 11), alreadyOffered: next, userBusy: false));
+        Assert.False(UpdatePolicy.ShouldPrompt(ready: null, alreadyOffered: null, userBusy: false));
+    }
+
     [Theory]
     [InlineData("Orchard.exe", true)]
     [InlineData("uninstall.ps1", true)]

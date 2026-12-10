@@ -181,7 +181,7 @@ if (-not $NoBuild) {
 
 if (-not (Test-Path (Join-Path $out 'SHA256SUMS.txt'))) { throw "No packaged files in $out. Run without -NoBuild first." }
 
-# What installed copies update from (src/Orchard/Platform/Updater.cs, src/Orchard.Core/Updates/ReleaseFeed.cs): the
+# What installed copies update from (src/Orchard/Platform/Update*.cs, src/Orchard.Core/Updates/ReleaseFeed.cs): the
 # release's 'SHA256SUMS.txt' and "Orchard-<version>-<rid>.zip" for each CPU, listed in it with the hash of the file
 # that is uploaded. Renaming either breaks updates for everyone already installed, so check before publishing.
 Step 'Update assets'

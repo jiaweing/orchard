@@ -32,6 +32,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private Icon icon;
     private SettingsWindow? form;
     private BatteryFlyout? flyout;
+    private UpdatePrompt? updatePrompt;
+    private Version? offeredVersion;
 
     public TrayApp(SettingsStore store, EventWaitHandle showEvent, EventWaitHandle quitEvent, bool openSettings)
     {
@@ -243,6 +245,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         tray.Visible = false;
         flyout?.Close();
+        updatePrompt?.Close();
         form?.Close();
         base.ExitThreadCore();
     }
@@ -262,6 +265,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             tray.Dispose();
             icon.Dispose();
             flyout?.Close();
+            updatePrompt?.Close();
             form?.Close();
         }
 
@@ -332,6 +336,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
 
     private void OnUpdateTimer()
     {
+        // A card that waited for a full-screen game or Focus mode to end shows now (also when "Check now" found it).
+        OfferUpdate();
         if (!Settings.CheckForUpdates)
         {
             return;
@@ -356,13 +362,35 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         updateItem.Visible = UpdateReady;
         updateItem.Text = updater.ReadyVersion is { } v ? $"Restart to update to Orchard {v.ToString(3)}" : "Restart to update";
         UpdateChanged?.Invoke();
+        OfferUpdate();
+    }
+
+    // The "Restart to update" card by the tray: once per downloaded version, never over a full-screen game, and gone as
+    // soon as the update is no longer waiting.
+    private void OfferUpdate()
+    {
+        if (!UpdateReady)
+        {
+            updatePrompt?.Dismiss();
+            return;
+        }
+
+        if (!UpdatePolicy.ShouldPrompt(updater.ReadyVersion, offeredVersion, UpdatePrompt.UserIsBusy()))
+        {
+            return;
+        }
+
+        offeredVersion = updater.ReadyVersion!;
+        AppLog.Write($"Update: offering Orchard {offeredVersion.ToString(3)} (Restart to update).");
+        updatePrompt ??= new UpdatePrompt(RestartToUpdate);
+        updatePrompt.ShowFor(offeredVersion);
     }
 
     // Started by an update: one small notice. If the update brought a newer globe key driver than the one installed,
     // say where to install it (it is never installed without the Keyboard tab's prompt).
     private void ShowUpdatedNotice()
     {
-        if (Updater.TakeInstalledNotice() is not { } version)
+        if (UpdateInstaller.TakeInstalledNotice() is not { } version)
         {
             return;
         }

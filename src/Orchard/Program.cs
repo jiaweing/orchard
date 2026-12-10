@@ -74,7 +74,7 @@ internal static class Program
         }
 
         // Started by an update: let the copy that installed it exit first, so this one takes over.
-        Updater.WaitForPreviousCopy(args);
+        UpdateInstaller.WaitForPreviousCopy(args);
 
         bool background = args.Contains("--background", StringComparer.OrdinalIgnoreCase);
         bool elevated = ElevatedStart.IsElevated;
@@ -110,10 +110,10 @@ internal static class Program
 
         // An update downloaded and checked before Orchard last exited installs now, before anything starts, and the new
         // version takes over (usually at sign-in, so nobody sees it).
-        if (store.Load().CheckForUpdates && Updater.TryInstallStaged(out _))
+        if (store.Load().CheckForUpdates && UpdateInstaller.TryInstallStaged(out _))
         {
             mutex.Dispose();
-            Updater.StartNewVersion(openSettings: !background);
+            UpdateInstaller.StartNewVersion(openSettings: !background);
             return 0;
         }
 
@@ -134,7 +134,7 @@ internal static class Program
         // An update was put in place: this copy has released the mutex, start the new version.
         if (restartUpdated)
         {
-            Updater.StartNewVersion();
+            UpdateInstaller.StartNewVersion();
             return 0;
         }
 

@@ -57,6 +57,9 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   SyncProgressBar;
+  { The Ready page is off, so the Welcome page's button starts the install: call it Install, not Next. }
+  if CurPageID = wpWelcome then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);

@@ -83,14 +83,16 @@ automatically** is on (the default). At most every 6 hours it asks the GitHub Re
 `jiaweing/orchard` (anonymous, no token) for a newer `vX.Y.Z` release, downloads `Orchard-X.Y.Z-<rid>.zip`, and
 requires the zip's SHA-256 to match both the release's `SHA256SUMS.txt` and the digest GitHub reports for the
 upload. It unpacks only what `Orchard-Setup.exe` and `install.ps1` install (Orchard.exe, uninstall.ps1, `drivers\keyboard`) into
-`%LOCALAPPDATA%\Orchard\updates` and checks the new exe's version. Once nobody has used the PC for 5 minutes (or
-on **Restart to update**, or at the next start) it renames the running exe to `Orchard.exe.old`, puts the new one
+`%LOCALAPPDATA%\Orchard\updates` and checks the new exe's version. Then a small **Restart to update** card appears
+by the tray (once per version, without taking the focus, and not while a full-screen game, presentation or Focus
+mode is on; the tray menu and About keep the offer). On **Restart to update**, once nobody has used the PC for 5
+minutes, or at the next start, it renames the running exe to `Orchard.exe.old`, puts the new one
 in place and starts it; the new copy shows one "Orchard updated" notice and deletes the leftovers. No installer,
 console window or administrator prompt. Drivers are never installed by an update: the Keyboard tab notices a newer
 globe key driver in `drivers\keyboard` and offers **Reinstall** behind its usual prompt. Releases are not
 Authenticode-signed; `gh attestation verify` checks a download against the release workflow's build attestation.
 `tools/release.ps1` refuses to publish a release without the zips and checksum lines the updater needs. Code:
-`src/Orchard/Platform/Updater.cs`, `src/Orchard.Core/Updates`.
+`src/Orchard/Platform/Update*.cs`, `src/Orchard/UI/UpdatePrompt.cs`, `src/Orchard.Core/Updates`.
 
 Network access in Orchard is that update check and download, and the trackpad driver download.
 
