@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace Orchard.UI;
 
-/// <summary>The tray menu: the same items as always, drawn to match the settings window (zinc fills, no lines, light and dark).</summary>
+/// <summary>The tray menu: the same items as always, drawn to match the settings window (neutral fills, no lines, light and dark).</summary>
 internal static class TrayMenu
 {
     public static ContextMenuStrip Create(
@@ -47,7 +47,7 @@ internal static class TrayMenu
 
     private static void ApplyColors(ContextMenuStrip menu)
     {
-        menu.BackColor = FromRgb(Theme.Rgb(Theme.IsDark ? "Card" : "Bg"));
+        menu.BackColor = FromRgb(Theme.Rgb("Popup"));
         menu.ForeColor = FromRgb(Theme.Rgb("Fg"));
         if (menu.IsHandleCreated)
         {
@@ -96,9 +96,9 @@ internal static class TrayMenu
             }
 
             var bounds = new Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1);
-            int radius = Math.Min(bounds.Height / 2, (int)Math.Round(6 * e.Graphics.DpiX / 96f));
+            int radius = Math.Min(bounds.Height / 2, (int)Math.Round(12 * e.Graphics.DpiX / 96f));
             using GraphicsPath path = Rounded(bounds, radius);
-            using var brush = new SolidBrush(FromRgb(Theme.Rgb(Theme.IsDark ? "Control" : "Card")));
+            using var brush = new SolidBrush(FromRgb(Theme.Rgb("PopupHover")));
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.FillPath(brush, path);
         }

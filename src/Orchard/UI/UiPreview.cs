@@ -6,7 +6,7 @@ namespace Orchard.UI;
 /// Entry point for <c>Orchard.exe --ui-preview</c>, a developer switch for working on the UI. It shows the settings window
 /// with example devices and no input engine, tray icon, autostart or real settings file (see <see cref="PreviewHost"/>).
 /// Options: <c>--theme light|dark</c>, <c>--scale 1.5</c>, <c>--scan-devices</c> (list the real devices instead of the
-/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit), <c>--update-prompt</c> (the same for the "Restart to update" card). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
+/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit), <c>--update-prompt</c> (the same for the "Restart to update" card), <c>--solid</c> (the Windows 10 look, without Mica). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
 /// </summary>
 internal static class UiPreview
 {
@@ -21,6 +21,8 @@ internal static class UiPreview
         {
             Theme.ForceDark = theme.Equals("dark", StringComparison.OrdinalIgnoreCase);
         }
+
+        Theme.ForceSolid = args.Contains("--solid", StringComparer.OrdinalIgnoreCase);
 
         using var context = new ApplicationContext();
         if (args.Contains("--tray-menu", StringComparer.OrdinalIgnoreCase))
@@ -48,7 +50,7 @@ internal static class UiPreview
                 Width = 400,
                 Height = updatePrompt ? 260 : host.Devices.Count > 1 ? 390 : 250,
                 WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen,
-                Background = new System.Windows.Media.SolidColorBrush(Theme.IsDark ? System.Windows.Media.Color.FromRgb(0x09, 0x09, 0x0B) : System.Windows.Media.Color.FromRgb(0xE4, 0xE4, 0xE7)),
+                Background = new System.Windows.Media.SolidColorBrush(Theme.IsDark ? System.Windows.Media.Color.FromRgb(0x0A, 0x0A, 0x0A) : System.Windows.Media.Color.FromRgb(0xE5, 0xE5, 0xE5)),
             };
             backdrop.Closed += (_, _) => context.ExitThread();
             backdrop.Show();

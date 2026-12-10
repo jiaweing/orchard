@@ -28,8 +28,6 @@ internal sealed partial class SettingsWindow
             app.RefreshInputDevices();
         };
         refresh.HorizontalAlignment = HorizontalAlignment.Right;
-        refresh.Height = 30;
-        refresh.Padding = new Thickness(12, 0, 12, 0);
         refresh.VerticalAlignment = VerticalAlignment.Top;
         refresh.Margin = new Thickness(0, 16, 0, 0);
         var header = new Grid();
@@ -138,7 +136,7 @@ internal sealed partial class SettingsWindow
             }
         };
 
-        var globe = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        var globe = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
         globe.Children.Add(globeStatus);
         globe.Children.Add(WithMargin(Text("A small driver for the Magic Keyboard with USB-C (2024), over its cable or Bluetooth, so the globe key reaches Windows.", "Hint"), new Thickness(0, 2, 0, 0)));
         globe.Children.Add(WithMargin(Buttons(installGlobe, removeGlobe), new Thickness(0, 14, 0, 0)));
@@ -225,7 +223,7 @@ internal sealed partial class SettingsWindow
         };
         Grid.SetColumn(resume, 1);
 
-        var grid = new Grid { Margin = new Thickness(18, 10, 18, 10) };
+        var grid = new Grid { Margin = new Thickness(20, 10, 20, 10) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(text);
@@ -247,7 +245,7 @@ internal sealed partial class SettingsWindow
         credit.Inlines.Add(new Run("Driver: "));
         credit.Inlines.Add(Link("MagicTrackpad2ForWindows", "https://github.com/vitoplantamura/MagicTrackpad2ForWindows"));
         credit.Inlines.Add(new Run(" by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded from its official GitHub release, not bundled with Orchard."));
-        var driver = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        var driver = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
         driver.Children.Add(trackpadStatus);
         driver.Children.Add(WithMargin(driverStatus, new Thickness(0, 2, 0, 0)));
         driver.Children.Add(WithMargin(Buttons(installDriver, removeDriver), new Thickness(0, 14, 0, 0)));
@@ -278,7 +276,7 @@ internal sealed partial class SettingsWindow
 
         Button save = Btn("Save driver settings…", "Btn");
         save.Click += async (_, _) => await SaveDriverSettingsAsync();
-        var saveArea = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        var saveArea = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
         saveArea.Children.Add(save);
         saveArea.Children.Add(WithMargin(
             Text("These settings belong to the driver and are stored for all users, so Windows asks for administrator permission when you save.", "Hint"),
@@ -369,7 +367,7 @@ internal sealed partial class SettingsWindow
 
     private FrameworkElement MousePage()
     {
-        var status = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        var status = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
         status.Children.Add(mouseStatus);
         return Page(
             "Mouse",
@@ -393,7 +391,7 @@ internal sealed partial class SettingsWindow
         Button clear = Btn("Clear", "Btn");
         clear.Click += (_, _) => ClearLog();
 
-        var grid = new Grid { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var grid = new Grid { Margin = new Thickness(28, 22, 20, 28), MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Stretch };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -428,7 +426,7 @@ internal sealed partial class SettingsWindow
         mark.SetResourceReference(ShapePath.DataProperty, "OrchardMark");
         mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Fg");
 
-        var links = new StackPanel { Margin = new Thickness(18, 10, 18, 10) };
+        var links = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
         TextBlock project = Text(string.Empty, "Body");
         project.Inlines.Add(Link("github.com/jiaweing/orchard", "https://github.com/jiaweing/orchard"));
         TextBlock driverLink = Text(string.Empty, "Body");
@@ -486,7 +484,7 @@ internal sealed partial class SettingsWindow
         Closed += (_, _) => app.UpdateChanged -= Show;
         refreshers.Add(Show);
 
-        var panel = new StackPanel { Margin = new Thickness(18, 6, 18, 10) };
+        var panel = new StackPanel { Margin = new Thickness(20, 6, 20, 10) };
         panel.Children.Add(status);
         panel.Children.Add(WithMargin(buttons, new Thickness(0, 10, 0, 0)));
         return Card(
@@ -496,21 +494,5 @@ internal sealed partial class SettingsWindow
                 () => S.CheckForUpdates,
                 v => S.CheckForUpdates = v),
             panel);
-    }
-
-    private static TextBlock Paragraph(string text)
-    {
-        TextBlock t = Text(text, "Body");
-        t.Margin = new Thickness(18, 10, 18, 10);
-        return t;
-    }
-
-    private static FrameworkElement Spacer(double height) => new Border { Height = height };
-
-    private static T WithMargin<T>(T element, Thickness margin)
-        where T : FrameworkElement
-    {
-        element.Margin = margin;
-        return element;
     }
 }

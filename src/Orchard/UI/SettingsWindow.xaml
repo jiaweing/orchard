@@ -5,7 +5,7 @@
         Title="Orchard"
         Width="880" Height="620" MinWidth="800" MinHeight="540"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}"
+        Background="{DynamicResource WindowBg}" Foreground="{DynamicResource Fg}"
         FontFamily="{DynamicResource TextFont}" FontSize="14"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Ideal">
@@ -15,7 +15,7 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- Sidebar: same background as the page, the active item is a soft pill. No divider line. -->
+        <!-- Sidebar: on the window's own background (Mica on Windows 11), the active item is a card-coloured pill. No divider line. -->
         <DockPanel Margin="12,6,6,16">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,10,0,22">
                 <Path Data="{DynamicResource OrchardMark}" Fill="{DynamicResource Fg}" Width="24" Height="24" Stretch="Uniform" />

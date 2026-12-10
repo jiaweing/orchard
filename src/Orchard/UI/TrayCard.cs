@@ -20,11 +20,11 @@ namespace Orchard.UI;
 /// </summary>
 internal abstract class TrayCard : Window
 {
-    // Room around the card for its shadow, and the distance from the card to the screen edge (both in WPF units).
-    private const double ShadowRoom = 28;
+    // Room around the card for its shadow (28 blur, 8 down), and the distance from the card to the screen edge (both in WPF units).
+    private const double ShadowRoom = 36;
     private const double EdgeGap = 12;
 
-    private readonly Border card;
+    private readonly Border content;
     private readonly TranslateTransform slide = new();
 
     protected TrayCard(string title)
@@ -46,15 +46,17 @@ internal abstract class TrayCard : Window
         SetResourceReference(FontFamilyProperty, "TextFont");
         SetResourceReference(ForegroundProperty, "Fg");
 
-        card = new Border
+        // The fill and its shadow are one layer and the content another, so the shadow never blurs the text.
+        var fill = new Border
         {
-            Margin = new Thickness(ShadowRoom),
-            Padding = new Thickness(8),
-            CornerRadius = new CornerRadius(16),
-            RenderTransform = slide,
-            Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 8, Direction = 270, Opacity = 0.22, Color = Colors.Black },
+            CornerRadius = new CornerRadius(22),
+            Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 8, Direction = 270, Opacity = 0.18, Color = Colors.Black },
         };
-        card.SetResourceReference(Border.BackgroundProperty, "Flyout");
+        fill.SetResourceReference(Border.BackgroundProperty, "Flyout");
+        content = new Border { Padding = new Thickness(8) };
+        var card = new Grid { Margin = new Thickness(ShadowRoom), RenderTransform = slide };
+        card.Children.Add(fill);
+        card.Children.Add(content);
         Content = card;
 
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
@@ -69,8 +71,8 @@ internal abstract class TrayCard : Window
     /// <summary>What the card shows, inside its padding.</summary>
     protected UIElement? CardContent
     {
-        get => card.Child;
-        set => card.Child = value;
+        get => content.Child;
+        set => content.Child = value;
     }
 
     /// <summary>Open the card with its centre on a point (screen pixels). Used by the UI preview.</summary>

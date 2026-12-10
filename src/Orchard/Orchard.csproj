@@ -46,6 +46,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Inter 4.1 (SIL Open Font License 1.1, see Assets\Fonts\OFL.txt), used only inside the app. -->
+    <Resource Include="Assets\Fonts\Inter-Regular.ttf" />
+    <Resource Include="Assets\Fonts\Inter-Medium.ttf" />
+    <Resource Include="Assets\Fonts\Inter-SemiBold.ttf" />
+    <None Include="Assets\Fonts\OFL.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- UseWPF drops System.IO from the implicit usings; the platform code relies on it. -->
     <Using Include="System.IO" />
   </ItemGroup>

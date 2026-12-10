@@ -8,34 +8,47 @@ using WpfApplication = System.Windows.Application;
 namespace Orchard.UI;
 
 /// <summary>
-/// Orchard's colours (zinc black and white), light and dark following the Windows app theme. The brushes live in the
-/// WPF application resources under the keys below; styles are in Theme.xaml.
+/// Orchard's colours (Luma: neutral greys), light and dark following the Windows app theme. The brushes live in the
+/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. On Windows 11 the settings window sits on
+/// Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through.
 /// </summary>
 internal static class Theme
 {
-    // Key, light, dark (RRGGBB).
-    private static readonly (string Key, int Light, int Dark)[] Palette =
+    // Key, light, dark (AARRGGBB; 0xFF alpha for solid colours).
+    private static readonly (string Key, uint Light, uint Dark)[] Palette =
     [
-        ("Bg", 0xFFFFFF, 0x09090B),
-        ("Fg", 0x09090B, 0xFAFAFA),
-        ("Muted", 0x71717A, 0xA1A1AA),
-        ("Card", 0xF4F4F5, 0x18181B),
-        ("Control", 0xFFFFFF, 0x27272A),
-        ("ControlHover", 0xE8E8EA, 0x3F3F46),
-        ("Btn2", 0xE4E4E7, 0x27272A),
-        ("Btn2Hover", 0xD4D4D8, 0x3F3F46),
-        ("PrimaryHover", 0x27272A, 0xE4E4E7),
-        ("NavActive", 0xF0F0F1, 0x27272A),
-        ("NavHover", 0xF7F7F8, 0x18181B),
-        ("SwitchOff", 0xD4D4D8, 0x3F3F46),
-        ("ThumbOff", 0xFFFFFF, 0xFAFAFA),
-        ("Popup", 0xFFFFFF, 0x27272A),
-        ("PopupHover", 0xF4F4F5, 0x3F3F46),
-        ("Flyout", 0xFFFFFF, 0x18181B),
-        ("Tile", 0xF4F4F5, 0x27272A),
-        ("ScrollThumb", 0xD4D4D8, 0x3F3F46),
-        ("Ring", 0xA1A1AA, 0x71717A),
-        ("Danger", 0xDC2626, 0xF87171),
+        ("Bg", 0xFFF5F5F5, 0xFF0A0A0A),
+        ("Fg", 0xFF0A0A0A, 0xFFFAFAFA),
+        ("Muted", 0xFF737373, 0xFFA1A1A1),
+        ("Card", 0xFFFFFFFF, 0xFF171717),
+        ("Primary", 0xFF171717, 0xFFE5E5E5),
+        ("PrimaryFg", 0xFFFAFAFA, 0xFF171717),
+        ("PrimaryHover", 0xFF333333, 0xFFD4D4D4),
+        ("Btn2", 0xFFEBEBEB, 0xFF333333),
+        ("Btn2Hover", 0xFFE0E0E0, 0xFF3D3D3D),
+        ("GhostHover", 0xFFEBEBEB, 0xFF262626),
+        ("Tile", 0xFFF5F5F5, 0xFF262626),
+        ("SwitchOff", 0xFFE5E5E5, 0x26FFFFFF),
+        ("SliderOff", 0xFFE5E5E5, 0x22FFFFFF),
+        ("ThumbOff", 0xFFFFFFFF, 0xFFFAFAFA),
+        ("ThumbOn", 0xFFFFFFFF, 0xFF171717),
+        ("SliderThumb", 0xFFFFFFFF, 0xFFFFFFFF),
+        ("Popup", 0xFFFFFFFF, 0xFF262626),
+        ("PopupHover", 0xFFF5F5F5, 0xFF333333),
+        ("NavActive", 0xFFFFFFFF, 0xFF262626),
+        ("NavHover", 0x99FFFFFF, 0xFF171717),
+        ("Flyout", 0xFFFFFFFF, 0xFF171717),
+        ("ScrollThumb", 0xFFD4D4D4, 0xFF404040),
+        ("Ring", 0xFFA1A1A1, 0xFF737373),
+        ("Danger", 0xFFDC2626, 0xFFF87171),
+    ];
+
+    // Over Mica: cards and the nav pills let the backdrop tint through.
+    private static readonly (string Key, uint Light, uint Dark)[] OverMica =
+    [
+        ("Card", 0xE6FFFFFF, 0x0DFFFFFF),
+        ("NavActive", 0xFFFFFFFF, 0x1AFFFFFF),
+        ("NavHover", 0x99FFFFFF, 0x0DFFFFFF),
     ];
 
     private static SynchronizationContext? ui;
@@ -44,7 +57,13 @@ internal static class Theme
     /// <summary>Set by the UI preview to show one theme without changing Windows.</summary>
     public static bool? ForceDark { get; set; }
 
+    /// <summary>Set by the UI preview to draw the solid Windows 10 look on Windows 11.</summary>
+    public static bool ForceSolid { get; set; }
+
     public static bool IsDark => ForceDark ?? !PersonalizeIsLight("AppsUseLightTheme", whenMissing: true);
+
+    /// <summary>Mica through DWMWA_SYSTEMBACKDROP_TYPE needs Windows 11 22H2 (build 22621) or later.</summary>
+    public static bool MicaSupported => !ForceSolid && Environment.OSVersion.Version.Build >= 22621;
 
     /// <summary>The taskbar's colour, which Windows sets apart from the app theme. Decides which tray icon is drawn.</summary>
     public static bool TaskbarIsLight => PersonalizeIsLight("SystemUsesLightTheme", whenMissing: false);
@@ -52,10 +71,11 @@ internal static class Theme
     /// <summary>Raised on the UI thread after Windows switched between light and dark.</summary>
     public static event Action? Changed;
 
+    /// <summary>The solid colour (RRGGBB) of a key, for WinForms and DWM, which cannot take the WPF brushes.</summary>
     public static int Rgb(string key)
     {
-        (string _, int light, int dark) = Palette.First(p => p.Key == key);
-        return IsDark ? dark : light;
+        (string _, uint light, uint dark) = Palette.First(p => p.Key == key);
+        return (int)((IsDark ? dark : light) & 0xFFFFFF);
     }
 
     /// <summary>Create the WPF application object (Orchard runs a WinForms message loop) and load styles and colours once.</summary>
@@ -70,7 +90,9 @@ internal static class Theme
         if (!app.Resources.Contains("Bg"))
         {
             ApplyBrushes(app);
+            // The inputs come second: their focus ring is in Theme.xaml.
             app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri("/Orchard;component/UI/Theme.xaml", UriKind.Relative) });
+            app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri("/Orchard;component/UI/Theme.Inputs.xaml", UriKind.Relative) });
         }
 
         Watch();
@@ -89,8 +111,36 @@ internal static class Theme
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
-    /// <summary>Match the title bar to the window: dark caption when dark, caption colour equal to the background, no frame line.</summary>
-    public static void ApplyTitleBar(System.Windows.Window window) => ApplyFrame(new WindowInteropHelper(window).Handle, "Bg", caption: true);
+    /// <summary>
+    /// Match the title bar to the window. On Windows 11 the whole window, title bar included, gets the Mica backdrop;
+    /// elsewhere the caption is painted the solid background colour. Dark caption buttons when dark, no frame line.
+    /// </summary>
+    public static void ApplyTitleBar(System.Windows.Window window)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (MicaSupported)
+        {
+            ApplyFrame(hwnd, backgroundKey: null, caption: true);
+            if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
+            {
+                target.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            }
+
+            var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
+            int mica = DwmBackdropMica;
+            _ = DwmSetWindowAttribute(hwnd, DwmSystemBackdropType, ref mica, sizeof(int));
+        }
+        else
+        {
+            ApplyFrame(hwnd, "Bg", caption: true);
+        }
+    }
 
     /// <summary>
     /// Leave the title bar empty apart from the window buttons. The window shows its own name and mark in the sidebar;
@@ -108,7 +158,8 @@ internal static class Theme
         _ = SetWindowThemeAttribute(hwnd, WtaNonClient, ref options, Marshal.SizeOf<WtaOptions>());
     }
 
-    public static void ApplyFrame(IntPtr hwnd, string backgroundKey, bool caption)
+    /// <summary>Dark mode for the frame, caption colours (none: leave the caption to the backdrop), rounded corners for popups, no frame line.</summary>
+    public static void ApplyFrame(IntPtr hwnd, string? backgroundKey, bool caption)
     {
         if (hwnd == IntPtr.Zero)
         {
@@ -119,7 +170,7 @@ internal static class Theme
         _ = DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
         if (caption)
         {
-            int bg = ColorRef(Rgb(backgroundKey));
+            int bg = backgroundKey is null ? DwmColorDefault : ColorRef(Rgb(backgroundKey));
             int fg = ColorRef(Rgb("Fg"));
             _ = DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref bg, sizeof(int));
             _ = DwmSetWindowAttribute(hwnd, DwmTextColor, ref fg, sizeof(int));
@@ -164,13 +215,37 @@ internal static class Theme
     private static void ApplyBrushes(WpfApplication app)
     {
         bool dark = IsDark;
-        foreach ((string key, int light, int darkRgb) in Palette)
+        bool mica = MicaSupported;
+        foreach ((string key, uint light, uint darkArgb) in Palette)
         {
-            int rgb = dark ? darkRgb : light;
-            var brush = new SolidColorBrush(MediaColor.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-            brush.Freeze();
-            app.Resources[key] = brush;
+            uint argb = dark ? darkArgb : light;
+            if (mica && Array.FindIndex(OverMica, m => m.Key == key) is int i and >= 0)
+            {
+                argb = dark ? OverMica[i].Dark : OverMica[i].Light;
+            }
+
+            app.Resources[key] = Frozen(argb);
         }
+
+        // The settings window's own background: clear over Mica, the solid colour without it.
+        app.Resources["WindowBg"] = mica ? Frozen(0x00000000) : app.Resources["Bg"];
+
+        // Cards and the active nav pill: a faint 0 1px 2px shadow in light, none in dark.
+        app.Resources["CardShadow"] = dark ? null : CardShadow.Value;
+    }
+
+    private static readonly Lazy<System.Windows.Media.Effects.DropShadowEffect> CardShadow = new(() =>
+    {
+        var effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 270, Opacity = 0.06, Color = System.Windows.Media.Colors.Black };
+        effect.Freeze();
+        return effect;
+    });
+
+    private static SolidColorBrush Frozen(uint argb)
+    {
+        var brush = new SolidColorBrush(MediaColor.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+        brush.Freeze();
+        return brush;
     }
 
     private static bool PersonalizeIsLight(string valueName, bool whenMissing)
@@ -194,8 +269,11 @@ internal static class Theme
     private const int DwmBorderColor = 34;
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
+    private const int DwmSystemBackdropType = 38;
+    private const int DwmBackdropMica = 2;
     private const int DwmCornerRound = 2;
     private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
+    private const int DwmColorDefault = unchecked((int)0xFFFFFFFF);
 
     private const int WtaNonClient = 1;
     private const uint WtncaNoDrawCaption = 1;
@@ -208,8 +286,20 @@ internal static class Theme
         public uint Mask;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins
+    {
+        public int Left;
+        public int Right;
+        public int Top;
+        public int Bottom;
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
 
     [DllImport("uxtheme.dll")]
     private static extern int SetWindowThemeAttribute(IntPtr hwnd, int attribute, ref WtaOptions options, int size);
