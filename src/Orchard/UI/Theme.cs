@@ -9,8 +9,9 @@ namespace Orchard.UI;
 
 /// <summary>
 /// Orchard's colours (Luma: neutral greys), light and dark following the Windows app theme. The brushes live in the
-/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. On Windows 11 the settings window sits on
-/// Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through.
+/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. In light mode on Windows 11 the settings
+/// window sits on Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through. Dark mode
+/// stays solid near-black: Mica turns it a mid grey.
 /// </summary>
 internal static class Theme
 {
@@ -22,6 +23,7 @@ internal static class Theme
         ("Muted", 0xFF737373, 0xFFA1A1A1),
         ("Card", 0xFFFFFFFF, 0xFF171717),
         ("Primary", 0xFF171717, 0xFFE5E5E5),
+        ("SwitchOn", 0xFF171717, 0xFFFAFAFA),
         ("PrimaryFg", 0xFFFAFAFA, 0xFF171717),
         ("PrimaryHover", 0xFF333333, 0xFFD4D4D4),
         ("Btn2", 0xFFEBEBEB, 0xFF333333),
@@ -41,14 +43,15 @@ internal static class Theme
         ("ScrollThumb", 0xFFD4D4D4, 0xFF404040),
         ("Ring", 0xFFA1A1A1, 0xFF737373),
         ("Danger", 0xFFDC2626, 0xFFF87171),
+        ("Frame", 0xFFD4D4D4, 0xFF333333),
     ];
 
-    // Over Mica: cards and the nav pills let the backdrop tint through.
-    private static readonly (string Key, uint Light, uint Dark)[] OverMica =
+    // Over Mica (light only): cards and the nav pills let the backdrop tint through.
+    private static readonly (string Key, uint Light)[] OverMica =
     [
-        ("Card", 0xE6FFFFFF, 0x0DFFFFFF),
-        ("NavActive", 0xFFFFFFFF, 0x1AFFFFFF),
-        ("NavHover", 0x99FFFFFF, 0x0DFFFFFF),
+        ("Card", 0xE6FFFFFF),
+        ("NavActive", 0xFFFFFFFF),
+        ("NavHover", 0x99FFFFFF),
     ];
 
     private static SynchronizationContext? ui;
@@ -64,6 +67,15 @@ internal static class Theme
 
     /// <summary>Mica through DWMWA_SYSTEMBACKDROP_TYPE needs Windows 11 22H2 (build 22621) or later.</summary>
     public static bool MicaSupported => !ForceSolid && Environment.OSVersion.Version.Build >= 22621;
+
+    /// <summary>Mica in light mode only. In dark mode Windows paints Mica a mid grey, so the window stays solid near-black.</summary>
+    public static bool UseMica => MicaSupported && !IsDark;
+
+    /// <summary>
+    /// Windows 10 cannot colour the title bar (DWMWA_CAPTION_COLOR needs Windows 11, build 22000), so Orchard draws its own
+    /// there (see <see cref="WindowCaption"/>). The UI preview's solid look draws it too.
+    /// </summary>
+    public static bool DrawsOwnCaption => ForceSolid || Environment.OSVersion.Version.Build < 22000;
 
     /// <summary>The taskbar's colour, which Windows sets apart from the app theme. Decides which tray icon is drawn.</summary>
     public static bool TaskbarIsLight => PersonalizeIsLight("SystemUsesLightTheme", whenMissing: false);
@@ -136,8 +148,9 @@ internal static class Theme
     }
 
     /// <summary>
-    /// Match the title bar to the window. On Windows 11 the whole window, title bar included, gets the Mica backdrop;
-    /// elsewhere the caption is painted the solid background colour. Dark caption buttons when dark, no frame line.
+    /// Match the title bar to the window. In light mode on Windows 11 the whole window, title bar included, gets the Mica
+    /// backdrop; otherwise Windows 11 paints the caption the solid background colour, and on Windows 10 the window draws its
+    /// own caption (<see cref="WindowCaption"/>). Dark caption buttons when dark, no frame line.
     /// </summary>
     public static void ApplyTitleBar(System.Windows.Window window)
     {
@@ -147,23 +160,36 @@ internal static class Theme
             return;
         }
 
-        if (MicaSupported)
+        if (UseMica)
         {
             ApplyFrame(hwnd, backgroundKey: null, caption: true);
-            if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
-            {
-                target.BackgroundColor = System.Windows.Media.Colors.Transparent;
-            }
-
-            var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
-            int mica = DwmBackdropMica;
-            _ = DwmSetWindowAttribute(hwnd, DwmSystemBackdropType, ref mica, sizeof(int));
+            SetBackdrop(hwnd, mica: true);
         }
         else
         {
+            // Turn Mica off again when Windows switched from light to dark while the window was open.
+            if (MicaSupported)
+            {
+                SetBackdrop(hwnd, mica: false);
+            }
+
             ApplyFrame(hwnd, "Bg", caption: true);
         }
+    }
+
+    private static void SetBackdrop(IntPtr hwnd, bool mica)
+    {
+        if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
+        {
+            int bg = Rgb("Bg");
+            target.BackgroundColor = mica ? System.Windows.Media.Colors.Transparent : MediaColor.FromRgb((byte)(bg >> 16), (byte)(bg >> 8), (byte)bg);
+        }
+
+        int edge = mica ? -1 : 0;
+        var margins = new Margins { Left = edge, Right = edge, Top = edge, Bottom = edge };
+        _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
+        int backdrop = mica ? DwmBackdropMica : DwmBackdropNone;
+        _ = DwmSetWindowAttribute(hwnd, DwmSystemBackdropType, ref backdrop, sizeof(int));
     }
 
     /// <summary>
@@ -239,13 +265,13 @@ internal static class Theme
     private static void ApplyBrushes(WpfApplication app)
     {
         bool dark = IsDark;
-        bool mica = MicaSupported;
+        bool mica = UseMica;
         foreach ((string key, uint light, uint darkArgb) in Palette)
         {
             uint argb = dark ? darkArgb : light;
             if (mica && Array.FindIndex(OverMica, m => m.Key == key) is int i and >= 0)
             {
-                argb = dark ? OverMica[i].Dark : OverMica[i].Light;
+                argb = OverMica[i].Light;
             }
 
             app.Resources[key] = Frozen(argb);
@@ -294,6 +320,7 @@ internal static class Theme
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private const int DwmSystemBackdropType = 38;
+    private const int DwmBackdropNone = 1;
     private const int DwmBackdropMica = 2;
     private const int DwmCornerRound = 2;
     private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
