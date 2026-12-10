@@ -74,12 +74,20 @@ internal static class Program
         }
 
         // Started by an update: let the copy that installed it exit first, so this one takes over.
-        UpdateInstaller.WaitForPreviousCopy(args);
+        bool afterUpdate = UpdateInstaller.WaitForPreviousCopy(args);
 
         bool background = args.Contains("--background", StringComparer.OrdinalIgnoreCase);
         bool elevated = ElevatedStart.IsElevated;
         string? sharedWith = elevated ? ElevatedStart.CurrentUserSid : null;
         SafeWaitHandle mutex = NamedObjects.CreateMutex(MutexName, sharedWith, out bool first);
+        for (int retry = 0; afterUpdate && !first && retry < 20; retry++)
+        {
+            // The old copy is gone but Windows may not have dropped its lock yet: give it a moment, don't hand over to it.
+            mutex.Dispose();
+            Thread.Sleep(250);
+            mutex = NamedObjects.CreateMutex(MutexName, sharedWith, out first);
+        }
+
         if (!first)
         {
             mutex.Dispose();
@@ -117,7 +125,7 @@ internal static class Program
             return 0;
         }
 
-        bool restartElevated, restartUpdated;
+        bool restartElevated;
         using (mutex)
         {
             InstallCrashHandlers();
@@ -128,14 +136,8 @@ internal static class Program
             using var app = new TrayApp(store, showEvent, quitEvent, openSettings: !background);
             Application.Run(app);
             restartElevated = app.RestartElevatedRequested;
-            restartUpdated = app.RestartUpdatedRequested;
-        }
 
-        // An update was put in place: this copy has released the mutex, start the new version.
-        if (restartUpdated)
-        {
-            UpdateInstaller.StartNewVersion();
-            return 0;
+            // "Restart to update" has already started the new version (TrayApp.RestartToUpdate), before shutting down.
         }
 
         // The settings window asked to restart as administrator: this copy has released the mutex, start the task.

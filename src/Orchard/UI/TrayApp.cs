@@ -165,9 +165,6 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         ExitThread();
     }
 
-    /// <summary>Set when an update was put in place; Program starts the new version after exit.</summary>
-    public bool RestartUpdatedRequested { get; private set; }
-
     public string UpdateStatus => updater.StatusText;
 
     public bool CanUpdate => updater.Stage != UpdateStage.NotInstalledCopy;
@@ -184,7 +181,10 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         if (updater.TryInstall())
         {
-            RestartUpdatedRequested = true;
+            // Start the new version before this copy shuts down. It waits for this process to exit and then takes the
+            // single-instance lock, so a slow or failed shutdown cannot stop it (0.3.9 crashed on exit and the 0.3.10
+            // it had installed never started).
+            UpdateInstaller.StartNewVersion();
             ExitThread();
         }
     }
