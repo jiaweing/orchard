@@ -93,9 +93,33 @@ internal static class Theme
             // The inputs come second: their focus ring is in Theme.xaml.
             app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri("/Orchard;component/UI/Theme.xaml", UriKind.Relative) });
             app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri("/Orchard;component/UI/Theme.Inputs.xaml", UriKind.Relative) });
+            if (!CulturesAvailable())
+            {
+                app.Resources["TextFont"] = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI");
+                app.Resources["DisplayFont"] = new System.Windows.Media.FontFamily("Segoe UI Variable Display, Segoe UI");
+            }
         }
 
         Watch();
+    }
+
+    /// <summary>
+    /// Inter, which ships inside Orchard, needs .NET's cultures: WPF lays out a font it loads from the app through
+    /// MS.Internal.FontCache.MajorLanguages, whose type initializer creates cultures such as "en". Without them
+    /// (globalization-invariant mode, for example DOTNET_SYSTEM_GLOBALIZATION_INVARIANT set on the PC) it fails for the
+    /// rest of the process and no text could draw, so Orchard falls back to the Windows font, which has no such need.
+    /// </summary>
+    internal static bool CulturesAvailable()
+    {
+        try
+        {
+            _ = new System.Globalization.CultureInfo("en");
+            return true;
+        }
+        catch (System.Globalization.CultureNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Follow Windows theme changes (also used by the tray menu, which is not WPF).</summary>

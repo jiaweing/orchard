@@ -26,6 +26,11 @@ public class WpfCultureTests
             // The crash as Jia Wei met it on 6 December 2026 (Orchard 0.3.1): Keyboard tab, open the drop-down.
             AssertCultureCrash(SettingsWindow.CheckDropDownsOnPage("Keyboard"));
 
+            // Inter cannot draw without cultures (WPF's MajorLanguages fails for good), so the window took the Windows font.
+            Assert.False(Theme.CulturesAvailable());
+            var font = (System.Windows.Media.FontFamily)System.Windows.Application.Current.Resources["TextFont"];
+            Assert.Equal("Segoe UI Variable Text, Segoe UI", font.Source);
+
             string note = WpfCulture.Ensure();
             Assert.Contains("does not resolve", note, StringComparison.Ordinal);
             Assert.Null(WpfCulture.CheckBindings());
