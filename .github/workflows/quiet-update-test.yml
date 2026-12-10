@@ -1,0 +1,44 @@
+name: Quiet update test
+
+# On a clean Windows machine: install an older release with its Setup, let it find the newest release, press
+# "Restart to update", and check the new version starts by itself and Settings, Apps shows it. Run it by hand after
+# each release. Public repo only (GitHub-hosted runners are free there).
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Release tag to install first
+        default: v0.4.0
+      expect:
+        description: Version it must update to
+        default: 0.5.0
+  push:
+    branches: ['test/quiet-update']
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Install the old release, update quietly, check the new one runs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from || 'v0.4.0' }}
+          EXPECT: ${{ inputs.expect || '0.5.0' }}
+        run: ./.github/scripts/quiet-update-test.ps1 -From $env:FROM -Expect $env:EXPECT -Out (Join-Path $env:RUNNER_TEMP 'shots')
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quiet-update-test
+          path: ${{ runner.temp }}/shots/
+          retention-days: 14
