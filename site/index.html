@@ -119,7 +119,7 @@
   .ow-host:not(.ow-ready) { aspect-ratio: 864 / 612; }
   .ow { position: relative; width: 864px; background: var(--o-bg); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow); transform-origin: 0 0; }
   @media (prefers-color-scheme: dark) { .ow, .owf { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), var(--shadow); } }
-  .ow-cap { height: 31px; display: flex; align-items: center; }
+  .ow-cap { height: 31px; display: flex; align-items: center; justify-content: flex-end; }
   .ow-cap > span { flex: 1; padding-left: 14px; font-size: 12px; line-height: 16px; }
   .ow-cap i { width: 46px; height: 31px; display: grid; place-items: center; }
   .ow-cap svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; }
@@ -745,7 +745,7 @@
         return '<button type="button" data-nav="' + pg[0] + '">' + icon('ow-' + pg[0]) + '<span>' + pg[1] + '</span></button>';
       }).join('');
       return '<div class="ow" role="group" aria-roledescription="window" aria-label="Orchard settings, a live recreation">' +
-        '<div class="ow-cap" aria-hidden="true"><span>Orchard</span>' +
+        '<div class="ow-cap" aria-hidden="true">' +
         '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
         '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
         '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.3.9') + '</div>' +
