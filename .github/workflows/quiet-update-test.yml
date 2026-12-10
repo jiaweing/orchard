@@ -12,7 +12,7 @@ on:
         default: v0.4.0
       expect:
         description: Version it must update to
-        default: 0.5.0
+        default: 0.5.1
   push:
     branches: ['test/quiet-update']
 
@@ -33,7 +33,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from || 'v0.4.0' }}
-          EXPECT: ${{ inputs.expect || '0.5.0' }}
+          EXPECT: ${{ inputs.expect || '0.5.1' }}
         run: ./.github/scripts/quiet-update-test.ps1 -From $env:FROM -Expect $env:EXPECT -Out (Join-Path $env:RUNNER_TEMP 'shots')
       - name: Upload screenshots and logs
         if: always()

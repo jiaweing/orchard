@@ -244,6 +244,24 @@ if ($cpl) {
     }
 }
 Shot '6-programs-and-features'
+Get-Process | Where-Object { $_.MainWindowTitle -eq 'Programs and Features' } | Stop-Process -ErrorAction SilentlyContinue
+
+# 8. The running new version's settings window in dark and light (Windows 11: solid in dark, Mica in light).
+Add-Type -Namespace OrchardTest -Name Broadcast -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
+'@
+$personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+if (-not (Test-Path $personalize)) { New-Item $personalize | Out-Null }
+foreach ($mode in 'dark', 'light') {
+    Set-ItemProperty $personalize AppsUseLightTheme ([int]($mode -eq 'light')) -Type DWord
+    Set-ItemProperty $personalize SystemUsesLightTheme ([int]($mode -eq 'light')) -Type DWord
+    $r = [IntPtr]::Zero
+    [void][OrchardTest.Broadcast]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$r)
+    Start-Sleep 2
+    Start-Process $exe
+    Start-Sleep 4
+    Shot "7-running-$mode"
+}
 
 Say '--- orchard.log (update lines)'
 if (Test-Path $log) { Copy-Item $log $Out; Get-Content $log | Where-Object { $_ -match 'Update|update' } | ForEach-Object { Write-Host $_ } }
