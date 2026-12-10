@@ -71,6 +71,8 @@ FinishedHeadingLabel=Orchard is installed
 FinishedLabelNoIcons=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
 FinishedLabel=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
 ClickFinish=Click Finish to close Setup.
+; The Welcome page's button says Install (there is no Ready page), so its last line must not say Next.
+ClickNext=Click Install to continue, or Cancel to exit Setup.
 
 [InstallDelete]
 ; Driver files from an older version: the folder is replaced as a whole, as install.ps1 and the updater do.

@@ -364,7 +364,7 @@
 
 <main id="top">
   <div class="wrap hero">
-    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Preview 0.3.11</b> Free and open source</a>
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Version 0.4.0</b> Free and open source</a>
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
@@ -723,11 +723,11 @@
     }
 
     function aboutPage() {
-      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.3.11') +
+      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.4.0') +
         p('ow-desc', 'Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.') +
         sec('Updates') +
         card(sw('updates', 'Check for updates automatically', 'Every few hours Orchard looks for a new release on GitHub, checks the download\'s SHA-256 and installs it while you are away from the PC, then restarts. Drivers are never installed this way.') +
-          p('ow-hint', 'UI preview: Orchard does not check for updates here.', ' style="margin:6px 18px 10px"')) +
+          p('ow-hint', 'Demo: Orchard does not check for updates here.', ' style="margin:6px 18px 10px"')) +
         sec('Independent project') +
         para('Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.') +
         sec('Privacy') +
@@ -748,7 +748,7 @@
         '<div class="ow-cap" aria-hidden="true">' +
         '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
         '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
-        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.3.11') + '</div>' +
+        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.4.0') + '</div>' +
         '<div class="ow-main">' + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
     }
 
@@ -827,9 +827,9 @@
       // so these changes would ask for administrator permission; the preview says so instead.
       if (k === 'globe') {
         if (v === 1) S.f24 = true;
-        result(root, 'globe', 'UI preview: nothing was changed.');
+        result(root, 'globe', 'Demo: nothing was changed.');
       }
-      if ((k === 'layout' && v !== 1) || (k === 'lock' && v !== 0)) result(root, 'globe', 'UI preview: nothing was changed.');
+      if ((k === 'layout' && v !== 1) || (k === 'lock' && v !== 0)) result(root, 'globe', 'Demo: nothing was changed.');
       if (k === 'preset' && v !== 2) Object.keys(PRESETS[v]).forEach(function (g) { S[g] = PRESETS[v][g]; });
       if (k in PRESETS[0]) S.preset = detectPreset();
       sync();
@@ -879,10 +879,10 @@
     }
 
     var DIALOGS = {
-      'globe-install': ['Install globe key driver', 'Orchard will run the globe key driver\'s install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on the USB-C cable and over Bluetooth, starting with the connection in use now.\n\nStay at the Apple keyboard and follow the window: it asks you to press Left Shift or globe on its own, and then to plug in or unplug the cable so it can set up the other connection the same way (Esc in the window skips that part). A step that is not confirmed in time undoes itself; the connection confirmed first keeps its driver.', 'Continue', 'globe', 'UI preview: nothing was installed.'],
-      'globe-remove': ['Remove globe key driver', 'Remove the globe key driver? The Magic Keyboard goes back to Windows\' own driver and globe does nothing again.', 'Remove', 'globe', 'UI preview: nothing was removed.'],
-      'trackpad-install': ['Install trackpad driver', 'Orchard will download the MagicTrackpad2ForWindows driver (about 60 MB, GPL-2.0) from its official GitHub release, check its pinned SHA-256 and Microsoft signature, and install it. Windows will ask for administrator permission.\n\nRemove other trackpad drivers or utilities (Magic Utilities, Trackpad++, Apple\'s driver) first.', 'Continue', 'driver', 'UI preview: nothing was installed.'],
-      'trackpad-remove': ['Remove trackpad driver', 'Remove the Magic Trackpad driver that Orchard installed? The trackpad goes back to working as a basic mouse.', 'Remove', 'driver', 'UI preview: nothing was removed.']
+      'globe-install': ['Install globe key driver', 'Orchard will run the globe key driver\'s install script as administrator. It signs the driver for this PC only and installs it for the Magic Keyboard on the USB-C cable and over Bluetooth, starting with the connection in use now.\n\nStay at the Apple keyboard and follow the window: it asks you to press Left Shift or globe on its own, and then to plug in or unplug the cable so it can set up the other connection the same way (Esc in the window skips that part). A step that is not confirmed in time undoes itself; the connection confirmed first keeps its driver.', 'Continue', 'globe', 'Demo: nothing was installed.'],
+      'globe-remove': ['Remove globe key driver', 'Remove the globe key driver? The Magic Keyboard goes back to Windows\' own driver and globe does nothing again.', 'Remove', 'globe', 'Demo: nothing was removed.'],
+      'trackpad-install': ['Install trackpad driver', 'Orchard will download the MagicTrackpad2ForWindows driver (about 60 MB, GPL-2.0) from its official GitHub release, check its pinned SHA-256 and Microsoft signature, and install it. Windows will ask for administrator permission.\n\nRemove other trackpad drivers or utilities (Magic Utilities, Trackpad++, Apple\'s driver) first.', 'Continue', 'driver', 'Demo: nothing was installed.'],
+      'trackpad-remove': ['Remove trackpad driver', 'Remove the Magic Trackpad driver that Orchard installed? The trackpad goes back to working as a basic mouse.', 'Remove', 'driver', 'Demo: nothing was removed.']
     };
 
     function act(name, root) {
@@ -898,9 +898,9 @@
       } else if (name === 'resume') {
         set('paused', false, root);
       } else if (name === 'driver-save') {
-        result(root, 'driver', 'UI preview: nothing was changed.');
+        result(root, 'driver', 'Demo: nothing was changed.');
       } else if (name === 'apply') {
-        result(root, 'trackpad', 'UI preview: nothing was changed.');
+        result(root, 'trackpad', 'Demo: nothing was changed.');
       } else if (name === 'open-settings') {
         var hero = document.querySelector('.ow');
         show(hero, 'devices');

@@ -65,11 +65,11 @@ if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
   throw "Directory.Build.props has no valid <Version> (found '$version')."
 }
 $tag = "v$version"
-# 0.x releases are titled "(preview)" but published as normal releases, so GitHub marks the newest one Latest and
-# releases/latest/download/Orchard-Setup.exe (the site's download button) always gets it. Only -suffix versions are
-# GitHub pre-releases.
-$preview = $version.StartsWith('0.') -or $version.Contains('-')
+# Releases are full releases from 0.4.0 on: GitHub marks the newest one Latest, so
+# releases/latest/download/Orchard-Setup.exe (the site's download button) always gets it. Only -suffix versions
+# (0.5.0-rc.1) are previews: titled "(preview)" and published as GitHub pre-releases, which Latest skips.
 $prerelease = $version.Contains('-')
+$preview = $prerelease
 if ($isCI -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
   throw "Tag $($env:GITHUB_REF_NAME) does not match Directory.Build.props version $version. Bump the version or fix the tag."
 }

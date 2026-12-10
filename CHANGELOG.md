@@ -3,6 +3,17 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.4.0] - 2026-12-10
+
+Orchard is out of preview. The installer, quiet updates, the globe key driver and the battery panel have all been in daily use, so from this version on every release is a full release.
+
+- No more "preview": release titles, the site and the demo on it now say Orchard and its version, nothing else. Versions with a suffix (for example 0.5.0-rc.1) are the only previews from here on.
+- Setup: the Welcome page's last line says "Click Install to continue", like its button. It said "Click Next".
+
+Install: download Orchard-Setup.exe and open it. If Windows SmartScreen says it protected your PC, click More info, then Run anyway (Orchard is not code signed). Installed copies of 0.3.9 and later update to this version by themselves.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.11] - 2026-12-10
 
 Preview build. Updates always finish: the new version starts even when the old one has trouble closing.
