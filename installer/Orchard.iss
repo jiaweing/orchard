@@ -66,11 +66,13 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 WelcomeLabel1=Install Orchard
-WelcomeLabel2=Orchard makes Apple keyboards, trackpads and the Magic Mouse work properly on Windows.%n%nIt installs for you only and needs no administrator rights. If Orchard is running, Setup closes it first.
+WelcomeLabel2=Orchard makes Apple keyboards, trackpads and the Magic Mouse work properly on Windows.
 FinishedHeadingLabel=Orchard is installed
-FinishedLabelNoIcons=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
-FinishedLabel=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
-ClickFinish=Click Finish to close Setup.
+FinishedLabelNoIcons=Orchard is in the tray, next to the clock.
+FinishedLabel=Orchard is in the tray, next to the clock.
+ClickFinish=
+; The Welcome page's button says Install (there is no Ready page), so its last line must not say Next.
+ClickNext=Click Install to continue, or Cancel to exit Setup.
 
 [InstallDelete]
 ; Driver files from an older version: the folder is replaced as a whole, as install.ps1 and the updater do.
@@ -78,6 +80,9 @@ Type: filesandordirs; Name: "{app}\drivers\keyboard"
 Type: files; Name: "{app}\Orchard.exe.old"
 
 [Files]
+; The keyboard at the foot of the Installing page (progress-bar.iss). Setup reads them from itself, never installs them;
+; stored uncompressed so reading one does not unpack the solid archive in front of it.
+Source: "images\keys-*.png"; Flags: dontcopy nocompression
 #ifdef StageArm64
 Source: "{#StageArm64}\Orchard.exe"; DestDir: "{app}"; Check: IsArm64; Flags: ignoreversion
 Source: "{#StageArm64}\drivers\keyboard\*"; DestDir: "{app}\drivers\keyboard"; Check: IsArm64; Flags: ignoreversion recursesubdirs createallsubdirs

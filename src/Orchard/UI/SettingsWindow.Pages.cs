@@ -62,7 +62,7 @@ internal sealed partial class SettingsWindow
             "Apple keyboards, trackpads and mice connected to this PC.",
             header,
             CardAround(deviceList),
-            Note("Pair a device in Windows Settings > Bluetooth & devices > Add device, or connect it with a USB cable. It appears here automatically."),
+            Note("Pair it in Windows Settings > Bluetooth & devices, or plug it in."),
             Section("General"),
             Card(
                 StartRows(),
@@ -161,7 +161,7 @@ internal sealed partial class SettingsWindow
              (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
             () => S.Keyboard.ModifierLayout, v => { S.Keyboard.ModifierLayout = v; _ = SetDriverModifierLayoutAsync(v); }, 380))),
-        Note("Changes apply only to keys typed on an Apple keyboard, and only while Orchard is not paused. With the globe key driver installed on the Magic Keyboard with USB-C, the driver swaps the keys itself: Windows gets real key presses, so apps that ignore Orchard's keys see them too, and the swap stays while Orchard is paused. Changing the layout then asks for administrator permission."),
+        Note("Applies to Apple keyboards while Orchard runs. With the globe key driver, the driver swaps the keys, so it works in every app, even when paused. Changing the layout then needs admin permission."),
 
         Section("Globe key"),
         Card(globe, Row("Globe key acts as", "Fn layer sends F24, which Orchard turns into Fn.", globeMapping)),
@@ -377,9 +377,9 @@ internal sealed partial class SettingsWindow
             Section("Magic Mouse"),
             CardAround(status),
             Section("Supported"),
-            Card(Paragraph("Pointer movement, left and right click, and the battery level (read from the mouse's battery report).")),
+            Card(Paragraph("Pointer, left and right click, battery level.")),
             Section("Not supported"),
-            Card(Paragraph("Scrolling, swipes and middle click. The mouse only sends touch data after a mode switch that Windows does not allow from an app, so they need a signed kernel filter driver. Orchard only installs what runs on a normal Windows setup, so it leaves them out.")));
+            Card(Paragraph("Scrolling, swipes and middle click.")));
     }
 
     private FrameworkElement DiagnosticsPage()
@@ -444,11 +444,11 @@ internal sealed partial class SettingsWindow
         stack.Children.Add(Section("Updates"));
         stack.Children.Add(UpdatesCard());
         stack.Children.Add(Section("Independent project"));
-        stack.Children.Add(Card(Paragraph("Orchard is an independent project. It is not affiliated with, endorsed by or sponsored by Apple Inc. or by the makers of Magic Utilities. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.")));
+        stack.Children.Add(Card(Paragraph("Not affiliated with Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.")));
         stack.Children.Add(Section("Privacy"));
-        stack.Children.Add(Card(Paragraph("No telemetry and no account. Orchard goes online for two things only. With \"Check for updates automatically\" on (or when you press Check now), it asks GitHub for the list of Orchard releases at most every few hours and downloads a newer one from github.com/jiaweing/orchard; that request carries nothing about you or your devices beyond what any web request does (your IP address, and Orchard's version). And it downloads the trackpad driver when you choose to install it. Settings are stored in " + app.SettingsPathText + ".")));
+        stack.Children.Add(Card(Paragraph("No telemetry, no account. Orchard only goes online to check GitHub for updates and to download the trackpad driver when you install it. Settings are in " + app.SettingsPathText + ".")));
         stack.Children.Add(Section("Trackpad driver"));
-        stack.Children.Add(Card(Paragraph("Magic Trackpad gestures use the MagicTrackpad2ForWindows driver by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Orchard downloads it from the project's official release only when you choose to install it, checks its pinned SHA-256 and Microsoft signature, and never includes it.")));
+        stack.Children.Add(Card(Paragraph("MagicTrackpad2ForWindows by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo's mac-precision-touchpad). Downloaded from its official release when you install it, and checked before use.")));
         stack.Children.Add(Section("Links"));
         stack.Children.Add(CardAround(links));
 
@@ -492,7 +492,7 @@ internal sealed partial class SettingsWindow
         return Card(
             Check(
                 "Check for updates automatically",
-                "Every few hours Orchard looks for a new release on GitHub, checks the download's SHA-256 and installs it while you are away from the PC, then restarts. Drivers are never installed this way.",
+                "Installs new releases from GitHub while you are away, then restarts. Drivers are not updated this way.",
                 () => S.CheckForUpdates,
                 v => S.CheckForUpdates = v),
             panel);

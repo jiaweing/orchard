@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.4.0] - 2026-12-10
+
+Orchard is out of preview. Every release from here on is a full release.
+
+- Setup: a fading Magic Keyboard under the progress bar, and smooth round ends on the bar.
+- Setup: the Welcome page says "Click Install to continue", like its button.
+- Site: the same keyboard in the closing card. Shorter text on the site, in the README and in Setup.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.3.11] - 2026-12-10
 
 Preview build. Updates always finish: the new version starts even when the old one has trouble closing.
