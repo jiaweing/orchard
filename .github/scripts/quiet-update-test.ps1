@@ -104,7 +104,9 @@ if ($want -and $want -ne $have) { throw "Orchard-Setup.exe for $From does not ma
 Unblock-File $setup
 Say "installing $From with Setup ($have)"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Out\setup-$From.log" -PassThru -Wait
+# Not -Wait: in PowerShell 7 it also waits for everything Setup starts, and Setup leaves Orchard running.
+$p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Out\setup-$From.log" -PassThru
+if (-not $p.WaitForExit(180000)) { throw 'Setup did not finish within 3 minutes' }
 Say "Setup exit $($p.ExitCode) after $([int]$sw.Elapsed.TotalSeconds) s"
 if ($p.ExitCode -ne 0) { throw "Setup failed with exit code $($p.ExitCode)" }
 $oldVersion = (Get-Item $exe).VersionInfo.ProductVersion
