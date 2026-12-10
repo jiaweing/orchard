@@ -137,13 +137,7 @@ internal static class Program
             Application.Run(app);
             restartElevated = app.RestartElevatedRequested;
 
-            // An update was put in place: start the new version now, before this copy shuts down. It waits for this
-            // process to exit and then takes the single-instance lock, so a slow or failed shutdown here cannot stop it
-            // (0.3.9 crashed on exit and the 0.3.10 it had installed never started).
-            if (app.RestartUpdatedRequested)
-            {
-                UpdateInstaller.StartNewVersion();
-            }
+            // "Restart to update" has already started the new version (TrayApp.RestartToUpdate), before shutting down.
         }
 
         // The settings window asked to restart as administrator: this copy has released the mutex, start the task.
