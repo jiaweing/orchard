@@ -5,14 +5,15 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [0.4.0] - 2026-12-10
 
-Orchard is out of preview. The installer, quiet updates, the globe key driver and the battery panel have all been in daily use, so from this version on every release is a full release.
+Orchard is out of preview. Every release from here on is a full release.
 
-- No more "preview": release titles, the site and the demo on it now say Orchard and its version, nothing else. Versions with a suffix (for example 0.5.0-rc.1) are the only previews from here on.
-- Setup: the Welcome page's last line says "Click Install to continue", like its button. It said "Click Next".
+- Setup: a fading Magic Keyboard under the progress bar, and smooth round ends on the bar.
+- Setup: the Welcome page says "Click Install to continue", like its button.
+- Site: the same keyboard in the closing card. Shorter text on the site, in the README and in Setup.
 
-Install: download Orchard-Setup.exe and open it. If Windows SmartScreen says it protected your PC, click More info, then Run anyway (Orchard is not code signed). Installed copies of 0.3.9 and later update to this version by themselves.
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
 
-Not affiliated with Apple Inc. or with Magic Utilities.
+Not affiliated with Apple Inc.
 
 ## [0.3.11] - 2026-12-10
 

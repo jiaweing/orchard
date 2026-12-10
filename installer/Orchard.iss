@@ -66,11 +66,11 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 WelcomeLabel1=Install Orchard
-WelcomeLabel2=Orchard makes Apple keyboards, trackpads and the Magic Mouse work properly on Windows.%n%nIt installs for you only and needs no administrator rights. If Orchard is running, Setup closes it first.
+WelcomeLabel2=Orchard makes Apple keyboards, trackpads and the Magic Mouse work properly on Windows.
 FinishedHeadingLabel=Orchard is installed
-FinishedLabelNoIcons=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
-FinishedLabel=Orchard is ready. It lives in the system tray, next to the clock, and starts when you sign in (you can turn that off in its settings).
-ClickFinish=Click Finish to close Setup.
+FinishedLabelNoIcons=Orchard is in the tray, next to the clock.
+FinishedLabel=Orchard is in the tray, next to the clock.
+ClickFinish=
 ; The Welcome page's button says Install (there is no Ready page), so its last line must not say Next.
 ClickNext=Click Install to continue, or Cancel to exit Setup.
 
