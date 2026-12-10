@@ -1,7 +1,5 @@
 # How Orchard uses drivers
 
-Full research, sources and signing costs: [driver-research.md](driver-research.md).
-
 ## Magic Trackpad: MagicTrackpad2ForWindows (installed on request, never bundled)
 
 - Driver: [vitoplantamura/MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows)
@@ -44,15 +42,13 @@ Order: Apple HID report 0x90 (vendor collection FF00:0014) → the driver (USB n
 device `\\.\AmtPtpControlDeviceUm`, IOCTL 0x222004 returning a ULONG) → the Bluetooth battery device
 property, which v2.3 fills for Bluetooth.
 
-## Magic Mouse: experimental filter, not offered in the app
+## Magic Mouse: USB driver, not offered in the app
 
-Scrolling and gestures need a kernel lower filter under the Bluetooth HID driver: user mode cannot send
-the `F1 02 01` mode switch or read the oversized touch reports. The skeleton is in
-[`drivers/magicmouse/kmdf-filter`](../drivers/magicmouse/kmdf-filter) (not compiled, not built in CI,
-test-signing only). The user-mode frame parser and IOCTL mirror are in `src/Orchard.MagicMouse.Protocol`
-(14 unit tests). The Mouse tab says plainly: pointer, clicks and battery work; scrolling needs a driver
-that is not signed yet. The suggested route to a signature is upstreaming the filter to
-MagicTrackpad2ForWindows (see driver-research.md section 4).
+[`drivers/magicmouse`](../drivers/magicmouse) is a user-mode (UMDF 2) driver that adds touch scrolling,
+middle click and Back/Forward when the mouse is on a USB cable. It installs by script, signed per PC like
+the globe key driver; the app does not offer it yet. Over Bluetooth, user mode cannot send the `F1 02 01`
+mode switch or read the oversized touch reports, so that needs a Microsoft-signed kernel filter. Details:
+[magic-mouse-driver.md](magic-mouse-driver.md).
 
 ## Magic Keyboard Fn
 

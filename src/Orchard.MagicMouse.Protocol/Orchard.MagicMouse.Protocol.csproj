@@ -2,9 +2,8 @@
 
   <!--
     Magic Mouse protocol for the app side: the report parser (kept in step with the C parser in
-    drivers/magicmouse/src/MagicMouseCore.c through the shared vectors in drivers/magicmouse/tests),
-    the mode-switch bytes, the settings of the Orchard Magic Mouse driver (MagicMouseDriverSettings),
-    and the IOCTL mirror of the experimental KMDF filter. Plain C#, no dependencies.
+    drivers/magicmouse/src/MagicMouseCore.c through the shared vectors in drivers/magicmouse/tests)
+    and the settings of the Orchard Magic Mouse driver (MagicMouseDriverSettings). Plain C#, no dependencies.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

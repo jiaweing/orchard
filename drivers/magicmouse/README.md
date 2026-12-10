@@ -16,7 +16,6 @@ Not yet run on a real mouse.
 | `Install-OrchardMagicMouseDriver.ps1`, `Uninstall-OrchardMagicMouseDriver.ps1`, `OrchardMagicMouseSetup.cs` | Per-PC signing install with auto-revert unless you scroll on the mouse, safety task, uninstall |
 | `tests/` | C unit and fuzz tests, shared report vectors (also run by the C# tests), setup-script tests |
 | `build.ps1` | Developer build (`-Test`, `-UpdatePrebuilt`, `-LockFile`) |
-| `kmdf-filter/` | Older **experimental** KMDF lower-filter skeleton for Bluetooth: not compiled, not signed, could only load in Test Mode. Kept as the starting point if a Microsoft-signed kernel filter ever becomes possible ([kmdf-filter/BUILD-NOTES.md](kmdf-filter/BUILD-NOTES.md), [docs/driver-research.md](../../docs/driver-research.md) sections 3-4) |
 
 Written from Microsoft documentation and the byte formats documented in Linux `hid-magicmouse.c`; no
 code from GPL or unlicensed projects. MIT, like the rest of Orchard.

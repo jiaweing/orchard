@@ -12,3 +12,32 @@ TestResults/
 
 # Keyboard driver build output (drivers/keyboard/build.ps1); the shipped DLL is in drivers/keyboard/prebuilt
 drivers/keyboard/out/
+
+# Node packages for tools/logo (bun install); bun.lock is committed
+node_modules/
+
+# Logs, temp files and merge leftovers
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+coverage/
+
+# Agent tool folders, scratch notes and report dumps (real docs live in docs/)
+.claude/
+.agents/
+.codex/
+.cursor/
+.windsurf/
+CLAUDE.md
+AGENTS.md
+/*PLAN*.md
+/*HANDOFF*.md
+/*NOTES*.md
+/*STATUS*.md
+/*REPORT*.md
+/*-report.md
+/TRAIN.md
+/WAVE*.md
+/FINDINGS*.md

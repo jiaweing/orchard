@@ -21,7 +21,7 @@ public enum HapticLevel
 /// through the driver's documented interface: DWORD values under the driver's Parameters keys, then a
 /// reload request. Value names, defaults and the click-strength encodings are interface facts taken from
 /// the driver's own control panel (AmtPtpControlPanel.WinUI3/SettingsService.cs, MainWindow.xaml.cs);
-/// no driver code is used. See docs/driver-research.md.
+/// no driver code is used. See docs/driver-integration.md.
 /// </summary>
 public sealed record TrackpadDriverSettings
 {

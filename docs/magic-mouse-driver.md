@@ -143,10 +143,9 @@ sit, and why each one fails:
 solution found does exactly that: Apple's Boot Camp `applewirelessmouse.sys`, Magic Utilities, and the
 test-signed KMDF projects. A kernel driver loads with Secure Boot on only if Microsoft has signed it
 (attestation, which needs an EV certificate). The per-PC self-signed certificate approved for Orchard
-works for user-mode drivers only. So it was not attempted here. The experimental
-`drivers/magicmouse/kmdf-filter/` skeleton plus `MagicMouseCore.c` (kernel-safe) is the starting point
-if that changes. Upstreaming to MagicTrackpad2ForWindows, whose maintainer already signs drivers, is
-the free route; see [driver-research.md](driver-research.md) section 4.
+works for user-mode drivers only. So it was not attempted here. `MagicMouseCore.c` is kernel-safe, so
+it can go into a kernel filter if that changes. Upstreaming to MagicTrackpad2ForWindows, whose
+maintainer already signs drivers, is the free route.
 
 ## Prior art (how others do it)
 

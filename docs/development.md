@@ -39,11 +39,13 @@ light and dark.
 - `src/Orchard`: the tray app. Keyboard hook, Raw Input, SendInput, device scan, battery (HID, Bluetooth, the
   trackpad driver and the keyboard's WinUSB interface), brightness, touchpad settings, autostart and the
   admin logon task, the WPF settings window and the battery panel.
-- `src/Orchard.MagicMouse.Protocol`: Magic Mouse touch report parser and the experimental filter's protocol.
+- `src/Orchard.MagicMouse.Protocol`: Magic Mouse touch report parser (checked against the driver's shared
+  report vectors) and the Magic Mouse driver's settings.
 - `tests/`: xUnit tests.
 - `drivers/trackpad`: scripts that download, verify and install or remove the trackpad driver.
 - `drivers/keyboard`: the globe key driver for the Magic Keyboard with USB-C. See [keyboard-driver.md](keyboard-driver.md).
-- `drivers/magicmouse`: experimental KMDF filter skeleton (not built, not signed).
+- `drivers/magicmouse`: the Magic Mouse driver for USB (touch scrolling, middle click, Back/Forward). See
+  [magic-mouse-driver.md](magic-mouse-driver.md).
 - `assets/brand`, `tools/logo`: the logo and the script that makes the icons from it.
 - `site/brand`: the brand kit page of the website (logo files, colours, fonts, usage notes). Its logo files and
   the zip are made by `bun tools/logo/make-brand-kit.ts`; run it again after any change to the logo.

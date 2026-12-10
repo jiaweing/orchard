@@ -99,21 +99,7 @@ if (import.meta.main) {
 	// 3. Exe icon, 16 to 256, with clear space (copy to src/Orchard/Assets/orchard.ico)
 	writeFileSync(`${out}/orchard.ico`, await pngToIco(APP_ICON_SIZES.map((s) => png(appIcon(s)))));
 
-	// 4. README header, light and dark. Static Segoe UI cuts: resvg does not apply variable font weights.
-	const hf = { fontFiles: ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/segoeui.ttf"], loadSystemFonts: false, defaultFontFamily: "Segoe UI" };
-	const title = (fill: string, x = 0) => `<text x="${x}" y="150" font-family="Segoe UI Semibold" font-weight="600" font-size="104" letter-spacing="-3" fill="${fill}">Orchard</text>`;
-	const tw = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300">${title("#000")}</svg>`, { font: hf }).getBBox()!;
-	for (const [name, bg, fg, sub] of [["light", "#f4f4f5", INK, "#71717a"], ["dark", "#18181b", PAPER, "#a1a1aa"]] as const) {
-		const W = 1280, H = 400, M = 132, gap = 40;
-		const x0 = (W - (M + gap + tw.width)) / 2;
-		const s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" rx="32" fill="${bg}"/>
-<path fill="${fg}" fill-rule="evenodd" d="${mark(x0 + M / 2, 168, M, 48, 12, 0.426)}"/>
-<g transform="translate(${n(x0 + M + gap - tw.x)} ${n(168 - (tw.y + tw.height / 2))})">${title(fg)}</g>
-<text x="${W / 2}" y="318" text-anchor="middle" font-family="Segoe UI" font-size="28" fill="${sub}">Magic Keyboard, Trackpad and Mouse support for Windows. Free and open source.</text></svg>`;
-		writeFileSync(`${out}/readme-header-${name}.png`, Buffer.from(new Resvg(s, { font: hf }).render().asPng()));
-	}
-
-	// 5. Proof sheet: every tray size and every ico size, enlarged with hard pixels, on light and dark.
+	// 4. Proof sheet: every tray size and every ico size, enlarged with hard pixels, on light and dark.
 	const uri = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
 	let body = "", y = 30;
 	for (const [bar, fg] of [["#f3f3f3", INK], ["#202020", PAPER]]) {

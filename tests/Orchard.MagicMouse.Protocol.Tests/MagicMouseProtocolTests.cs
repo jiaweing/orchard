@@ -9,9 +9,6 @@ internal static class Check
         Assert.True(EqualityComparer<T>.Default.Equals(expected, actual), $"{what} expected <{expected}> but was <{actual}>");
 
     public static void True(bool condition, string what) => Assert.True(condition, what);
-
-    public static void Bytes(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, string what) =>
-        Assert.True(expected.SequenceEqual(actual), $"{what} expected {Convert.ToHexString(expected)} but was {Convert.ToHexString(actual)}");
 }
 /// <summary>
 /// Sample reports are built by hand from the byte layout documented in Linux
@@ -180,47 +177,5 @@ public class MagicMouseProtocolTests
         Check.True(r.RightButton && !r.LeftButton, "right button");
         Check.Equal(1, r.Touches.Count, "touch count");
         Check.Equal(500, r.Touches[0].Y, "touch y");
-    }
-
-    [Fact]
-    public static void BuildsBluetoothEnableCommand()
-    {
-        var packet = MagicMouseCommands.BuildBluetoothSetFeature(MagicMouseCommands.EnableMultitouchMouse2);
-        Check.Bytes([0x53, 0xF1, 0x02, 0x01], packet, "MM2 enable on control channel");
-
-        var mm1 = MagicMouseCommands.BuildBluetoothSetFeature(MagicMouseCommands.EnableMultitouchFor(AppleIds.MagicMouse1));
-        Check.Bytes([0x53, 0xD7, 0x01], mm1, "MM1 enable on control channel");
-
-        Check.Bytes(MagicMouseCommands.EnableMultitouchMouse2,
-            MagicMouseCommands.EnableMultitouchFor(AppleIds.MagicMouseUsbC), "USB-C model uses the MM2 command");
-        Check.True(MagicMouseCommands.EnableMultitouchFor(AppleIds.MagicTrackpad2).IsEmpty, "not a mouse");
-    }
-
-    [Fact]
-    public static void IoctlCodesMatchPublicH()
-    {
-        // Values computed by hand from CTL_CODE(0x8000, fn, METHOD_BUFFERED, access).
-        Check.Equal(0x80006000u, FilterProtocol.IoctlGetVersion, "GET_VERSION");
-        Check.Equal(0x80006004u, FilterProtocol.IoctlReadFrames, "READ_FRAMES");
-        Check.Equal(0x8000A008u, FilterProtocol.IoctlSetMultitouch, "SET_MULTITOUCH");
-        Check.Equal(0x8000600Cu, FilterProtocol.IoctlGetDevices, "GET_DEVICES");
-    }
-
-    [Fact]
-    public static void FilterFramesRoundTripAndFeedTheParser()
-    {
-        byte[] report = [.. Mouse2Header, .. TouchA, .. TouchB];
-        var a = new FilterFrame(0, 123456789UL, AppleIds.MagicMouseUsbC, 0, report);
-        var b = new FilterFrame(1, 123456999UL, AppleIds.MagicMouse2, FilterProtocol.FrameFlagFramesDroppedBefore, Mouse2Header[..8]);
-        byte[] buffer = [.. a.ToBytes(), .. b.ToBytes()];
-        Check.Equal(320, buffer.Length, "two frames");
-
-        var frames = FilterFrame.ParseMany(buffer);
-        Check.Equal(2, frames.Count, "frame count");
-        Check.Equal(AppleIds.MagicMouseUsbC, frames[0].ProductId, "product");
-        Check.Equal(123456789UL, frames[0].InterruptTime100ns, "time");
-        Check.Equal(FilterProtocol.FrameFlagFramesDroppedBefore, frames[1].Flags, "flags");
-        Check.True(MagicMouseReportParser.TryParse(frames[0].Data, out var r), "frame data parses");
-        Check.Equal(2, r!.Touches.Count, "touches via frame");
     }
 }
