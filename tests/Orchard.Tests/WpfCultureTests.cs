@@ -21,14 +21,15 @@ public class WpfCultureTests
         {
             Assert.Throws<CultureNotFoundException>(() => new CultureInfo("en-US")); // really no cultures here
 
-            string? before = WpfCulture.CheckBindings();
-            Assert.NotNull(before);
-            Assert.Contains("Cannot find non-neutral culture related to 'en-us'", before, StringComparison.Ordinal);
+            AssertCultureCrash(WpfCulture.CheckBindings());
 
             // The crash as Jia Wei met it on 6 December 2026 (Orchard 0.3.1): Keyboard tab, open the drop-down.
-            string? keyboardTabBefore = SettingsWindow.CheckDropDownsOnPage("Keyboard");
-            Assert.NotNull(keyboardTabBefore);
-            Assert.Contains("Cannot find non-neutral culture related to 'en-us'", keyboardTabBefore, StringComparison.Ordinal);
+            AssertCultureCrash(SettingsWindow.CheckDropDownsOnPage("Keyboard"));
+
+            // Inter cannot draw without cultures (WPF's MajorLanguages fails for good), so the window took the Windows font.
+            Assert.False(Theme.CulturesAvailable());
+            var font = (System.Windows.Media.FontFamily)System.Windows.Application.Current.Resources["TextFont"];
+            Assert.Equal("Segoe UI Variable Text, Segoe UI", font.Source);
 
             string note = WpfCulture.Ensure();
             Assert.Contains("does not resolve", note, StringComparison.Ordinal);
@@ -39,6 +40,13 @@ public class WpfCultureTests
             Assert.Null(SettingsWindow.CheckDropDownsOnPage("Keyboard"));
             Assert.Null(SettingsWindow.CheckDropDownsOnPage("Trackpad"));
         });
+    }
+
+    // Prints the whole failure when it is a different one (Assert.Contains cuts the text at 40 characters).
+    private static void AssertCultureCrash(string? failure)
+    {
+        Assert.NotNull(failure);
+        Assert.True(failure.Contains("Cannot find non-neutral culture related to 'en-us'", StringComparison.Ordinal), "Expected the culture crash, got: " + failure);
     }
 
     [Fact]

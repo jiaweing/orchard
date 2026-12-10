@@ -40,9 +40,9 @@ internal sealed class BatteryFlyout : TrayCard
         this.stayOpen = stayOpen;
 
         // Header: the mark and the name, and "Paused" when Orchard is paused.
-        TextBlock pausedText = Styled("Paused", "Hint");
+        var pausedText = new TextBlock { Text = "Paused", FontSize = 12, LineHeight = 16, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center };
         pausedText.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-        paused = new Border { CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 2, 10, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = pausedText };
+        paused = new Border { Height = 22, CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 0, 10, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = pausedText };
         paused.SetResourceReference(Border.BackgroundProperty, "Tile");
         var header = new Grid { Margin = new Thickness(12, 8, 12, 8) };
         header.Children.Add(Brand("Orchard"));
@@ -166,7 +166,7 @@ internal sealed class BatteryFlyout : TrayCard
             AppleDeviceKind.Mouse => IconMouse,
             _ => IconKeyboard,
         };
-        var tile = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Child = Glyph(icon, 19, fill: false, "Fg") };
+        var tile = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Child = Glyph(icon, 19, fill: false, "Fg") };
         tile.SetResourceReference(Border.BackgroundProperty, "Tile");
         Grid.SetRowSpan(tile, 3);
         grid.Children.Add(tile);
@@ -208,17 +208,17 @@ internal sealed class BatteryFlyout : TrayCard
         Grid.SetColumn(level, 2);
         grid.Children.Add(level);
 
-        // Bar: a soft track, filled to the level. Empty when the device reports no level.
-        var track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 7, 0, 6) };
+        // Bar: a 6 high pill, filled to the level. Empty when the device reports no level.
+        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 6, 0, 5) };
         track.SetResourceReference(Border.BackgroundProperty, "SwitchOff");
-        var fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
-        fill.SetResourceReference(Border.BackgroundProperty, low ? "Danger" : "Fg");
+        var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left };
+        fill.SetResourceReference(Border.BackgroundProperty, low ? "Danger" : "Primary");
         var bar = new Grid();
         bar.Children.Add(track);
         bar.Children.Add(fill);
         fill.Margin = track.Margin;
         int value = Math.Clamp(battery?.Percent ?? 0, 0, 100);
-        bar.SizeChanged += (_, _) => fill.Width = value == 0 ? 0 : Math.Max(4, bar.ActualWidth * value / 100);
+        bar.SizeChanged += (_, _) => fill.Width = value == 0 ? 0 : Math.Max(6, bar.ActualWidth * value / 100);
         Grid.SetRow(bar, 1);
         Grid.SetColumn(bar, 1);
         Grid.SetColumnSpan(bar, 2);

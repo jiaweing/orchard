@@ -3,6 +3,20 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.0] - 2026-12-10
+
+A new look for Orchard: softer, rounder and easier to read, in light and dark.
+
+- Settings: on Windows 11 the window has the frosted Mica backdrop that tints with your wallpaper. Windows 10 gets a plain light or dark grey.
+- Settings: neutral greys, rounder cards with a faint shadow in light, full pill buttons, menus and sidebar items, and the Inter font inside the app.
+- Switches and sliders: a long oval thumb that stretches a little while you hold it and springs back when you let go.
+- Battery panel and the "Restart to update" card: rounder corners, thicker battery bars, the same colours as the settings window.
+- Tray menu: the same colours as the new popups.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.4.0] - 2026-12-10
 
 Orchard is out of preview. Every release from here on is a full release.

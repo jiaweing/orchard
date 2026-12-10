@@ -39,7 +39,7 @@ internal sealed partial class SettingsWindow
         }
         catch (Exception ex)
         {
-            return ex.GetType().Name + ": " + ex.Message;
+            return Describe(ex);
         }
         finally
         {
@@ -124,11 +124,24 @@ internal sealed partial class SettingsWindow
             }
             catch (Exception ex)
             {
-                return $"{name} on the {pageName} tab: {ex.GetType().Name}: {ex.Message}";
+                return $"{name} on the {pageName} tab: {Describe(ex)}";
             }
         }
 
         return null;
+    }
+
+    // The whole chain, so a wrapper (a XAML parse error, a failed type initializer) still names the real cause.
+    private static string Describe(Exception ex)
+    {
+        var parts = new List<string>();
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            string type = e is TypeInitializationException t ? $"{e.GetType().Name} ({t.TypeName})" : e.GetType().Name;
+            parts.Add(type + ": " + e.Message);
+        }
+
+        return string.Join(" <- ", parts);
     }
 
     // Let the dispatcher run everything queued so far (layout, Loaded, the drop-down's own work).
