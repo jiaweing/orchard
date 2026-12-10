@@ -102,9 +102,12 @@ New-Item -ItemType Directory -Force $dl | Out-Null
 gh release download $From --repo jiaweing/orchard --pattern 'Orchard-Setup.exe' --pattern 'SHA256SUMS.txt' --dir $dl --clobber
 if ($LASTEXITCODE -ne 0) { throw "could not download $From" }
 $setup = Join-Path $dl 'Orchard-Setup.exe'
-$want = (Get-Content (Join-Path $dl 'SHA256SUMS.txt') | Where-Object { $_ -match 'Orchard-Setup\.exe' }) -replace '\s.*$', ''
+$lines = @(Get-Content (Join-Path $dl 'SHA256SUMS.txt') | Where-Object { $_ -match '^[0-9a-f]{64}\s+\*?(.*[/\\])?Orchard-Setup\.exe\s*$' })
+# A missing or repeated line is a failure, never a skipped check.
+if ($lines.Count -ne 1) { throw "SHA256SUMS.txt for $From has $($lines.Count) lines for Orchard-Setup.exe, expected 1" }
+$want = $lines[0].Substring(0, 64)
 $have = (Get-FileHash $setup -Algorithm SHA256).Hash
-if ($want -and $want -ne $have) { throw "Orchard-Setup.exe for $From does not match SHA256SUMS.txt" }
+if ($want -ne $have) { throw "Orchard-Setup.exe for $From does not match SHA256SUMS.txt" }
 Unblock-File $setup
 Say "installing $From with Setup ($have)"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()

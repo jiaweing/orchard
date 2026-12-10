@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: Install the old release, update quietly, check the new one runs
         shell: pwsh
         env:
