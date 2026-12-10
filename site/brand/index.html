@@ -7,7 +7,7 @@
 <meta name="description" content="The Orchard logo as SVG and PNG, the app icon, brand colours, fonts and short notes on how to use them.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://orchard.jiaweing.com/brand/">
 <link rel="icon" href="../assets/orchard-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/orchard-icon-512.png">
@@ -17,11 +17,12 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-  /* The same look as the landing page (../index.html) and the app: black and white (zinc), no borders or divider
-     lines, things separated by spacing and soft fills. Tokens, header, buttons and footer match that page. */
+  /* The same look as the landing page (../index.html) and the app: shadcn's Luma style on Neutral greys, the fonts Windows 11 already has, pill
+     buttons, no borders or divider lines. Tokens, header, buttons and footer match that page. */
   :root {
-    --bg: #ffffff; --fg: #09090b; --muted: #71717a; --card: #f4f4f5; --btn2: #e4e4e7; --btn2-hover: #d4d4d8;
-    --primary-hover: #27272a; --ring: #a1a1aa; --danger: #dc2626;
+    --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
+    --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1; --danger: #dc2626;
+    --ease: cubic-bezier(.4, 0, .2, 1);
     --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
@@ -29,8 +30,8 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --card: #18181b; --btn2: #27272a; --btn2-hover: #3f3f46;
-      --primary-hover: #e4e4e7; --ring: #71717a; --danger: #f87171;
+      --bg: #0a0a0a; --fg: #fafafa; --muted: #a1a1a1; --card: #171717; --btn2: #262626; --btn2-hover: #333333;
+      --primary: #e5e5e5; --on-primary: #171717; --primary-hover: #d4d4d4; --ring: #737373; --danger: #f87171;
     }
   }
   * { box-sizing: border-box; }
@@ -45,17 +46,17 @@
   /* Header */
   header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
   .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); text-decoration: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .nav nav a { text-decoration: none; font-size: 14.5px; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
+  .nav nav a { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
   .nav nav a:hover { color: var(--fg); background: var(--card); }
 
   /* Buttons */
-  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px; font: 500 15px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font: 500 14.5px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
   .btn:hover { background: var(--btn2-hover); }
-  .btn:active { opacity: .8; }
-  .btn.primary { background: var(--fg); color: var(--bg); }
+  .btn:active { opacity: .85; }
+  .btn.primary { background: var(--primary); color: var(--on-primary); }
   .btn.primary:hover { background: var(--primary-hover); }
   .btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
   .btn svg { width: 17px; height: 17px; }
@@ -63,8 +64,8 @@
 
   /* Hero */
   .hero { text-align: center; padding: 88px 0 0; }
-  .pill { display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
-  h1 { font: 600 clamp(40px, 6.4vw, 72px)/1.04 var(--display); letter-spacing: -0.025em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  .pill { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
+  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.03em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
   h1 span { color: var(--muted); }
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
@@ -72,8 +73,8 @@
   /* Sections */
   section { padding: 128px 0 0; scroll-margin-top: 0; }
   .eyebrow { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 12px; }
-  h2 { font: 600 clamp(30px, 4vw, 44px)/1.1 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
-  h3 { font: 600 17px var(--display); margin: 0; }
+  h2 { font: 600 clamp(30px, 4vw, 42px)/1.12 var(--display); letter-spacing: -0.025em; margin: 0; text-wrap: balance; }
+  h3 { font: 600 16px/24px var(--display); margin: 0; }
   .sub { color: var(--muted); font-size: 17px; max-width: 38rem; margin: 14px 0 0; }
   .group { font: 600 17px var(--display); margin: 56px 0 16px; }
   .sub + .group { margin-top: 44px; }
@@ -83,15 +84,15 @@
   .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cards > * { min-width: 0; }
-  .card { background: var(--card); border-radius: 28px; padding: 12px; display: flex; flex-direction: column; }
+  .card { background: var(--card); border-radius: 26px; padding: 12px; display: flex; flex-direction: column; }
   .card .body { padding: 16px 14px 12px; display: flex; flex-direction: column; flex: 1; }
   .card p { margin: 4px 0 0; color: var(--muted); font-size: 14.5px; }
   .card code { font: 13px/1.5 var(--mono); color: var(--fg); }
 
   /* A logo on the background it is made for. The two tile colours stay the same in light and dark mode. */
-  .stage { border-radius: 18px; display: grid; place-items: center; aspect-ratio: 1; }
+  .stage { border-radius: 16px; display: grid; place-items: center; aspect-ratio: 1; }
   .stage.light { background: #ffffff; }
-  .stage.dark { background: #09090b; }
+  .stage.dark { background: #0a0a0a; }
   .stage.auto { background: var(--bg); }
   .stage img { width: 46%; }
   .two .stage { aspect-ratio: 5 / 2; }
@@ -117,7 +118,7 @@
 
   /* Type */
   .specimen { background: var(--bg); border-radius: 18px; padding: 24px; min-height: 168px; display: flex; align-items: center; overflow: hidden; }
-  .specimen.display { font: 600 34px/1.1 var(--display); letter-spacing: -0.02em; }
+  .specimen.display { font: 600 34px/1.1 var(--display); letter-spacing: -0.025em; }
   .specimen.text { font: 400 17px/1.55 var(--text); }
   .specimen.mono { font: 13.5px/1.6 var(--mono); overflow-wrap: anywhere; }
 
@@ -137,7 +138,7 @@
   .tilt img { transform: rotate(-12deg); }
   .glow img { filter: drop-shadow(0 6px 5px color-mix(in srgb, var(--fg) 55%, transparent)); }
   .tint { aspect-ratio: 1939 / 736; background: var(--danger); -webkit-mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; mask: url(logos/orchard-logo-black.svg) center / contain no-repeat; }
-  .terms { background: var(--card); border-radius: 28px; padding: 26px 28px; margin-top: 12px; }
+  .terms { background: var(--card); border-radius: 26px; padding: 24px 28px; margin-top: 12px; }
   .terms p { margin: 0; max-width: 46rem; color: var(--muted); font-size: 15px; }
   .terms p + p { margin-top: 10px; }
   .terms b { color: var(--fg); font-weight: 600; }
@@ -371,51 +372,51 @@
       <h3 class="group">Greys</h3>
       <div class="cards three greys">
         <div class="card">
-          <div class="swatch" style="background: #f4f4f5"></div>
+          <div class="swatch" style="background: #f5f5f5"></div>
           <div class="body">
-            <h3>Zinc 100</h3>
+            <h3>Neutral 100</h3>
             <p>Cards on light.</p>
-            <div class="hex"><code>#F4F4F5</code><button class="copy-btn" type="button" data-copy="#F4F4F5" aria-label="Copy Zinc 100, #F4F4F5">Copy</button></div>
+            <div class="hex"><code>#F5F5F5</code><button class="copy-btn" type="button" data-copy="#F5F5F5" aria-label="Copy Neutral 100, #F5F5F5">Copy</button></div>
           </div>
         </div>
         <div class="card">
-          <div class="swatch" style="background: #e4e4e7"></div>
+          <div class="swatch" style="background: #e5e5e5"></div>
           <div class="body">
-            <h3>Zinc 200</h3>
-            <p>Buttons on light.</p>
-            <div class="hex"><code>#E4E4E7</code><button class="copy-btn" type="button" data-copy="#E4E4E7" aria-label="Copy Zinc 200, #E4E4E7">Copy</button></div>
+            <h3>Neutral 200</h3>
+            <p>Switches and sliders when off, on light.</p>
+            <div class="hex"><code>#E5E5E5</code><button class="copy-btn" type="button" data-copy="#E5E5E5" aria-label="Copy Neutral 200, #E5E5E5">Copy</button></div>
           </div>
         </div>
         <div class="card">
-          <div class="swatch" style="background: #a1a1aa"></div>
+          <div class="swatch" style="background: #a1a1a1"></div>
           <div class="body">
-            <h3>Zinc 400</h3>
+            <h3>Neutral 400</h3>
             <p>Quiet text on dark.</p>
-            <div class="hex"><code>#A1A1AA</code><button class="copy-btn" type="button" data-copy="#A1A1AA" aria-label="Copy Zinc 400, #A1A1AA">Copy</button></div>
+            <div class="hex"><code>#A1A1A1</code><button class="copy-btn" type="button" data-copy="#A1A1A1" aria-label="Copy Neutral 400, #A1A1A1">Copy</button></div>
           </div>
         </div>
         <div class="card">
-          <div class="swatch" style="background: #71717a"></div>
+          <div class="swatch" style="background: #737373"></div>
           <div class="body">
-            <h3>Zinc 500</h3>
+            <h3>Neutral 500</h3>
             <p>Quiet text on light.</p>
-            <div class="hex"><code>#71717A</code><button class="copy-btn" type="button" data-copy="#71717A" aria-label="Copy Zinc 500, #71717A">Copy</button></div>
+            <div class="hex"><code>#737373</code><button class="copy-btn" type="button" data-copy="#737373" aria-label="Copy Neutral 500, #737373">Copy</button></div>
           </div>
         </div>
         <div class="card">
-          <div class="swatch" style="background: #27272a"></div>
+          <div class="swatch" style="background: #262626"></div>
           <div class="body">
-            <h3>Zinc 800</h3>
+            <h3>Neutral 800</h3>
             <p>Buttons on dark.</p>
-            <div class="hex"><code>#27272A</code><button class="copy-btn" type="button" data-copy="#27272A" aria-label="Copy Zinc 800, #27272A">Copy</button></div>
+            <div class="hex"><code>#262626</code><button class="copy-btn" type="button" data-copy="#262626" aria-label="Copy Neutral 800, #262626">Copy</button></div>
           </div>
         </div>
         <div class="card">
-          <div class="swatch" style="background: #18181b"></div>
+          <div class="swatch" style="background: #171717"></div>
           <div class="body">
-            <h3>Zinc 900</h3>
+            <h3>Neutral 900</h3>
             <p>Cards on dark.</p>
-            <div class="hex"><code>#18181B</code><button class="copy-btn" type="button" data-copy="#18181B" aria-label="Copy Zinc 900, #18181B">Copy</button></div>
+            <div class="hex"><code>#171717</code><button class="copy-btn" type="button" data-copy="#171717" aria-label="Copy Neutral 900, #171717">Copy</button></div>
           </div>
         </div>
       </div>
