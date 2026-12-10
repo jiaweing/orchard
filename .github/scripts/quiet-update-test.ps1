@@ -10,7 +10,7 @@ param(
     [string]$From = 'v0.4.0',
     [string]$Expect = '0.5.0',
     [string]$Out = (Join-Path $env:RUNNER_TEMP 'shots'),
-    [int]$CardTimeoutMinutes = 10
+    [int]$CardTimeoutMinutes = 75
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +29,10 @@ public static class OrchardTestInput
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+
+    // What Windows says about showing notifications now (5 = accepts them, 6 = quiet time after a first sign-in).
+    public static int NotificationState() { int s; return SHQueryUserNotificationState(out s) == 0 ? s : -1; }
 
     // A one pixel mouse move and back: someone is at the PC, so Orchard offers the card instead of updating on its own.
     public static uint Nudge()
@@ -121,17 +125,24 @@ if (-not $old) { throw 'Orchard did not start after Setup' }
 Say "running pid $($old.Id), first update check in about 2 minutes"
 Get-Process | Where-Object { $_.MainWindowTitle -match 'Orchard' } | ForEach-Object { Say "window: $($_.MainWindowTitle)" }
 
-# 3. Wait for the card, keeping the PC "in use" so Orchard asks instead of updating while idle.
+# 3. Wait for the card, keeping the PC "in use" so Orchard asks instead of updating while idle. Orchard holds the card
+# while Windows holds notifications (full screen, presentation, or quiet time: the first hour after a new account's
+# first sign-in, which a fresh test machine always is in), so the wait covers that hour.
 $deadline = (Get-Date).AddMinutes($CardTimeoutMinutes)
 $card = $null
+$lastState = $null
 while ((Get-Date) -lt $deadline) {
     [void][OrchardTestInput]::Nudge()
+    $state = [OrchardTestInput]::NotificationState()
+    if ($state -ne $lastState) { Say "Windows notification state $state"; $lastState = $state }
     $card = Find-Named 'Orchard update ready'
     if ($card) { break }
     if (-not (Orchard-Processes | Where-Object Id -eq $old.Id)) { Say 'the old copy exited before the card showed'; break }
     Start-Sleep 3
 }
 $results['update card shown'] = [bool]$card
+$results['Windows notification state when the card showed'] = "$lastState"
+
 if (-not $card) {
     Shot '1-no-card'
     throw "no update card within $CardTimeoutMinutes minutes"
