@@ -15,8 +15,8 @@ mkdirSync(dir, { recursive: true });
 
 // The logo is drawn 512 high and every file carries clear space of one keycap (the 112 square in the middle of the
 // mark) on every side, so a file dropped into a page never sits tight against its edges. The bare mark keeps the 40
-// margin of its master inside that, so the icon files of every variant line up. Wordmark size, gap and tracking are
-// the README header's (make-logo.ts), scaled up.
+// margin of its master inside that, so the icon files of every variant line up. Wordmark: Segoe UI
+// Semibold, tracking -3 at 104 px, scaled up.
 const LOGO = 512, PAD = 40, MARK = LOGO - 2 * PAD, KEYCAP = 112, GAP = 132, SIZE = 340, TRACKING = -3 / 104;
 const H = LOGO + 2 * KEYCAP;
 const PNG_WIDTHS = [512, 1024, 2048];
