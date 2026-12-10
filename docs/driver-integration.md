@@ -46,8 +46,9 @@ property, which v2.3 fills for Bluetooth.
 
 [`drivers/magicmouse`](../drivers/magicmouse) is a user-mode (UMDF 2) driver that adds touch scrolling,
 middle click and Back/Forward when the mouse is on a USB cable. It installs by script, signed per PC like
-the globe key driver; the app does not offer it yet. Over Bluetooth, user mode cannot send the `F1 02 01`
-mode switch or read the oversized touch reports, so that needs a Microsoft-signed kernel filter. Details:
+the globe key driver; the app does not offer it yet. Over Bluetooth, user mode cannot read the oversized
+touch reports, and cannot send the `F1 02 01` mode switch unless the cached descriptor is patched, so that
+needs a Microsoft-signed kernel filter. Details:
 [magic-mouse-driver.md](magic-mouse-driver.md).
 
 ## Magic Keyboard Fn
