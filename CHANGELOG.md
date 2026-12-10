@@ -3,6 +3,15 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.3.11] - 2026-12-10
+
+Preview build. Updates always finish: the new version starts even when the old one has trouble closing.
+
+### Fixed
+
+- After "Restart to update", the new version now starts as soon as the old one is gone. Before, Orchard started the new version only after it had fully shut down, so when the old copy crashed on the way out (0.3.9 did on some PCs) the update was installed but nothing came back until the next sign-in.
+- Orchard could crash while quitting (heap corruption around the Raw Input buffer it frees on exit). That buffer now lives in memory of its own with a spare page behind it, so closing no longer brings the app down, and the log says so if anything ever writes past it.
+
 ## [0.3.10] - 2026-12-10
 
 Preview build. Quiet updates now ask once: a small "Restart to update" card by the tray.

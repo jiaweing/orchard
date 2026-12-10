@@ -35,7 +35,7 @@ internal sealed class InputService : IDisposable
     private readonly RawDeviceRegistry devices = new();
     private readonly User32.LowLevelKeyboardProc hookProc;
     private readonly User32.WndProc wndProc;
-    private readonly nint rawBuffer = Marshal.AllocHGlobal(RawBufferSize);
+    private readonly RawInputMemory rawMemory = new(RawBufferSize);
     private readonly ManualResetEventSlim started = new();
     private readonly Dictionary<nint, AppleKeyState> lastHidState = [];
     private readonly InputDeviceRefreshSchedule refreshSchedule = new();
@@ -140,9 +140,9 @@ internal sealed class InputService : IDisposable
         devices.Dispose();
         if (thread is not { IsAlive: true })
         {
-            // Only once the input thread is gone: it reads Raw Input into this buffer. If it is still stuck, the
-            // process is exiting anyway and the memory goes with it; freeing it now could corrupt the heap.
-            Marshal.FreeHGlobal(rawBuffer);
+            // Only once the input thread is gone: it reads Raw Input into this memory. If it is still stuck, the
+            // process is exiting anyway and the memory goes with it.
+            rawMemory.Dispose();
         }
 
         started.Dispose();
@@ -354,6 +354,7 @@ internal sealed class InputService : IDisposable
 
     private void ReadRawInput(nint hRawInput)
     {
+        nint rawBuffer = rawMemory.Pointer;
         uint size = RawBufferSize;
         uint read = User32.GetRawInputData(hRawInput, User32.RID_INPUT, rawBuffer, ref size, (uint)Marshal.SizeOf<User32.RAWINPUTHEADER>());
         if (read != uint.MaxValue && read > 0)
@@ -366,6 +367,7 @@ internal sealed class InputService : IDisposable
     private void DrainRawInputBuffer()
     {
         uint headerSize = (uint)Marshal.SizeOf<User32.RAWINPUTHEADER>();
+        nint rawBuffer = rawMemory.Pointer;
         for (int guard = 0; guard < 8; guard++)
         {
             uint size = RawBufferSize;
@@ -415,7 +417,9 @@ internal sealed class InputService : IDisposable
 
         int sizeHid = Marshal.ReadInt32(data);
         int count = Marshal.ReadInt32(data, 4);
-        if (sizeHid <= 0 || count <= 0 || sizeHid * count > RawBufferSize)
+        // The reports must lie inside the Raw Input memory (data points into it, after this one's header).
+        long end = (long)(data - rawMemory.Pointer) + 8 + ((long)sizeHid * count);
+        if (sizeHid <= 0 || count <= 0 || end > rawMemory.Size)
         {
             return;
         }

@@ -114,18 +114,25 @@ internal static class UpdateInstaller
         }
     }
 
-    public static void WaitForPreviousCopy(string[] args)
+    /// <summary>
+    /// Started with <see cref="AfterUpdateSwitch"/>: wait (up to two minutes, a busy PC can be slow to close an app) for
+    /// the copy that installed the update to exit. True if this is such a start.
+    /// </summary>
+    public static bool WaitForPreviousCopy(string[] args)
     {
         int i = Array.FindIndex(args, a => a.Equals(AfterUpdateSwitch, StringComparison.OrdinalIgnoreCase));
         if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out int pid))
         {
-            return;
+            return false;
         }
 
         try
         {
             using Process previous = Process.GetProcessById(pid);
-            previous.WaitForExit(30_000);
+            if (!previous.WaitForExit(120_000))
+            {
+                AppLog.Write("Update: the copy that installed this one is still running after two minutes.");
+            }
         }
         catch (ArgumentException)
         {
@@ -134,6 +141,8 @@ internal static class UpdateInstaller
         catch (InvalidOperationException)
         {
         }
+
+        return true;
     }
 
     /// <summary>
