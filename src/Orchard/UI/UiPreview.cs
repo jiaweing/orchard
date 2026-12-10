@@ -6,7 +6,7 @@ namespace Orchard.UI;
 /// Entry point for <c>Orchard.exe --ui-preview</c>, a developer switch for working on the UI. It shows the settings window
 /// with example devices and no input engine, tray icon, autostart or real settings file (see <see cref="PreviewHost"/>).
 /// Options: <c>--theme light|dark</c>, <c>--scale 1.5</c>, <c>--scan-devices</c> (list the real devices instead of the
-/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
+/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit), <c>--update-prompt</c> (the same for the "Restart to update" card). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
 /// </summary>
 internal static class UiPreview
 {
@@ -34,9 +34,10 @@ internal static class UiPreview
         }
 
         var host = new PreviewHost(sampleDevices: !args.Contains("--scan-devices", StringComparer.OrdinalIgnoreCase));
-        if (args.Contains("--flyout", StringComparer.OrdinalIgnoreCase))
+        bool updatePrompt = args.Contains("--update-prompt", StringComparer.OrdinalIgnoreCase);
+        if (updatePrompt || args.Contains("--flyout", StringComparer.OrdinalIgnoreCase))
         {
-            // A plain backdrop the size of a screenshot, with the panel on top of it.
+            // A plain backdrop the size of a screenshot, with the card on top of it.
             Theme.EnsureLoaded();
             Rectangle area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 800, 600);
             var backdrop = new System.Windows.Window
@@ -45,13 +46,14 @@ internal static class UiPreview
                 WindowStyle = System.Windows.WindowStyle.None,
                 ResizeMode = System.Windows.ResizeMode.NoResize,
                 Width = 400,
-                Height = host.Devices.Count > 1 ? 390 : 250,
+                Height = updatePrompt ? 260 : host.Devices.Count > 1 ? 390 : 250,
                 WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen,
                 Background = new System.Windows.Media.SolidColorBrush(Theme.IsDark ? System.Windows.Media.Color.FromRgb(0x09, 0x09, 0x0B) : System.Windows.Media.Color.FromRgb(0xE4, 0xE4, 0xE7)),
             };
             backdrop.Closed += (_, _) => context.ExitThread();
             backdrop.Show();
-            var panel = new BatteryFlyout(host, () => { }, stayOpen: true) { Owner = backdrop };
+            TrayCard panel = updatePrompt ? SamplePrompt() : new BatteryFlyout(host, () => { }, stayOpen: true);
+            panel.Owner = backdrop;
             panel.ShowCentredOn(new Point(area.Left + (area.Width / 2), area.Top + (area.Height / 2)));
 
             // --save-png <file>: once the device scan is done, write the panel to a transparent PNG at 2x and quit.
@@ -95,6 +97,15 @@ internal static class UiPreview
         host.Rescan();
         Application.Run(context);
         return 0;
+    }
+
+    // The card as it looks when the next version is ready (a sample number: the preview never goes online).
+    private static UpdatePrompt SamplePrompt()
+    {
+        var prompt = new UpdatePrompt(() => { });
+        Version current = Platform.Updater.CurrentVersion;
+        prompt.SetVersion(new Version(current.Major, current.Minor, current.Build + 1));
+        return prompt;
     }
 
     // Run once after the first scan has finished, on the UI thread, with a moment for layout and the scan's redraw.

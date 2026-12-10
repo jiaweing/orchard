@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.3.10] - 2026-12-10
+
+Preview build. Quiet updates now ask once: a small "Restart to update" card by the tray.
+
+- From this version on, when an update has downloaded and passed its checks, a small card appears by the tray, for example "Version 0.3.11 is ready", with Restart to update and Later. It never takes the keyboard from the window you are typing in, shows once per version, and waits while the PC is locked or a full-screen game, app or presentation is on. Restart to update swaps the files and starts the new version in about a second, with no installer window and no administrator prompt. Later closes it; while "Check for updates automatically" is on, the update still installs by itself once the PC has been left alone for 5 minutes or at the next start, and the tray menu and About always offer it. (0.3.9 has no card: it updates to 0.3.10 the quiet way, or from its tray menu.)
+- Setup: the Welcome page's button says Install, since it starts the install (there is no separate Ready page).
+- The updater code is split into its parts (state, download, install, files), and the battery panel and the new card share one tray card window.
+
+Install: download Orchard-Setup.exe and open it. If Windows SmartScreen says it protected your PC, click More info, then Run anyway (Orchard is not code signed yet). Installed copies of 0.3.9 update to this version by themselves.
+
+Not affiliated with Apple Inc. or with Magic Utilities.
+
 ## [0.3.9] - 2026-12-10
 
 Preview build. A real installer: download Orchard-Setup.exe and open it. No zip, no PowerShell. Also the first version that updates itself.

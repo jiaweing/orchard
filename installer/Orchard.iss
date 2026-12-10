@@ -180,7 +180,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   CloseOrchard;
   if OrchardRunning then
-    Result := 'Orchard is still running and could not be closed. Quit it from its tray icon (right-click, Quit), then click Back and Next to try again.'
+    Result := 'Orchard is still running and could not be closed. Quit it from its tray icon (right-click, Quit), then click Back and Install to try again.'
   else
     Result := '';
 end;

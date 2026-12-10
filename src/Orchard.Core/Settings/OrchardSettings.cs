@@ -126,7 +126,7 @@ public sealed class OrchardSettings
 
     /// <summary>
     /// "Check for updates automatically": every few hours ask GitHub for a newer Orchard release, download it, check its
-    /// SHA-256 and install it (see Platform/Updater.cs). Never installs drivers.
+    /// SHA-256 and install it (see Platform/Updater.cs and UpdateInstaller.cs). Never installs drivers.
     /// </summary>
     public bool CheckForUpdates { get; set; } = true;
 
