@@ -51,7 +51,7 @@ internal sealed class Updater : IDisposable
     public Updater()
     {
         Stage = IsInstalledCopy ? UpdateStage.Idle : UpdateStage.NotInstalledCopy;
-        if (Stage == UpdateStage.Idle && UpdateFiles.ReadReady() is { } ready && ready.Version > CurrentVersion)
+        if (Stage == UpdateStage.Idle && UpdateFiles.ReadReady() is { } ready && ready.Version > CurrentVersion && UpdateFiles.StagedExeMatches(ready))
         {
             Stage = UpdateStage.Ready;
             ReadyVersion = ready.Version;

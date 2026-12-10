@@ -31,7 +31,7 @@ public static class UpdatePolicy
 
     /// <summary>
     /// Show the "Restart to update" card now: an update is ready that the card has not offered yet in this run, and the
-    /// user is not in a full-screen game, presentation or Focus mode (then it waits). Once per version: "Later" holds
+    /// user is not in a full-screen game, app or presentation (then it waits). Once per version: "Later" holds
     /// until the next version, and the tray menu and the About page keep the offer.
     /// </summary>
     public static bool ShouldPrompt(Version? ready, Version? alreadyOffered, bool userBusy) =>

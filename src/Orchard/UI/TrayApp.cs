@@ -336,7 +336,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
 
     private void OnUpdateTimer()
     {
-        // A card that waited for a full-screen game or Focus mode to end shows now (also when "Check now" found it).
+        // A card that waited for a locked PC or a full-screen game to end shows now (also when "Check now" found it).
         OfferUpdate();
         if (!Settings.CheckForUpdates)
         {

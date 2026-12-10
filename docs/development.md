@@ -84,8 +84,8 @@ automatically** is on (the default). At most every 6 hours it asks the GitHub Re
 requires the zip's SHA-256 to match both the release's `SHA256SUMS.txt` and the digest GitHub reports for the
 upload. It unpacks only what `Orchard-Setup.exe` and `install.ps1` install (Orchard.exe, uninstall.ps1, `drivers\keyboard`) into
 `%LOCALAPPDATA%\Orchard\updates` and checks the new exe's version. Then a small **Restart to update** card appears
-by the tray (once per version, without taking the focus, and not while a full-screen game, presentation or Focus
-mode is on; the tray menu and About keep the offer). On **Restart to update**, once nobody has used the PC for 5
+by the tray (once per version, without taking the focus, and not while the PC is locked or a full-screen game, app
+or presentation is on; the tray menu and About keep the offer). On **Restart to update**, once nobody has used the PC for 5
 minutes, or at the next start, it renames the running exe to `Orchard.exe.old`, puts the new one
 in place and starts it; the new copy shows one "Orchard updated" notice and deletes the leftovers. No installer,
 console window or administrator prompt. Drivers are never installed by an update: the Keyboard tab notices a newer

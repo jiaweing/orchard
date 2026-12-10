@@ -122,7 +122,9 @@ internal static class UpdateFiles
             }
 
             Version? version = Version.TryParse(File.ReadAllText(marker).Trim(), out Version? v) ? ReleaseFeed.Normalize(v) : null;
-            File.Delete(marker);
+
+            // The notice still shows if the marker cannot be deleted now; CleanUp at the next start tries again.
+            TryDelete(marker);
             return version;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

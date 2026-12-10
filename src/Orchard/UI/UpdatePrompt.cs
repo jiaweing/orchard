@@ -87,16 +87,16 @@ internal sealed class UpdatePrompt : TrayCard
     }
 
     /// <summary>
-    /// Whether the user is in a full-screen game or app, a presentation, or Focus mode: Windows asks apps not to pop
-    /// up then. The card waits for the next minute instead.
+    /// Whether this is a bad moment for a pop-up: the PC is locked, a full-screen game, app or presentation is on, or
+    /// Windows' quiet hour after setup. Windows asks apps not to pop up then. The card waits for the next minute instead.
     /// </summary>
     public static bool UserIsBusy()
     {
         try
         {
-            // 2 busy (full screen), 3 Direct3D full screen, 4 presentation mode, 7 quiet time after setup, 8 an app
-            // in Focus or "do not disturb".
-            return SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4 or 7 or 8;
+            // QUERY_USER_NOTIFICATION_STATE: 1 locked or screen saver, 2 busy (full screen), 3 Direct3D full screen,
+            // 4 presentation mode, 6 quiet time after setup, 7 a full-screen Store app. 5 accepts notifications.
+            return SHQueryUserNotificationState(out int state) == 0 && state is 1 or 2 or 3 or 4 or 6 or 7;
         }
         catch (EntryPointNotFoundException)
         {
