@@ -182,7 +182,7 @@ internal sealed partial class SettingsWindow : Window
             var back = new DrawingVisual();
             using (DrawingContext dc = back.RenderOpen())
             {
-                dc.DrawRectangle((Brush)FindResource("Bg"), null, new Rect(0, 0, Root.ActualWidth, Root.ActualHeight));
+                dc.DrawRectangle((System.Windows.Media.Brush)FindResource("Bg"), null, new Rect(0, 0, Root.ActualWidth, Root.ActualHeight));
             }
 
             image.Render(back);
