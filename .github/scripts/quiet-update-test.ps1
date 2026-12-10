@@ -218,15 +218,24 @@ if ($win) {
     $results['About page shows expected version'] = $false
 }
 
+# Type into a search box the way a person would, so the list filters (setting the value alone does not filter it).
+function Type-Into($box, [string]$text) {
+    $box.SetFocus()
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait($text)
+    Start-Sleep 3
+}
+
 Start-Process 'ms-settings:appsfeatures'
 Start-Sleep 6
 $settings = Find-Named 'Settings'
 if ($settings) {
-    $search = $settings.FindFirst($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
-    if ($search) {
-        $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Orchard')
-        Start-Sleep 3
-    }
+    $edit = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+    $search = $settings.FindAll($T::Descendants, $edit) | Where-Object { $_.Current.Name -like 'Search apps*' } | Select-Object -First 1
+    if ($search) { Type-Into $search 'Orchard' } else { Say 'Apps page: no Search apps box' }
+    $shown = $settings.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "^Orchard$|\b$([regex]::Escape($Expect))\b" } | Select-Object -Unique
+    Say "Apps page shows: $($shown -join ' / ')"
 }
 Shot '5-apps'
 Stop-Process -Name SystemSettings -ErrorAction SilentlyContinue
@@ -235,16 +244,15 @@ Start-Process control.exe 'appwiz.cpl'
 Start-Sleep 5
 $cpl = Find-Named 'Programs and Features'
 if ($cpl) {
-    $item = Find-Named 'Orchard' $T::Descendants $cpl
-    if ($item) {
-        $o = $null
-        if ($item.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$o)) { $o.ScrollIntoView() }
-        if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$o)) { $o.Select() }
-        Start-Sleep 1
+    $search = Find-Named 'Search Box' $T::Descendants $cpl
+    if (-not $search) {
+        $edit = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+        $search = $cpl.FindAll($T::Descendants, $edit) | Where-Object { $_.Current.Name -like 'Search*' } | Select-Object -First 1
     }
+    if ($search) { Type-Into $search 'Orchard' } else { Say 'Programs and Features: no search box' }
 }
 Shot '6-programs-and-features'
-Get-Process | Where-Object { $_.MainWindowTitle -eq 'Programs and Features' } | Stop-Process -ErrorAction SilentlyContinue
+Get-Process | Where-Object { $_.MainWindowTitle -like '*Programs and Features*' -or $_.MainWindowTitle -like '*Search Results*' } | Stop-Process -ErrorAction SilentlyContinue
 
 # 8. The running new version's settings window in dark and light (Windows 11: solid in dark, Mica in light).
 Add-Type -Namespace OrchardTest -Name Broadcast -MemberDefinition @'
