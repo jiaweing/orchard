@@ -120,6 +120,17 @@
       --o-scroll: #404040; --o-ring: #737373; --o-danger: #f87171;
     }
   }
+  /* "Mica background" on: the window takes a soft wallpaper tint and the cards let it through, light and dark. */
+  .ow.ow-mica {
+    --o-win: linear-gradient(135deg, #e9edf5 0%, #f1eef4 55%, #eef2ee 100%);
+    --o-card: rgba(255, 255, 255, .9); --o-nav-h: rgba(255, 255, 255, .6);
+  }
+  @media (prefers-color-scheme: dark) {
+    .ow.ow-mica {
+      --o-win: linear-gradient(135deg, #1d2029 0%, #221f27 55%, #1e2220 100%);
+      --o-card: rgba(255, 255, 255, .06); --o-nav-a: rgba(255, 255, 255, .1); --o-nav-h: rgba(255, 255, 255, .05);
+    }
+  }
   :where(.ow, .owf) p { margin: 0; }
   :where(.ow, .owf) button { border: 0; margin: 0; padding: 0; font: inherit; color: inherit; background: none; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   :where(.ow, .owf) a { color: var(--o-fg); }
@@ -443,7 +454,7 @@
 
 <main id="top">
   <div class="wrap hero">
-    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Version 0.5.2</b> Free and open source</a>
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Version 0.5.3</b> Free and open source</a>
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
@@ -725,7 +736,7 @@
           sw('notify', 'Notify me when a device battery is low') +
           row('Low battery level', null, '<div class="ow-ctl" style="display:flex;align-items:center"><input type="range" class="ow-range" min="1" max="50" step="1" aria-label="Low battery level"><span class="ow-lowv"></span></div>')) +
         sec('Appearance') +
-        card(sw('mica', 'Mica background', 'Lets your wallpaper tint the window in light mode.')));
+        card(sw('mica', 'Mica background', 'Lets your wallpaper tint the window.')));
     }
 
     function keyboardPage() {
@@ -812,7 +823,7 @@
     }
 
     function aboutPage() {
-      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.5.2') +
+      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.5.3') +
         p('ow-desc', 'Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.') +
         sec('Updates') +
         card(sw('updates', 'Check for updates automatically', 'Installs new releases from GitHub while you are away, then restarts. Drivers are not updated this way.') +
@@ -837,7 +848,7 @@
         '<div class="ow-cap" aria-hidden="true">' +
         '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
         '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
-        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.5.2') + '</div>' +
+        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.5.3') + '</div>' +
         '<div class="ow-main">' + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
     }
 
@@ -870,6 +881,7 @@
 
     function sync() {
       document.querySelectorAll('.ow, .owf').forEach(function (r) {
+        if (r.classList.contains('ow')) r.classList.toggle('ow-mica', S.mica);
         r.querySelectorAll('.ow-switch').forEach(function (b) {
           b.setAttribute('aria-checked', isOn(b.dataset.k) ? 'true' : 'false');
           if (b.dataset.k === 'start') b.disabled = S.admin;
