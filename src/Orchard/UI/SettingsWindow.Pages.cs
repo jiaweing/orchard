@@ -55,9 +55,8 @@ internal sealed partial class SettingsWindow
         thresholdControl.Children.Add(threshold);
         thresholdControl.Children.Add(thresholdText);
 
-        return Page(
-            "Devices",
-            "Apple keyboards, trackpads and mice connected to this PC.",
+        List<UIElement> content =
+        [
             header,
             CardAround(deviceList),
             Note("Pair it in Windows Settings > Bluetooth & devices, or plug it in."),
@@ -76,7 +75,21 @@ internal sealed partial class SettingsWindow
                     });
                 }),
                 Check("Notify me when a device battery is low", null, () => S.Battery.LowBatteryNotification, v => S.Battery.LowBatteryNotification = v),
-                Row("Low battery level", null, thresholdControl)));
+                Row("Low battery level", null, thresholdControl)),
+        ];
+
+        // Mica needs Windows 11 22H2 or later; older Windows has nothing to switch, so the row is left out there.
+        if (Theme.MicaSupported)
+        {
+            content.Add(Section("Appearance"));
+            content.Add(Card(Check("Mica background", "Lets your wallpaper tint the window in light mode.", () => S.Mica, v =>
+            {
+                S.Mica = v;
+                Theme.MicaEnabled = v;
+            })));
+        }
+
+        return Page("Devices", "Apple keyboards, trackpads and mice connected to this PC.", [.. content]);
     }
 
     /// <summary>"Start Orchard when I sign in" and "Also work in admin windows" (the elevated logon task replaces the Run key).</summary>

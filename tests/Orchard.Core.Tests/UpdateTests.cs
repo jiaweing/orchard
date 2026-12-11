@@ -214,6 +214,14 @@ public class UpdateTests
     }
 
     [Fact]
+    public void MicaIsOffByDefaultAndForOlderSettingsFiles()
+    {
+        Assert.False(new OrchardSettings().Mica);
+        Assert.False(SettingsStore.Deserialize("{ \"version\": 1, \"startWithWindows\": true }").Mica);
+        Assert.True(SettingsStore.Deserialize("{ \"mica\": true }").Mica);
+    }
+
+    [Fact]
     public void ReadsTheBundledDriverVersion()
     {
         Assert.Equal(new Version(1, 7, 0, 0), KeyboardDriverControl.ParsePackageVersion("{ \"driverVer\": \"12/08/2026,1.7.0.0\" }"));

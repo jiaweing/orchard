@@ -9,8 +9,8 @@ namespace Orchard.UI;
 
 /// <summary>
 /// Orchard's colours (Luma: neutral greys), light and dark following the Windows app theme. The brushes live in the
-/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. In light mode on Windows 11 the settings
-/// window sits on Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through. Dark mode
+/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. With "Mica background" on, in light mode
+/// on Windows 11 the settings window sits on Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through. Dark mode
 /// stays solid near-black: Mica turns it a mid grey.
 /// </summary>
 internal static class Theme
@@ -68,8 +68,29 @@ internal static class Theme
     /// <summary>Mica through DWMWA_SYSTEMBACKDROP_TYPE needs Windows 11 22H2 (build 22621) or later.</summary>
     public static bool MicaSupported => !ForceSolid && Environment.OSVersion.Version.Build >= 22621;
 
-    /// <summary>Mica in light mode only. In dark mode Windows paints Mica a mid grey, so the window stays solid near-black.</summary>
-    public static bool UseMica => MicaSupported && !IsDark;
+    /// <summary>
+    /// The "Mica background" setting (<see cref="Core.Settings.OrchardSettings.Mica"/>). Changing it recolours the open
+    /// windows at once: <see cref="Changed"/> fires, and the settings window redraws its backdrop.
+    /// </summary>
+    public static bool MicaEnabled
+    {
+        get => micaEnabled;
+        set
+        {
+            if (micaEnabled == value)
+            {
+                return;
+            }
+
+            micaEnabled = value;
+            Refresh();
+        }
+    }
+
+    private static bool micaEnabled;
+
+    /// <summary>Mica when turned on, in light mode only. In dark mode Windows paints Mica a mid grey, so the window stays solid near-black.</summary>
+    public static bool UseMica => MicaEnabled && MicaSupported && !IsDark;
 
     /// <summary>
     /// Windows 10 cannot colour the title bar (DWMWA_CAPTION_COLOR needs Windows 11, build 22000), so Orchard draws its own
@@ -242,16 +263,6 @@ internal static class Theme
             return;
         }
 
-        void Refresh()
-        {
-            if (WpfApplication.Current is { } app && app.Resources.Contains("Bg"))
-            {
-                ApplyBrushes(app);
-            }
-
-            Changed?.Invoke();
-        }
-
         if (ui is null)
         {
             Refresh();
@@ -260,6 +271,16 @@ internal static class Theme
         {
             ui.Post(_ => Refresh(), null);
         }
+    }
+
+    private static void Refresh()
+    {
+        if (WpfApplication.Current is { } app && app.Resources.Contains("Bg"))
+        {
+            ApplyBrushes(app);
+        }
+
+        Changed?.Invoke();
     }
 
     private static void ApplyBrushes(WpfApplication app)
