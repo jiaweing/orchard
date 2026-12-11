@@ -82,7 +82,7 @@ internal sealed partial class SettingsWindow
         if (Theme.MicaSupported)
         {
             content.Add(Section("Appearance"));
-            content.Add(Card(Check("Mica background", "Lets your wallpaper tint the window in light mode.", () => S.Mica, v =>
+            content.Add(Card(Check("Mica background", "Lets your wallpaper tint the window.", () => S.Mica, v =>
             {
                 S.Mica = v;
                 Theme.MicaEnabled = v;

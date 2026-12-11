@@ -34,7 +34,7 @@ internal static class Dialog
             UseLayoutRounding = true,
             SnapsToDevicePixels = true,
         };
-        // Mica in light mode on Windows 11 (the window turns clear and the backdrop shows), the solid window colour otherwise.
+        // Mica on Windows 11 when the setting is on (the window turns clear and the backdrop shows), the solid window colour otherwise.
         window.SetResourceReference(Window.BackgroundProperty, "WindowBg");
         window.SetResourceReference(Window.ForegroundProperty, "Fg");
         window.SourceInitialized += (_, _) => Theme.ApplyTitleBar(window);

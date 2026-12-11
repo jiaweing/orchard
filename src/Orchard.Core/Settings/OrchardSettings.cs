@@ -131,8 +131,8 @@ public sealed class OrchardSettings
     public bool CheckForUpdates { get; set; } = true;
 
     /// <summary>
-    /// "Mica background": in light mode on Windows 11 the settings window lets the wallpaper tint through. Off by default,
-    /// so the window is the same solid grey everywhere. Dark mode stays solid either way.
+    /// "Mica background": on Windows 11 the settings window lets the wallpaper tint through, in light and dark. Off by
+    /// default, so the window is the same solid grey (near-black in dark) everywhere.
     /// </summary>
     public bool Mica { get; set; }
 

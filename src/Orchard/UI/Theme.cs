@@ -9,9 +9,9 @@ namespace Orchard.UI;
 
 /// <summary>
 /// Orchard's colours (Luma: neutral greys), light and dark following the Windows app theme. The brushes live in the
-/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. With "Mica background" on, in light mode
-/// on Windows 11 the settings window sits on Mica, and the few surfaces drawn straight on the window turn partly transparent so the backdrop shows through. Dark mode
-/// stays solid near-black: Mica turns it a mid grey.
+/// WPF application resources under the keys below; styles are in Theme.xaml and Theme.Inputs.xaml. With "Mica background" on,
+/// on Windows 11 the settings window sits on Mica (light or dark), and the few surfaces drawn straight on the window turn
+/// partly transparent so the backdrop shows through. Off (the default), the window is solid.
 /// </summary>
 internal static class Theme
 {
@@ -46,12 +46,13 @@ internal static class Theme
         ("Frame", 0xFFD4D4D4, 0xFF333333),
     ];
 
-    // Over Mica (light only): cards and the nav pills let the backdrop tint through.
-    private static readonly (string Key, uint Light)[] OverMica =
+    // Over Mica: cards and the nav pills let the backdrop tint through. In dark they are a faint white layer on the
+    // dark Mica, as Windows 11's own cards are.
+    private static readonly (string Key, uint Light, uint Dark)[] OverMica =
     [
-        ("Card", 0xE6FFFFFF),
-        ("NavActive", 0xFFFFFFFF),
-        ("NavHover", 0x99FFFFFF),
+        ("Card", 0xE6FFFFFF, 0x0FFFFFFF),
+        ("NavActive", 0xFFFFFFFF, 0x1AFFFFFF),
+        ("NavHover", 0x99FFFFFF, 0x0DFFFFFF),
     ];
 
     private static SynchronizationContext? ui;
@@ -89,8 +90,8 @@ internal static class Theme
 
     private static bool micaEnabled;
 
-    /// <summary>Mica when turned on, in light mode only. In dark mode Windows paints Mica a mid grey, so the window stays solid near-black.</summary>
-    public static bool UseMica => MicaEnabled && MicaSupported && !IsDark;
+    /// <summary>Mica when turned on, in light and dark. Off, the window is solid: light grey, or near-black in dark.</summary>
+    public static bool UseMica => MicaEnabled && MicaSupported;
 
     /// <summary>
     /// Windows 10 cannot colour the title bar (DWMWA_CAPTION_COLOR needs Windows 11, build 22000), so Orchard draws its own
@@ -169,9 +170,9 @@ internal static class Theme
     }
 
     /// <summary>
-    /// Match the title bar to the window. In light mode on Windows 11 the whole window, title bar included, gets the Mica
+    /// Match the title bar to the window. With Mica on Windows 11 the whole window, title bar included, gets the Mica
     /// backdrop; otherwise Windows 11 paints the caption the solid background colour, and on Windows 10 the window draws its
-    /// own caption (<see cref="WindowCaption"/>). Dark caption buttons when dark, no frame line.
+    /// own caption (<see cref="WindowCaption"/>). Dark caption buttons and dark Mica when dark, no frame line.
     /// </summary>
     public static void ApplyTitleBar(System.Windows.Window window)
     {
@@ -188,7 +189,7 @@ internal static class Theme
         }
         else
         {
-            // Turn Mica off again when Windows switched from light to dark while the window was open.
+            // Turn Mica off again when the switch was turned off while the window was open.
             if (MicaSupported)
             {
                 SetBackdrop(hwnd, mica: false);
@@ -292,7 +293,7 @@ internal static class Theme
             uint argb = dark ? darkArgb : light;
             if (mica && Array.FindIndex(OverMica, m => m.Key == key) is int i and >= 0)
             {
-                argb = OverMica[i].Light;
+                argb = dark ? OverMica[i].Dark : OverMica[i].Light;
             }
 
             app.Resources[key] = Frozen(argb);

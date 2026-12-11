@@ -3,6 +3,16 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.3] - 2026-12-12
+
+The Mica switch now works in dark mode too.
+
+- Settings: with "Mica background" on, the window takes on your wallpaper's tint in dark mode as well, with see-through dark cards. Before, the switch only did something in light mode. Off is still the default: solid light grey or near-black.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.2] - 2026-12-11
 
 Mica is now a setting, and it starts off.

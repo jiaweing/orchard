@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
     <Authors>Orchard contributors</Authors>
     <Product>Orchard</Product>
     <Copyright>Copyright (c) 2026 Orchard contributors. MIT licence.</Copyright>
