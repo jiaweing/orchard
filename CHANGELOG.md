@@ -3,6 +3,17 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.2] - 2026-12-11
+
+Mica is now a setting, and it starts off.
+
+- Settings: a new "Mica background" switch under Devices > Appearance. Off by default, so the window is a plain light or dark grey. Turn it on to let your wallpaper tint the window in light mode. Only on Windows 11, where Mica exists.
+- App icon: the mark has more room inside its tile, matching the brand kit.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.1] - 2026-12-10
 
 Dark mode is near-black again, and Windows 10 gets a title bar that matches the window.

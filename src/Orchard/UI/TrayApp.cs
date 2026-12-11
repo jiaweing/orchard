@@ -39,7 +39,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         this.store = store;
         Settings = store.Load();
-        ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        Theme.MicaEnabled = Settings.Mica;
+        ui =SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         icon = AppIcon.Tray(Theme.TaskbarIsLight);
 
         input = new InputService(Settings.Keyboard);

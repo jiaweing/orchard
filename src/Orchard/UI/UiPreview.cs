@@ -6,7 +6,7 @@ namespace Orchard.UI;
 /// Entry point for <c>Orchard.exe --ui-preview</c>, a developer switch for working on the UI. It shows the settings window
 /// with example devices and no input engine, tray icon, autostart or real settings file (see <see cref="PreviewHost"/>).
 /// Options: <c>--theme light|dark</c>, <c>--scale 1.5</c>, <c>--scan-devices</c> (list the real devices instead of the
-/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit), <c>--update-prompt</c> (the same for the "Restart to update" card), <c>--solid</c> (the Windows 10 look, without Mica). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
+/// examples), <c>--paused</c> (as while Orchard is paused), <c>--tray-menu</c> (show only the tray menu), <c>--flyout</c> (show only the tray's battery panel, on a plain backdrop; add <c>--save-png file</c> to save it as an image and quit), <c>--update-prompt</c> (the same for the "Restart to update" card), <c>--solid</c> (the Windows 10 look: no Mica, Orchard's own title bar), <c>--mica</c> (with "Mica background" turned on). <c>--save-png folder</c> without <c>--flyout</c> saves every settings page.
 /// </summary>
 internal static class UiPreview
 {
@@ -23,6 +23,8 @@ internal static class UiPreview
         }
 
         Theme.ForceSolid = args.Contains("--solid", StringComparer.OrdinalIgnoreCase);
+        bool mica = args.Contains("--mica", StringComparer.OrdinalIgnoreCase);
+        Theme.MicaEnabled = mica;
 
         using var context = new ApplicationContext();
         if (args.Contains("--tray-menu", StringComparer.OrdinalIgnoreCase))
@@ -76,6 +78,7 @@ internal static class UiPreview
 
         // --paused: show the window as it looks while Orchard is paused.
         host.Settings.Paused = args.Contains("--paused", StringComparer.OrdinalIgnoreCase);
+        host.Settings.Mica = mica;
         var window = new SettingsWindow(host);
         if (double.TryParse(Value(args, "--scale"), NumberStyles.Float, CultureInfo.InvariantCulture, out double scale) && scale is > 0.5 and < 4)
         {

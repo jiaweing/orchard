@@ -130,6 +130,12 @@ public sealed class OrchardSettings
     /// </summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    /// <summary>
+    /// "Mica background": in light mode on Windows 11 the settings window lets the wallpaper tint through. Off by default,
+    /// so the window is the same solid grey everywhere. Dark mode stays solid either way.
+    /// </summary>
+    public bool Mica { get; set; }
+
     public KeyboardSettings Keyboard { get; set; } = new();
 
     public TrackpadSettings Trackpad { get; set; } = new();
