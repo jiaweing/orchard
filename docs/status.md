@@ -30,7 +30,8 @@ What has been checked, and how.
   the cable and Bluetooth, Backspace, globe and Fn unchanged; driver tests in
   [keyboard-driver.md](keyboard-driver.md)), and a Delete from the driver passes through Orchard untouched. The
   `LockMapping` value is read exactly as the driver reads it. Driver 1.6.0.0 was installed and confirmed over
-  Bluetooth on 7 December 2026 (globe confirmation only; the lock key was not checked in a log).
+  Bluetooth on 7 December 2026 (globe confirmation). The lock key was tested by hand on the Magic Keyboard with
+  USB-C over the cable on 11 December 2026; that test is closed.
 - Modifier layout in the globe key driver (1.7.0.0, Orchard 0.3.8): the driver swaps Command with Option or
   Control in the keyboard report (every globe mode, lock setting and all 256 modifier states, over the cable and
   Bluetooth, through a model of Windows' keyboard driver). Orchard never swaps a key the driver already swapped,
