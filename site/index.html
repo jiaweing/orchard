@@ -427,6 +427,7 @@
     <symbol id="star" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
     <symbol id="windows" viewBox="0 0 20 20"><path fill="currentColor" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></symbol>
     <!-- The settings window's icons (24 box, drawn with a 1.7 stroke as in SettingsWindow.xaml.cs) -->
+    <symbol id="ow-general" viewBox="0 0 24 24"><path d="M14 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 6h8 M16 6h4 M8 10a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 12h2 M10 12h10 M17 16a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 18h11 M19 18h1"/></symbol>
     <symbol id="ow-devices" viewBox="0 0 24 24"><path d="M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/></symbol>
     <symbol id="ow-keyboard" viewBox="0 0 24 24"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M6.5 10h0.01 M10.2 10h0.01 M13.8 10h0.01 M17.5 10h0.01 M8 14h8"/></symbol>
     <symbol id="ow-trackpad" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z M3 15h18 M12 15v5"/></symbol>
@@ -454,7 +455,7 @@
 
 <main id="top">
   <div class="wrap hero">
-    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Version 0.5.3</b> Free and open source</a>
+    <a class="pill" href="https://github.com/jiaweing/orchard/releases"><b>Version 0.5.4</b> Free and open source</a>
     <h1>Your Magic Keyboard, Trackpad and Mouse, <span>at home on Windows</span></h1>
     <p class="lead">Orchard makes Apple's keyboards, trackpads and mice feel the way your hands expect on Windows 10 and 11. One small app in the tray.</p>
     <div class="cta">
@@ -694,7 +695,7 @@
       { name: 'Magic Trackpad', kind: 'Trackpad', icon: 'trackpad', via: 'USB', pct: 64, charging: true },
       { name: 'Magic Mouse', kind: 'Mouse', icon: 'mouse', via: 'Bluetooth', pct: 12, charging: false }
     ];
-    var PAGES = [['devices', 'Devices'], ['keyboard', 'Keyboard'], ['trackpad', 'Trackpad'], ['mouse', 'Mouse'], ['diagnostics', 'Diagnostics'], ['about', 'About']];
+    var PAGES = [['general', 'General'], ['devices', 'Devices'], ['keyboard', 'Keyboard'], ['trackpad', 'Trackpad'], ['mouse', 'Mouse'], ['diagnostics', 'Diagnostics'], ['about', 'About']];
     var CLOSE = '<svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg>';
     var reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -729,12 +730,18 @@
         '<div class="ow-sechead">' + sec('Apple devices') + btn('Refresh', '', 'refresh') + '</div>' +
         card('<div class="ow-devs"></div>') +
         note('Pair it in Windows Settings > Bluetooth & devices, or plug it in.') +
-        sec('General') +
+        sec('Battery') +
+        card(sw('notify', 'Notify me when a device battery is low') +
+          row('Low battery level', null, '<div class="ow-ctl" style="display:flex;align-items:center"><input type="range" class="ow-range" min="1" max="50" step="1" aria-label="Low battery level"><span class="ow-lowv"></span></div>')));
+    }
+
+    function generalPage() {
+      return page('general', 'General', 'How Orchard starts and looks.',
+        '<div style="height:22px"></div>' +
+        card(sw('paused', 'Pause Orchard', 'All keys behave as without Orchard.')) +
+        sec('Startup') +
         card(sw('start', 'Start Orchard when I sign in') +
-          sw('admin', 'Also work in admin windows', 'Starts Orchard as administrator when you sign in, so keys also remap in apps run as administrator. Windows asks for permission when you change this.') +
-          sw('paused', 'Pause Orchard', 'All keys behave as without Orchard.') +
-          sw('notify', 'Notify me when a device battery is low') +
-          row('Low battery level', null, '<div class="ow-ctl" style="display:flex;align-items:center"><input type="range" class="ow-range" min="1" max="50" step="1" aria-label="Low battery level"><span class="ow-lowv"></span></div>')) +
+          sw('admin', 'Also work in admin windows', 'Starts Orchard as administrator when you sign in, so keys also remap in apps run as administrator. Windows asks for permission when you change this.')) +
         sec('Appearance') +
         card(sw('mica', 'Mica background', 'Lets your wallpaper tint the window.')));
     }
@@ -823,7 +830,7 @@
     }
 
     function aboutPage() {
-      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.5.3') +
+      return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.5.4') +
         p('ow-desc', 'Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. MIT licence.') +
         sec('Updates') +
         card(sw('updates', 'Check for updates automatically', 'Installs new releases from GitHub while you are away, then restarts. Drivers are not updated this way.') +
@@ -848,8 +855,8 @@
         '<div class="ow-cap" aria-hidden="true">' +
         '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
         '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
-        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.5.3') + '</div>' +
-        '<div class="ow-main">' + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
+        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version 0.5.4') + '</div>' +
+        '<div class="ow-main">' + generalPage() + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
     }
 
     function flyoutHTML() {
@@ -1004,8 +1011,8 @@
         result(root, 'trackpad', 'Demo: nothing was changed.');
       } else if (name === 'open-settings') {
         var hero = document.querySelector('.ow');
-        show(hero, 'devices');
-        hero.querySelector('[data-nav="devices"]').focus({ preventScroll: true });
+        show(hero, 'general');
+        hero.querySelector('[data-nav="general"]').focus({ preventScroll: true });
         hero.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
       }
     }
