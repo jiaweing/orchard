@@ -15,17 +15,19 @@
 <meta property="og:image" content="https://orchard.jiaweing.com/assets/social-preview.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/allo-round-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/allo-round.css">
 <style>
   /* Orchard's look, same as the app (src/Orchard/UI/Theme.xaml and Theme.cs): shadcn's Luma style on Neutral greys
-     (preset b1VlIttI, numbers in orchard-luma-spec.md). The fonts Windows 11 already has, pill buttons and controls, long pill switch and slider
+     (preset b1VlIttI, numbers in orchard-luma-spec.md). Allo Round (assets/fonts), pill buttons and controls, long pill switch and slider
      thumbs, no borders or divider lines: things are separated by spacing, soft fills and soft shadows. */
   :root {
     --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
     --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1;
     --shadow: 0 30px 80px -20px rgba(0, 0, 0, .2), 0 8px 24px -8px rgba(0, 0, 0, .08);
     --ease: cubic-bezier(.4, 0, .2, 1);
-    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --text: "Allo Round", "Allo Round Fallback", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Allo Round", "Allo Round Heading Fallback", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   }
   @media (prefers-color-scheme: dark) {
@@ -54,7 +56,7 @@
   .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
   /* "Home" (#top) goes all the way up, past the header's own 64px. */
   #top { scroll-margin-top: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: 0; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .nav nav a:not(.gh) { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background-color .15s var(--ease), color .15s var(--ease); }
@@ -90,7 +92,7 @@
   .hero .mark { width: 76px; height: 76px; margin: 0 auto 28px; }
   .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--muted); margin-bottom: 22px; text-decoration: none; }
   .pill b { color: var(--fg); font-weight: 600; }
-  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.03em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.02em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
   h1 span { color: var(--muted); }
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
@@ -112,8 +114,8 @@
     --o-scroll: #d4d4d4; --o-ring: #a1a1a1; --o-danger: #dc2626;
     --o-thumb-sh: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
     --o-ease: cubic-bezier(.4, 0, .2, 1);
-    --o-text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    --o-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --o-text: "Allo Round", "Allo Round Fallback", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --o-display: "Allo Round", "Allo Round Heading Fallback", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     font: 14px/20px var(--o-text); color: var(--o-fg); text-align: left; -webkit-user-select: none; user-select: none;
   }
   @media (prefers-color-scheme: dark) {
@@ -154,7 +156,7 @@
   .ow-side { width: 216px; flex: none; display: flex; flex-direction: column; padding: 6px 6px 16px 12px; }
   .ow-brand { display: flex; align-items: center; margin: 10px 0 22px 10px; }
   .ow-brand svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
-  .ow-brand span { margin: 0 0 1px 10px; font: 600 16px/21px var(--o-display); letter-spacing: -0.01em; }
+  .ow-brand span { margin: 0 0 1px 10px; font: 600 16px/21px var(--o-display); letter-spacing: 0; }
   .ow-nav { display: flex; flex-direction: column; }
   .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 12px; border-radius: 18px; transition: background-color .15s var(--o-ease), box-shadow .15s var(--o-ease); }
   .ow-nav button > * { opacity: .72; }
@@ -171,7 +173,7 @@
   .ow-page::-webkit-scrollbar-thumb { background: var(--o-scroll); border: 1px solid transparent; border-radius: 4px; background-clip: padding-box; }
   @supports (-moz-appearance: none) { .ow-page { scrollbar-width: thin; scrollbar-color: var(--o-scroll) transparent; } }
   .ow-stack { max-width: 712px; margin: 22px 20px 28px 28px; }
-  .ow-h1 { font: 600 24px/32px var(--o-display); letter-spacing: -0.01em; }
+  .ow-h1 { font: 600 24px/32px var(--o-display); letter-spacing: 0; }
   .ow-desc { margin-top: 4px; color: var(--o-muted); line-height: 19px; }
   .ow-sec { margin: 26px 0 10px 2px; font-size: 13px; line-height: 17px; font-weight: 600; }
   .ow-hint { font-size: 12.5px; line-height: 18px; color: var(--o-muted); }
@@ -269,7 +271,7 @@
   .owf, .owf-rows { display: flex; flex-direction: column; }
   .owf-head { display: flex; align-items: center; margin: 8px 12px; }
   .owf-head svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
-  .owf-head span { margin: 0 0 1px 9px; font: 600 14px/19px var(--o-display); letter-spacing: -0.01em; }
+  .owf-head span { margin: 0 0 1px 9px; font: 600 14px/19px var(--o-display); letter-spacing: 0; }
   .owf-head em { display: inline-flex; align-items: center; height: 22px; margin-left: auto; padding: 0 10px; border-radius: 11px; background: var(--o-soft); font: 500 12px var(--o-text); font-style: normal; }
   .owf-row { display: flex; align-items: center; margin: 9px 12px; }
   .owf-row .ow-tile { margin-right: 12px; }
@@ -311,7 +313,7 @@
   /* Sections */
   section { padding: 128px 0 0; }
   .eyebrow { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 12px; }
-  h2 { font: 600 clamp(30px, 4vw, 42px)/1.12 var(--display); letter-spacing: -0.025em; margin: 0; text-wrap: balance; }
+  h2 { font: 600 clamp(30px, 4vw, 42px)/1.12 var(--display); letter-spacing: -0.015em; margin: 0; text-wrap: balance; }
   .sub { color: var(--muted); font-size: 17px; max-width: 36rem; margin: 14px 0 0; }
 
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 44px; }
@@ -830,7 +832,7 @@
         '<div style="height:22px"></div>' +
         card(sw('kb', 'Use Orchard for Apple keyboards')) +
         sec('Modifier keys') +
-        card(sel('layout', 'layout', 380, 'Layout')) +
+        card(sel('layout', 'layout', 420, 'Layout')) +
         note('Applies to Apple keyboards while Orchard runs. With the globe key driver, the driver swaps the keys, so it works in every app, even when paused. Changing the layout then needs admin permission.') +
         sec('Globe key') +
         card('<div class="ow-pad">' + p('ow-body', 'Installed and running.') +
@@ -841,9 +843,9 @@
         note('Installing asks for administrator permission and sets up the cable and Bluetooth in one go. Follow the PowerShell window: press globe on its own when it asks (within 90 seconds), then plug in or unplug the cable for the other connection and press globe again. A step that is not confirmed undoes itself, and it is undone at once if Ctrl stays held.') +
         sec('Top row and Fn') +
         card(sw('fkeys', 'Use F1, F2, etc. as standard function keys', 'Hold Fn for brightness, media and volume.') +
-          sel('toprow', 'toprow', 400, 'Top-row symbols') +
+          sel('toprow', 'toprow', 430, 'Top-row symbols') +
           sw('fnnav', 'Fn + Backspace = Delete, Fn + arrows = Home / End / Page Up / Page Down') +
-          sel('fnkey', 'fnkey', 300, 'Key that acts as Fn') +
+          sel('fnkey', 'fnkey', 320, 'Key that acts as Fn') +
           sw('f24', 'Treat F24 from an Apple keyboard as Fn', 'For a patched descriptor or driver.') +
           sel('eject', 'key', 150, 'Eject key') +
           sel('lock', 'key', 150, 'Lock key', 'Top right on newer keyboards. Delete is forward delete, not Backspace. On the Magic Keyboard with USB-C the globe key driver sends it, so changing it there asks for administrator permission.')) +
@@ -868,7 +870,7 @@
           p('ow-hint ow-res', '', ' data-r="driver" role="status" style="margin-top:10px"') +
           p('ow-hint', 'Driver: ' + link('MagicTrackpad2ForWindows', 'https://github.com/vitoplantamura/MagicTrackpad2ForWindows') + ' by Vito Plantamura and Bingxing Wang (GPL-2.0), downloaded from its official GitHub release, not bundled with Orchard.', ' style="margin-top:4px"') + '</div>') +
         sec('Trackpad driver settings') +
-        card(sel('haptics', 'haptics', 300, 'Click feedback') +
+        card(sel('haptics', 'haptics', 320, 'Click feedback') +
           sw('silent', 'Silent clicking', 'Keep the click feel, drop the sound.') +
           sw('palm', 'Palm rejection') +
           sw('near', 'Ignore fingers resting near the edge while another finger moves') +
