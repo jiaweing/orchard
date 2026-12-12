@@ -5,8 +5,9 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [0.5.5] - 2026-12-13
 
-Settings > About links to the website and to what changed, and the Diagnostics log says what to do next.
+Settings uses Allo Round, the same round font as the website. About links to the website and to what changed, and the Diagnostics log says what to do next.
 
+- Settings: all text uses Allo Round, the round font of orchard.jiaweing.com, instead of Inter. The Diagnostics log stays monospace. Drop-downs are wider so every choice fits.
 - Settings: the **About** page's Links now start with orchard.jiaweing.com and "What changed in each version", which opens this changelog.
 - Settings: a copy of Orchard that does not run from its install folder, and so does not update itself, now says to install it from orchard.jiaweing.com instead of "the releases page".
 - Settings: on the **Diagnostics** page, once you turn on live events the empty log says "Press a key. Each key and Apple HID report shows here as it comes in." Before, it still asked you to turn live events on until the first key came in.
