@@ -138,7 +138,7 @@ internal static class Theme
     }
 
     /// <summary>
-    /// Inter, which ships inside Orchard, needs .NET's cultures: WPF lays out a font it loads from the app through
+    /// Allo Round, which ships inside Orchard, needs .NET's cultures: WPF lays out a font it loads from the app through
     /// MS.Internal.FontCache.MajorLanguages, whose type initializer creates cultures such as "en". Without them
     /// (globalization-invariant mode, for example DOTNET_SYSTEM_GLOBALIZATION_INVARIANT set on the PC) it fails for the
     /// rest of the process and no text could draw, so Orchard falls back to the Windows font, which has no such need.

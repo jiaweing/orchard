@@ -46,4 +46,4 @@ Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple In
 
 **Licence**: MIT, see [LICENSE](LICENSE). Building and project notes: [docs/development.md](docs/development.md). What is tested: [docs/status.md](docs/status.md).
 
-**Credits**: the trackpad driver is [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) by Vito Plantamura and Bingxing Wang (GPL-2.0).
+**Credits**: the trackpad driver is [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) by Vito Plantamura and Bingxing Wang (GPL-2.0). The app and the website use the [Allo Round](https://allo.joshpuckett.me) font by Josh Puckett (SIL Open Font License 1.1, see [LICENSE-Allo-OFL.txt](src/Orchard/Assets/Fonts/LICENSE-Allo-OFL.txt)).
