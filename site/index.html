@@ -246,8 +246,11 @@
   .ow-paused { display: flex; align-items: center; }
   .ow-paused .ow-btn { margin-left: 20px; }
   .ow-diag { display: flex; flex-direction: column; height: 100%; padding: 22px 28px 28px; }
-  .ow-log { position: relative; flex: 1; min-height: 120px; margin-top: 12px; border-radius: 22px; background: var(--o-card); box-shadow: var(--o-card-sh); }
+  .ow-log { position: relative; flex: 1; min-height: 120px; margin-top: 12px; border-radius: 22px; background: var(--o-card); box-shadow: var(--o-card-sh); overflow-y: auto; overscroll-behavior: contain; }
   .ow-log p { margin: 14px 20px 0; }
+  .ow-log p[hidden] { display: none; }
+  .ow-lines { margin: 12px 20px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+  .ow-lines:empty { display: none; }
   .ow-mark44 { display: block; width: 44px; height: 44px; margin: 4px 0 16px; fill: currentColor; stroke: none; }
   .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; }
   .ow-dlg { width: 470px; max-width: 100%; background: var(--o-win); border-radius: 12px; box-shadow: 0 0 0 1px rgba(128, 128, 128, .22), 0 18px 50px rgba(0, 0, 0, .3); }
@@ -889,9 +892,50 @@
       return '<div class="ow-page ow-diag" data-page="diagnostics" hidden>' + heading('Diagnostics') +
         p('ow-desc', 'See which device each key came from and the raw Apple HID reports, to help add support for new devices.') +
         card(sw('live', 'Show live key and HID events', 'Nothing here is saved or sent anywhere; it stops when you leave this tab.'), ' style="margin-top:22px"') +
-        '<div class="ow-btns" style="margin-top:12px"><button type="button" class="ow-btn" disabled>Copy</button><button type="button" class="ow-btn" disabled>Clear</button></div>' +
-        '<div class="ow-log" role="log" aria-label="Events">' + p('ow-hint', 'Turn on live events to see keys and HID reports here.') + '</div></div>';
+        '<div class="ow-btns" style="margin-top:12px">' + btn('Copy', '', 'log-copy') + btn('Clear', '', 'log-clear') + '</div>' +
+        '<div class="ow-log" role="log" aria-label="Events">' + p('ow-hint', '', ' data-ph') + '<div class="ow-lines"></div></div></div>';
     }
+
+    // Diagnostics: while live events are on and the tab is open, the keys this browser sees are listed in the app's line
+    // format (time, key, down or up). The browser has no device or HID report to show, so the line says where it came from.
+    var LOG = [], MAX_LOG = 200;
+    function two(n, w) { return String(n).padStart(w || 2, '0'); }
+    function keyName(e) {
+      if (e.key === ' ' || e.code === 'Space') return 'Space';
+      if (e.key && e.key.length === 1) return e.key.toUpperCase();
+      return e.key && e.key !== 'Unidentified' ? e.key : e.code || 'key';
+    }
+    function logKey(e, up) {
+      if (!S.live || e.repeat) return;
+      if (!document.querySelector('.ow[data-page="diagnostics"]')) return;
+      var t = new Date();
+      LOG.push(two(t.getHours()) + ':' + two(t.getMinutes()) + ':' + two(t.getSeconds()) + '.' + two(t.getMilliseconds(), 3) +
+        '  Key ' + keyName(e) + (up ? '↑' : '↓') + (e.code ? ' (' + e.code + ')' : '') + ' from this browser');
+      if (LOG.length > MAX_LOG) LOG.splice(0, LOG.length - MAX_LOG);
+      syncLog();
+    }
+    function syncLog() {
+      var text = LOG.join('\n');
+      document.querySelectorAll('.ow-diag').forEach(function (pg) {
+        var lines = pg.querySelector('.ow-lines'), ph = pg.querySelector('[data-ph]');
+        if (lines.textContent !== text) {
+          lines.textContent = text;
+          var box = pg.querySelector('.ow-log');
+          box.scrollTop = box.scrollHeight;
+        }
+        ph.hidden = LOG.length > 0;
+        ph.textContent = S.live
+          ? 'Press any key. This demo lists the keys your browser gets; the app also names the device and shows Apple HID reports.'
+          : 'Turn on live events to see keys and HID reports here.';
+        pg.querySelectorAll('[data-act^="log-"]').forEach(function (b) { b.disabled = !LOG.length; });
+      });
+    }
+    function copyLog() {
+      if (!LOG.length || !navigator.clipboard) return;
+      navigator.clipboard.writeText(LOG.join('\n') + '\n').catch(function () {});
+    }
+    addEventListener('keydown', function (e) { logKey(e, false); });
+    addEventListener('keyup', function (e) { logKey(e, true); });
 
     function aboutPage() {
       return '<div class="ow-page" data-page="about" hidden><div class="ow-stack">' + icon('ow-mark', 'ow-mark44') + heading('Orchard 0.5.4') +
@@ -976,6 +1020,7 @@
             : 'The globe key driver is running. Set globe to Fn layer (F24) above to use it for these Fn shortcuts.';
         });
       });
+      syncLog();
     }
 
     function result(root, name, text) {
@@ -1067,6 +1112,11 @@
           void e.offsetWidth;
           e.classList.add('ow-fade');
         });
+      } else if (name === 'log-copy') {
+        copyLog();
+      } else if (name === 'log-clear') {
+        LOG = [];
+        syncLog();
       } else if (name === 'resume') {
         set('paused', false, root);
       } else if (name === 'driver-save') {
