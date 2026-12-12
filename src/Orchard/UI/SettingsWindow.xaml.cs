@@ -64,7 +64,10 @@ internal sealed partial class SettingsWindow : Window
     private readonly ComboBox globeMapping = Select(200);
     private KeyboardDriverInfo globeInfo = new(KeyboardDriverStatus.NotInstalled, false, FnKeyMapping.LeftCtrl, null, false);
     private readonly TextBox log = new() { Style = St("Log") };
-    private readonly TextBlock logPlaceholder = Text("Turn on live events to see keys and HID reports here.", "Hint");
+    // The empty log says what to do next: turn live events on, then press a key.
+    private const string LogOffHint = "Turn on live events to see keys and HID reports here.";
+    private const string LogLiveHint = "Press a key. Each key and Apple HID report shows here as it comes in.";
+    private readonly TextBlock logPlaceholder = Text(LogOffHint, "Hint");
     private readonly ComboBox presetBox = Select(200);
     private readonly ComboBox threeSwipe = Select(330);
     private readonly ComboBox threeTap = Select(330);

@@ -78,7 +78,7 @@ internal sealed class Updater : IDisposable
 
     public string StatusText => Stage switch
     {
-        UpdateStage.NotInstalledCopy => "This copy of Orchard does not run from its install folder, so it does not update itself. Install it with Orchard-Setup from the releases page to get updates.",
+        UpdateStage.NotInstalledCopy => "This copy of Orchard does not run from its install folder, so it does not update itself. Install it with Orchard-Setup from orchard.jiaweing.com to get updates.",
         UpdateStage.Checking => "Checking for updates…",
         UpdateStage.Downloading => $"Downloading Orchard {downloading?.ToString(3)}…",
         UpdateStage.Ready => $"Orchard {ReadyVersion?.ToString(3)} is downloaded and checked. It installs the next time you are away from the PC for a few minutes, or restart Orchard now.",
