@@ -45,9 +45,15 @@
   .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
   .muted { color: var(--muted); }
 
-  /* Header */
-  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+  /* Header: ink on the page over a progressive blur, as on ryuhq.com, Backstage and jiaweing.com. One layer behind the bar:
+     a 12px backdrop blur with a page-colour wash at the top, both masked so they fade out downward. No other background. */
+  header { position: sticky; top: 0; z-index: 10; }
+  header::before { content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: 100px; pointer-events: none;
+    background: linear-gradient(to top, transparent, var(--bg)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent); mask-image: linear-gradient(to bottom, #000 50%, transparent); }
   .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
+  /* "Home" (#top) goes all the way up, past the header's own 64px. */
+  #top { scroll-margin-top: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -400,6 +406,35 @@
   footer a:hover { color: var(--fg); }
   footer p { margin: 18px 0 0; max-width: 46rem; }
 
+  /* The phone's bottom bar, as on jiaweing.com and Alchemy: icons with small labels and a filled round Home button raised
+     over the middle. No fill or border of its own; behind it a fixed fade into the page colour, solid behind the icons and
+     labels (64px plus the phone's safe area) so text scrolling under it never shows through, fading out over the 76px above. */
+  .mbar, .mbar-fade { display: none; }
+  @media (max-width: 767px) {
+    body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+    .nav nav a:not(.gh) { display: none; }
+    .mbar-fade { display: block; position: fixed; inset: auto 0 0; z-index: 39; height: calc(140px + env(safe-area-inset-bottom)); pointer-events: none;
+      background: linear-gradient(to top, var(--bg) calc(64px + env(safe-area-inset-bottom)), transparent); }
+    .mbar { display: block; position: fixed; inset: auto 0 0; z-index: 40; padding-bottom: env(safe-area-inset-bottom); }
+    .mbar ul { display: flex; max-width: 28rem; margin: 0 auto; padding: 0 4px; list-style: none; }
+    .mbar li { position: relative; width: calc((100% - 4.5rem) / 4); }
+    .mbar li.main { flex: none; width: 4.5rem; }
+    .mbar-i { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 56px; border-radius: 6px;
+      color: var(--muted); font: 11px/16px var(--text); text-decoration: none; transition: color .15s var(--ease); -webkit-tap-highlight-color: transparent; }
+    .mbar-i:hover, .mbar-i[aria-current] { color: var(--fg); }
+    .mbar-i[aria-current] { font-weight: 500; }
+    .mbar-i span { display: flex; align-items: center; justify-content: center; width: 48px; height: 28px; }
+    .mbar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .mbar-i[aria-current] svg { stroke-width: 2; }
+    .mbar-i:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 6px; }
+    .mbar-home { position: absolute; top: 0; left: 50%; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+      background: var(--fg); color: var(--bg); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+      transform: translate(-50%, -50%); transition: scale .15s var(--ease); -webkit-tap-highlight-color: transparent; }
+    .mbar-home:active { scale: .95; }
+    .mbar-home svg { width: 24px; height: 24px; stroke-width: 2; }
+    .mbar-home:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 50%; }
+  }
+
   @media (max-width: 900px) {
     .grid, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 36px; }
@@ -610,6 +645,35 @@
     <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0).</p>
   </div>
 </footer>
+
+<div class="mbar-fade" aria-hidden="true"></div>
+<nav class="mbar" aria-label="Sections">
+  <ul>
+    <li><a class="mbar-i" href="#features" data-spy="features"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></span>Features</a></li>
+    <li><a class="mbar-i" href="#install" data-spy="install"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg></span>Install</a></li>
+    <li class="main"><a class="mbar-home" href="#top" data-spy="top" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a></li>
+    <li><a class="mbar-i" href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></span>Changelog</a></li>
+    <li><a class="mbar-i" href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg></span>GitHub</a></li>
+  </ul>
+</nav>
+<script>
+  /* The bar marks the section you are reading: Features or Install once its top passes the middle of the screen, Home above them. */
+  (function () {
+    var links = document.querySelectorAll('.mbar [data-spy]');
+    var ids = ['install', 'features'];
+    function update() {
+      var cur = 'top';
+      for (var i = 0; i < ids.length; i++) {
+        var el = document.getElementById(ids[i]);
+        if (el && el.getBoundingClientRect().top < window.innerHeight / 2) { cur = ids[i]; break; }
+      }
+      links.forEach(function (a) { if (a.getAttribute('data-spy') === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+    }
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+  })();
+</script>
 
 <script>
   /* The GitHub star count, kept the way Alchemy keeps it (packages/shared/src/github.ts): GitHub's public API is asked at
