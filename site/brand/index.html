@@ -219,6 +219,7 @@
     .hex { flex-wrap: wrap; }
   }
   @media (max-width: 480px) { .cards { grid-template-columns: minmax(0, 1fr); } } /* Icon cards one column on a phone (OR-35) */
+  @media (max-width: 480px) { .cards:not(.two):not(.three):not(.greys) > .card:not(.app) .stage { aspect-ratio: 5 / 2; } .cards:not(.two):not(.three):not(.greys) > .card:not(.app) .stage img { width: auto; height: 88px; } } /* same tile shape as the wordmark cards (OR-39) */
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
   <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
