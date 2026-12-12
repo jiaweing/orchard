@@ -93,7 +93,8 @@
   .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--muted); margin-bottom: 22px; text-decoration: none; }
   .pill b { color: var(--fg); font-weight: 600; }
   h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.02em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
-  h1 span { color: var(--muted); }
+  h1 span { color: var(--muted); display: block; } /* the grey half always starts its own line (OR-33) */
+  p, li { text-wrap: pretty; } /* no single word on the last line (OR-36); .lead keeps balance */
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
   .facts { display: flex; gap: 8px 22px; justify-content: center; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin-top: 22px; }
@@ -213,6 +214,8 @@
   .ow-switch.ow-press[aria-checked="true"]::after { transform: translateX(12px); }
   .ow-switch:disabled { opacity: .45; cursor: default; }
   .ow-sel { display: flex; align-items: center; height: 36px; max-width: 100%; padding: 0 14px; border-radius: 18px; background: var(--o-btn2); font-size: 13.5px; font-weight: 500; transition: background-color .15s var(--o-ease); }
+  .ow-stacked .ow-sel { height: auto; min-height: 36px; padding-block: 7px; } /* a long value wraps instead of ending in an ellipsis (OR-37) */
+  .ow-stacked .ow-sel span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .ow-sel:hover { background: var(--o-btn2-h); }
   .ow-sel span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ow-sel svg { width: 10px; height: 6px; margin: 1px 0 0 10px; stroke: var(--o-muted); stroke-width: 1.5; }
