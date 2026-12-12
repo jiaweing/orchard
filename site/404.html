@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Orchard</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/assets/orchard-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/orchard-icon-512.png">
+<style>
+  /* GitHub Pages shows this page for any address the site does not have, at that address, so every link is absolute.
+     Tokens, header, buttons and footer are the brand page's (brand/index.html), which match the landing page. */
+  :root {
+    --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
+    --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1; --danger: #dc2626;
+    --ease: cubic-bezier(.4, 0, .2, 1);
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --ink: #09090b; --paper: #fafafa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0a0a0a; --fg: #fafafa; --muted: #a1a1a1; --card: #171717; --btn2: #262626; --btn2-hover: #333333;
+      --primary: #e5e5e5; --on-primary: #171717; --primary-hover: #d4d4d4; --ring: #737373; --danger: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  html, body { overflow-x: clip; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--text); -webkit-font-smoothing: antialiased; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 14px; }
+  .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+
+  /* Header */
+  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+  .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; }
+  .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .nav nav a { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
+  .nav nav a:hover { color: var(--fg); background: var(--card); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font: 500 14.5px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn:hover { background: var(--btn2-hover); }
+  .btn:active { opacity: .85; }
+  .btn.primary { background: var(--primary); color: var(--on-primary); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
+  .btn svg { width: 17px; height: 17px; }
+  .btn small { font-size: 13px; font-weight: 400; opacity: .7; }
+
+
+  .hero { text-align: center; padding: 120px 0 0; }
+  .pill { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
+  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.03em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  h1 span { color: var(--muted); }
+  .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
+
+  footer { padding: 96px 0 64px; font-size: 13.5px; color: var(--muted); }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  footer .links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+  footer a:hover, footer a[aria-current] { color: var(--fg); }
+  footer .brand { color: var(--fg); }
+  footer p { margin: 18px 0 0; max-width: 46rem; }
+
+
+  @media (max-width: 620px) {
+    .wrap { width: min(1120px, 100% - 32px); }
+    .nav nav { display: none; }
+    .nav { gap: 12px; justify-content: space-between; }
+    .hero { padding-top: 72px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+  <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
+    <symbol id="windows" viewBox="0 0 20 20"><path fill="currentColor" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="/" aria-label="Orchard home"><svg><use href="#mark"/></svg>Orchard</a>
+    <nav aria-label="Main">
+      <a href="/#features">Features</a>
+      <a href="/#install">Install</a>
+      <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <span class="pill">404</span>
+    <h1>This page is not here. <span>The rest of Orchard is.</span></h1>
+    <p class="lead">The link may be old or have a typo. Start from the home page, or get Orchard straight away.</p>
+    <div class="cta">
+      <a class="btn primary" href="/">Go to the home page</a>
+      <a class="btn" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <a class="brand" href="/"><svg><use href="#mark"/></svg>Orchard</a>
+      <div class="links">
+        <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/jiaweing/orchard/releases">Releases</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/docs/status.md">What is tested</a>
+        <a href="/brand/">Brand</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE">MIT licence</a>
+      </div>
+    </div>
+    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0).</p>
+  </div>
+</footer>
+</body>
+</html>
