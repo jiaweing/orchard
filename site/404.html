@@ -77,7 +77,8 @@
   .hero { text-align: center; padding: 120px 0 40px; }
   .pill { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
   h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.02em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
-  h1 span { color: var(--muted); }
+  h1 span { color: var(--muted); display: block; } /* the grey half always starts its own line (OR-33) */
+  p, li { text-wrap: pretty; } /* no single word on the last line (OR-36); .lead keeps balance */
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
 
