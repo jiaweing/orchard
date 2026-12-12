@@ -85,6 +85,14 @@
   footer a { text-decoration: none; }
   footer a:hover, footer a[aria-current] { color: var(--fg); }
   footer p { margin: 18px 0 0; max-width: 46rem; }
+  /* Touch screens: each footer link is a 44px target. The padding is taken back by the margin, so the row looks the same. */
+  @media (max-width: 1023px) {
+    footer .links { row-gap: 23px; }
+    footer .links a, footer .links .gh.text { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; margin: -11.5px -10px; }
+  }
+  /* A short page: fill the screen so the footer sits at the bottom of a tall window. */
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  main { flex: 1 0 auto; }
 
 
   /* The phone's bottom bar, as on jiaweing.com and Alchemy: icons with small labels and a filled round Home button raised
