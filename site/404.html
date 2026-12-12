@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/assets/orchard-icon-512.png">
 <style>
   /* GitHub Pages shows this page for any address the site does not have, at that address, so every link is absolute.
-     Tokens, header, buttons and footer are the brand page's (brand/index.html), which match the landing page. */
+     Tokens, header, buttons, phone bar and footer are the landing page's (index.html). */
   :root {
     --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
     --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1; --danger: #dc2626;
@@ -36,14 +36,19 @@
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 14px; }
   .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
 
-  /* Header */
-  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+  /* Header: ink on the page over a progressive blur, as on ryuhq.com, Backstage and jiaweing.com. One layer behind the bar:
+     a 12px backdrop blur with a page-colour wash at the top, both masked so they fade out downward. No other background. */
+  header { position: sticky; top: 0; z-index: 10; }
+  header::before { content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: 100px; pointer-events: none;
+    background: linear-gradient(to top, transparent, var(--bg)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent); mask-image: linear-gradient(to bottom, #000 50%, transparent); }
   .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .nav nav a { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background .15s, color .15s; }
-  .nav nav a:hover { color: var(--fg); background: var(--card); }
+  .nav nav a:not(.gh) { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background-color .15s var(--ease), color .15s var(--ease); }
+  .nav nav a:not(.gh):hover { color: var(--fg); background: var(--card); }
+  .nav nav .gh { margin-left: 6px; }
 
   /* Buttons */
   .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font: 500 14.5px var(--text); text-decoration: none; background: var(--btn2); color: var(--fg); transition: background .15s, opacity .15s; white-space: nowrap; }
@@ -54,28 +59,66 @@
   .btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
   .btn svg { width: 17px; height: 17px; }
   .btn small { font-size: 13px; font-weight: 400; opacity: .7; }
+  /* The GitHub link, as on Alchemy (apps/web/src/components/github-link.tsx): a star and the star count (no GitHub logo).
+     The count is written in when the page is published (tools/stamp_site_stars.py) and refreshed in the browser from
+     GitHub's public API (script at the end). Without a count it reads "Star", never a made-up number.
+     .text is the footer's plain link. */
+  .gh { --gh-bg: var(--card); display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--gh-bg); color: var(--muted); font: 500 13px var(--text); text-decoration: none; white-space: nowrap; transition: background-color .15s cubic-bezier(.4, 0, .2, 1), color .15s cubic-bezier(.4, 0, .2, 1); }
+  .gh:hover { background: color-mix(in oklch, var(--gh-bg), var(--fg) 5%); color: var(--fg); }
+  .gh:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 999px; }
+  .gh-count { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+  .gh-count svg { width: 14px; height: 14px; flex-shrink: 0; fill: transparent; transition: color .2s cubic-bezier(.4, 0, .2, 1), fill .2s cubic-bezier(.4, 0, .2, 1); }
+  .gh:hover .gh-count svg { color: #fbbf24; fill: #fbbf24; }
+  .gh.text, .gh.text:hover { height: auto; padding: 0; background: none; font: inherit; }
 
 
-  .hero { text-align: center; padding: 120px 0 0; }
+  .hero { text-align: center; padding: 120px 0 40px; }
   .pill { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
   h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.03em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
   h1 span { color: var(--muted); }
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
 
-  footer { padding: 96px 0 64px; font-size: 13.5px; color: var(--muted); }
+  footer { padding: 56px 0 64px; font-size: 13.5px; color: var(--muted); }
   footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
   footer .links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
   footer a { text-decoration: none; }
   footer a:hover, footer a[aria-current] { color: var(--fg); }
-  footer .brand { color: var(--fg); }
   footer p { margin: 18px 0 0; max-width: 46rem; }
 
 
+  /* The phone's bottom bar, as on jiaweing.com and Alchemy: icons with small labels and a filled round Home button raised
+     over the middle. No fill or border of its own; behind it a fixed fade into the page colour, solid behind the icons and
+     labels (64px plus the phone's safe area) so text scrolling under it never shows through, fading out over the 76px above. */
+  .mbar, .mbar-fade { display: none; }
+  @media (max-width: 767px) {
+    body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+    .nav nav a:not(.gh) { display: none; }
+    .mbar-fade { display: block; position: fixed; inset: auto 0 0; z-index: 39; height: calc(140px + env(safe-area-inset-bottom)); pointer-events: none;
+      background: linear-gradient(to top, var(--bg) calc(64px + env(safe-area-inset-bottom)), transparent); }
+    .mbar { display: block; position: fixed; inset: auto 0 0; z-index: 40; padding-bottom: env(safe-area-inset-bottom); }
+    .mbar ul { display: flex; max-width: 28rem; margin: 0 auto; padding: 0 4px; list-style: none; }
+    .mbar li { position: relative; width: calc((100% - 4.5rem) / 4); }
+    .mbar li.main { flex: none; width: 4.5rem; }
+    .mbar-i { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 56px; border-radius: 6px;
+      color: var(--muted); font: 11px/16px var(--text); text-decoration: none; transition: color .15s var(--ease); -webkit-tap-highlight-color: transparent; }
+    .mbar-i:hover, .mbar-i[aria-current] { color: var(--fg); }
+    .mbar-i[aria-current] { font-weight: 500; }
+    .mbar-i span { display: flex; align-items: center; justify-content: center; width: 48px; height: 28px; }
+    .mbar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .mbar-i[aria-current] svg { stroke-width: 2; }
+    .mbar-i:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 6px; }
+    .mbar-home { position: absolute; top: 0; left: 50%; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+      background: var(--fg); color: var(--bg); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+      transform: translate(-50%, -50%); transition: scale .15s var(--ease); -webkit-tap-highlight-color: transparent; }
+    .mbar-home:active { scale: .95; }
+    .mbar-home svg { width: 24px; height: 24px; stroke-width: 2; }
+    .mbar-home:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 50%; }
+  }
+
   @media (max-width: 620px) {
     .wrap { width: min(1120px, 100% - 32px); }
-    .nav nav { display: none; }
-    .nav { gap: 12px; justify-content: space-between; }
+    .nav { gap: 12px; }
     .hero { padding-top: 72px; }
   }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
@@ -86,6 +129,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="mark" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 80.86 A124 124 0 1 1 431.14 256 A124 124 0 1 1 256 431.14 A124 124 0 1 1 80.86 256 A124 124 0 1 1 256 80.86 Z M216 176 H296 A40 40 0 0 1 336 216 V296 A40 40 0 0 1 296 336 H216 A40 40 0 0 1 176 296 V216 A40 40 0 0 1 216 176 Z"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
     <symbol id="windows" viewBox="0 0 20 20"><path fill="currentColor" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></symbol>
   </defs>
 </svg>
@@ -96,7 +140,7 @@
     <nav aria-label="Main">
       <a href="/#features">Features</a>
       <a href="/#install">Install</a>
-      <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
+      <a class="gh" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub"><span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
     </nav>
     <a class="btn primary small" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe">Download</a>
   </div>
@@ -119,16 +163,76 @@
     <div class="row">
       <a class="brand" href="/"><svg><use href="#mark"/></svg>Orchard</a>
       <div class="links">
-        <a href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/jiaweing/orchard/releases">Releases</a>
-        <a href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md">Changelog</a>
-        <a href="https://github.com/jiaweing/orchard/blob/main/docs/status.md">What is tested</a>
+        <a class="gh text" data-gh href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener" aria-label="Orchard on GitHub">GitHub <span class="gh-count"><svg aria-hidden="true"><use href="#star"/></svg><span data-stars-count>Star</span></span></a>
+        <a href="https://github.com/jiaweing/orchard/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/docs/status.md" target="_blank" rel="noopener">What is tested</a>
         <a href="/brand/">Brand</a>
-        <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE">MIT licence</a>
+        <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>
       </div>
     </div>
-    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0).</p>
+    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows" target="_blank" rel="noopener">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0).</p>
   </div>
 </footer>
+
+<div class="mbar-fade" aria-hidden="true"></div>
+<nav class="mbar" aria-label="Sections">
+  <ul>
+    <li><a class="mbar-i" href="/#features"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></span>Features</a></li>
+    <li><a class="mbar-i" href="/#install"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg></span>Install</a></li>
+    <li class="main"><a class="mbar-home" href="/" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a></li>
+    <li><a class="mbar-i" href="https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></span>Changelog</a></li>
+    <li><a class="mbar-i" href="https://github.com/jiaweing/orchard" target="_blank" rel="noopener"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg></span>GitHub</a></li>
+  </ul>
+</nav>
+<script>
+  /* The GitHub star count, kept the way Alchemy keeps it (packages/shared/src/github.ts): GitHub's public API is asked at
+     most once an hour; until then the count the page was published with, or the last one this browser saw, is shown.
+     A failed request keeps the count already shown ("Star" if there is none) and is not tried again for 5 minutes. */
+  (function () {
+    var links = document.querySelectorAll('[data-gh]');
+    if (!links.length) return;
+    var KEY = 'orchard-github-stars', MAX_AGE = 3600e3, RETRY = 300e3, TIMEOUT = 5000;
+    function oneDecimal(v) { return String(Math.floor(v * 10) / 10); }
+    function format(n) {
+      if (n < 1000) return String(n);
+      if (n < 100000) return oneDecimal(n / 1000) + 'k';
+      if (n < 1000000) return Math.floor(n / 1000) + 'k';
+      return oneDecimal(n / 1000000) + 'm';
+    }
+    function parse(json) {
+      var n = json !== null && typeof json === 'object' ? json.stargazers_count : null;
+      return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+    }
+    function show(n) {
+      links.forEach(function (a) {
+        a.querySelector('[data-stars-count]').textContent = n ? format(n) : 'Star';
+        a.setAttribute('aria-label', 'Orchard on GitHub, ' + n + (n === 1 ? ' star' : ' stars'));
+      });
+    }
+    function read() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+    function write(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
+
+    var saved = read(), stamped = links[0].dataset;
+    var known = { n: stamped.stars ? parse({ stargazers_count: Number(stamped.stars) }) : null, t: Number(stamped.starsAt) || 0 };
+    if (parse({ stargazers_count: saved.n }) !== null && (known.n === null || saved.t > known.t)) known = { n: saved.n, t: Number(saved.t) || 0 };
+    if (known.n === null) known.t = 0;
+    else show(known.n);
+    if (Date.now() - known.t < MAX_AGE || Date.now() < (saved.retryAt || 0) || !window.fetch) return;
+
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, TIMEOUT);
+    fetch('https://api.github.com/repos/jiaweing/orchard', { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (json) {
+        var n = parse(json);
+        if (n === null) throw new Error('GitHub star count: no answer');
+        show(n);
+        write({ n: n, t: Date.now() });
+      })
+      .catch(function () { var s = read(); s.retryAt = Date.now() + RETRY; write(s); })
+      .then(function () { clearTimeout(timer); });
+  })();
+</script>
 </body>
 </html>
