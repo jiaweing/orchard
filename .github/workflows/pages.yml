@@ -1,14 +1,15 @@
 name: Pages
 
 # Publishes the landing page in site/ to GitHub Pages (https://orchard.jiaweing.com).
-# Static files; the only build step writes the GitHub star count into the pages (tools/stamp_site_stars.py), so
-# the browser never calls GitHub and no token reaches it. Runs every 6 hours to keep the count fresh.
+# Static files; the only build steps write the GitHub star count (tools/stamp_site_stars.py) and the version of the
+# latest release (tools/stamp_site_version.py) into the pages, so the browser never calls GitHub for them and no token
+# reaches it. Runs every 6 hours to keep both fresh.
 # Free while the repo is public.
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml', 'tools/stamp_site_stars.py']
+    paths: ['site/**', '.github/workflows/pages.yml', 'tools/stamp_site_stars.py', 'tools/stamp_site_version.py']
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -38,6 +39,12 @@ jobs:
           count="$(gh api "repos/${{ github.repository }}" --jq .stargazers_count 2>/dev/null || true)"
           python3 tools/stamp_site_stars.py site/index.html "$count"
           python3 tools/stamp_site_stars.py site/brand/index.html "$count"
+      - name: Version of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          python3 tools/stamp_site_version.py site/index.html "$tag"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
