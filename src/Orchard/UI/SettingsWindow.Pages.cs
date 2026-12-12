@@ -16,7 +16,7 @@ using ShapePath = System.Windows.Shapes.Path;
 
 namespace Orchard.UI;
 
-/// <summary>The six pages of the settings window, one builder each.</summary>
+/// <summary>The seven pages of the settings window, one builder each.</summary>
 internal sealed partial class SettingsWindow
 {
     private FrameworkElement DevicesPage()
@@ -55,27 +55,35 @@ internal sealed partial class SettingsWindow
         thresholdControl.Children.Add(threshold);
         thresholdControl.Children.Add(thresholdText);
 
-        List<UIElement> content =
-        [
+        return Page("Devices", "Apple keyboards, trackpads and mice connected to this PC.",
             header,
             CardAround(deviceList),
             Note("Pair it in Windows Settings > Bluetooth & devices, or plug it in."),
-            Section("General"),
+            Section("Battery"),
             Card(
-                StartRows(),
-                Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v =>
-                {
-                    S.Paused = v;
-
-                    // After the save: the Keyboard tab's paused notice and the keyboard's status follow.
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        RefreshFromSettings();
-                        OnDevicesUpdated();
-                    });
-                }),
                 Check("Notify me when a device battery is low", null, () => S.Battery.LowBatteryNotification, v => S.Battery.LowBatteryNotification = v),
-                Row("Low battery level", null, thresholdControl)),
+                Row("Low battery level", null, thresholdControl)));
+    }
+
+    /// <summary>Orchard itself: pause, how it starts, and how the window looks.</summary>
+    private FrameworkElement GeneralPage()
+    {
+        List<UIElement> content =
+        [
+            Spacer(22),
+            Card(Check("Pause Orchard", "All keys behave as without Orchard.", () => S.Paused, v =>
+            {
+                S.Paused = v;
+
+                // After the save: the Keyboard tab's paused notice and the keyboard's status follow.
+                Dispatcher.BeginInvoke(() =>
+                {
+                    RefreshFromSettings();
+                    OnDevicesUpdated();
+                });
+            })),
+            Section("Startup"),
+            Card(StartRows()),
         ];
 
         // Mica needs Windows 11 22H2 or later; older Windows has nothing to switch, so the row is left out there.
@@ -89,7 +97,7 @@ internal sealed partial class SettingsWindow
             })));
         }
 
-        return Page("Devices", "Apple keyboards, trackpads and mice connected to this PC.", [.. content]);
+        return Page("General", "How Orchard starts and looks.", [.. content]);
     }
 
     /// <summary>"Start Orchard when I sign in" and "Also work in admin windows" (the elevated logon task replaces the Run key).</summary>

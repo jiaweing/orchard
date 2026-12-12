@@ -34,6 +34,7 @@ internal sealed partial class SettingsWindow : Window
     private const int MaxLogLines = 500;
 
     // Line icons, drawn in a 24 x 24 box.
+    private const string IconGeneral = "M14 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 6h8 M16 6h4 M8 10a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 12h2 M10 12h10 M17 16a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M4 18h11 M19 18h1";
     private const string IconDevices = "M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z";
     private const string IconKeyboard = "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M6.5 10h0.01 M10.2 10h0.01 M13.8 10h0.01 M17.5 10h0.01 M8 14h8";
     private const string IconTrackpad = "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z M3 15h18 M12 15v5";
@@ -84,6 +85,7 @@ internal sealed partial class SettingsWindow : Window
         Icon = LoadIcon();
         VersionText.Text = "Version " + Version;
 
+        AddPage("General", IconGeneral, GeneralPage());
         AddPage("Devices", IconDevices, DevicesPage());
         AddPage("Keyboard", IconKeyboard, KeyboardPage());
         AddPage("Trackpad", IconTrackpad, TrackpadPage());
@@ -237,7 +239,7 @@ internal sealed partial class SettingsWindow : Window
         }
 
         // Live events stop when you leave the Diagnostics page.
-        if (liveEvents is { IsChecked: true } && Nav.SelectedIndex != 4)
+        if (liveEvents is { IsChecked: true } && (Nav.SelectedItem is not ListBoxItem selected || AutomationProperties.GetName(selected) != "Diagnostics"))
         {
             liveEvents.IsChecked = false;
         }
