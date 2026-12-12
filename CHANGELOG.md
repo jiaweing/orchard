@@ -3,6 +3,17 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.4] - 2026-12-12
+
+Settings has a General page.
+
+- Settings: a new **General** page, first in the list and the page that opens. It holds Pause Orchard, Startup (start when you sign in, admin windows) and Appearance (Mica background).
+- Settings: the **Devices** page is now only about your devices: the device list and the low battery alerts.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.3] - 2026-12-12
 
 The Mica switch now works in dark mode too.
