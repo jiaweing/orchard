@@ -404,7 +404,12 @@ internal sealed partial class SettingsWindow
     private FrameworkElement DiagnosticsPage()
     {
         liveEvents = Switch();
-        void OnLive(object sender, RoutedEventArgs e) => app.DiagnosticsEnabled = liveEvents.IsChecked == true;
+        void OnLive(object sender, RoutedEventArgs e)
+        {
+            app.DiagnosticsEnabled = liveEvents.IsChecked == true;
+            logPlaceholder.Text = liveEvents.IsChecked == true ? LogLiveHint : LogOffHint;
+        }
+
         liveEvents.Checked += OnLive;
         liveEvents.Unchecked += OnLive;
         Button copy = Btn("Copy", "Btn");
@@ -448,11 +453,19 @@ internal sealed partial class SettingsWindow
         mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Fg");
 
         var links = new StackPanel { Margin = new Thickness(20, 10, 20, 10) };
+        TextBlock website = Text(string.Empty, "Body");
+        website.Inlines.Add(Link("orchard.jiaweing.com", "https://orchard.jiaweing.com"));
+        TextBlock changelog = Text(string.Empty, "Body");
+        changelog.Margin = new Thickness(0, 6, 0, 0);
+        changelog.Inlines.Add(Link("What changed in each version", "https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md"));
         TextBlock project = Text(string.Empty, "Body");
+        project.Margin = new Thickness(0, 6, 0, 0);
         project.Inlines.Add(Link("github.com/jiaweing/orchard", "https://github.com/jiaweing/orchard"));
         TextBlock driverLink = Text(string.Empty, "Body");
         driverLink.Margin = new Thickness(0, 6, 0, 0);
         driverLink.Inlines.Add(Link("github.com/vitoplantamura/MagicTrackpad2ForWindows", "https://github.com/vitoplantamura/MagicTrackpad2ForWindows"));
+        links.Children.Add(website);
+        links.Children.Add(changelog);
         links.Children.Add(project);
         links.Children.Add(driverLink);
 
