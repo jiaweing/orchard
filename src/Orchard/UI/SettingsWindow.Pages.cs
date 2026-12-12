@@ -179,7 +179,7 @@ internal sealed partial class SettingsWindow
             [(ModifierLayout.SwapCommandControl, "Mac: Command = Ctrl, Control = Windows key"),
              (ModifierLayout.Native, "As Windows sees it: Command = Windows key"),
              (ModifierLayout.SwapCommandOption, "Windows positions: Command = Alt, Option = Windows key")],
-            () => S.Keyboard.ModifierLayout, v => { S.Keyboard.ModifierLayout = v; _ = SetDriverModifierLayoutAsync(v); }, 380))),
+            () => S.Keyboard.ModifierLayout, v => { S.Keyboard.ModifierLayout = v; _ = SetDriverModifierLayoutAsync(v); }, 420))),
         Note("Applies to Apple keyboards while Orchard runs. With the globe key driver, the driver swaps the keys, so it works in every app, even when paused. Changing the layout then needs admin permission."),
 
         Section("Globe key"),
@@ -193,13 +193,13 @@ internal sealed partial class SettingsWindow
                 [(TopRowLayout.Auto, "Detect from keyboard model"),
                  (TopRowLayout.Classic, "Mission Control, Launchpad (2015 and older)"),
                  (TopRowLayout.Modern, "Mission Control, Spotlight, Dictation, Do Not Disturb (2021+)")],
-                () => S.Keyboard.TopRow, v => S.Keyboard.TopRow = v, 400)),
+                () => S.Keyboard.TopRow, v => S.Keyboard.TopRow = v, 430)),
             Check("Fn + Backspace = Delete, Fn + arrows = Home / End / Page Up / Page Down", null, () => S.Keyboard.FnNavigation, v => S.Keyboard.FnNavigation = v),
             Row("Key that acts as Fn", null, EnumSelect(
                 [(FnSubstitute.None, "Only the Fn key (when Windows reports it)"),
                  (FnSubstitute.RightOption, "Right Option"),
                  (FnSubstitute.RightCommand, "Right Command")],
-                () => S.Keyboard.FnSubstitute, v => S.Keyboard.FnSubstitute = v, 300)),
+                () => S.Keyboard.FnSubstitute, v => S.Keyboard.FnSubstitute = v, 320)),
             Check("Treat F24 from an Apple keyboard as Fn", "For a patched descriptor or driver.", () => S.Keyboard.TreatF24AsFn, v => S.Keyboard.TreatF24AsFn = v),
             Row("Eject key", null, EnumSelect(
                 [(EjectBehavior.Delete, "Delete"), (EjectBehavior.Nothing, "Nothing")],

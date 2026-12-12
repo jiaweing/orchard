@@ -55,7 +55,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly Button installDriver = Btn("Install trackpad driver…", "BtnPrimary");
     private readonly Button removeDriver = Btn("Remove trackpad driver…", "Btn");
     private readonly StackPanel driverSettingsPanel = new();
-    private readonly ComboBox hapticsBox = Select(300);
+    private readonly ComboBox hapticsBox = Select(320);
     private readonly Dictionary<string, ToggleButton> driverChecks = [];
     private readonly TextBlock globeStatus = Text(string.Empty, "Body");
     private readonly TextBlock globeResult = Text(string.Empty, "Hint");
