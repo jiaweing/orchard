@@ -446,10 +446,12 @@
   }
 
   @media (max-width: 900px) {
-    .grid, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 36px; }
     .feature.flip .copy { order: 0; }
   }
+  /* The three install steps stay three across on a tablet, then stack: two columns would leave step 3 alone. */
+  @media (max-width: 720px) { .steps { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 620px) {
     .wrap { width: min(1120px, 100% - 32px); }
     .nav nav a:not(.gh) { display: none; }
