@@ -10,6 +10,8 @@
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/assets/orchard-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/orchard-icon-512.png">
+<link rel="preload" href="/assets/fonts/allo-round-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts/allo-round.css">
 <style>
   /* GitHub Pages shows this page for any address the site does not have, at that address, so every link is absolute.
      Tokens, header, buttons, phone bar and footer are the landing page's (index.html). */
@@ -17,8 +19,8 @@
     --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
     --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1; --danger: #dc2626;
     --ease: cubic-bezier(.4, 0, .2, 1);
-    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --text: "Allo Round", "Allo Round Fallback", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Allo Round", "Allo Round Heading Fallback", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --ink: #09090b; --paper: #fafafa;
   }
   @media (prefers-color-scheme: dark) {
@@ -43,7 +45,7 @@
     background: linear-gradient(to top, transparent, var(--bg)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent); mask-image: linear-gradient(to bottom, #000 50%, transparent); }
   .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: -0.01em; text-decoration: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px var(--display); letter-spacing: 0; text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .nav nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .nav nav a:not(.gh) { text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 999px; transition: background-color .15s var(--ease), color .15s var(--ease); }
@@ -74,7 +76,7 @@
 
   .hero { text-align: center; padding: 120px 0 40px; }
   .pill { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--fg); margin-bottom: 22px; }
-  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.03em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
+  h1 { font: 600 clamp(40px, 6.2vw, 70px)/1.05 var(--display); letter-spacing: -0.02em; margin: 0 auto; max-width: 21ch; text-wrap: balance; }
   h1 span { color: var(--muted); }
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
@@ -85,6 +87,14 @@
   footer a { text-decoration: none; }
   footer a:hover, footer a[aria-current] { color: var(--fg); }
   footer p { margin: 18px 0 0; max-width: 46rem; }
+  /* Touch screens: each footer link is a 44px target. The padding is taken back by the margin, so the row looks the same. */
+  @media (max-width: 1023px) {
+    footer .links { row-gap: 23px; }
+    footer .links a, footer .links .gh.text { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; margin: -11.5px -10px; }
+  }
+  /* A short page: fill the screen so the footer sits at the bottom of a tall window. */
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  main { flex: 1 0 auto; }
 
 
   /* The phone's bottom bar, as on jiaweing.com and Alchemy: icons with small labels and a filled round Home button raised
