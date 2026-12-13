@@ -796,6 +796,17 @@
       preset: 0, s3: 2, t3: 1, s4: 1, t4: 2, natural: true, scroll: true, zoom: true, tap: true, twofinger: true, drag: true, corner: false,
       live: false, updates: true
     };
+    // What the visitor sets is kept for this tab, so Back, Forward and reload show it again. Diagnostics' live view is not kept.
+    var SAVE = 'orchard-demo-settings', DEFAULTS = JSON.parse(JSON.stringify(S));
+    try {
+      var kept = JSON.parse(sessionStorage.getItem(SAVE));
+      if (kept) Object.keys(S).forEach(function (k) { if (k !== 'live' && typeof kept[k] === typeof S[k]) S[k] = kept[k]; });
+    } catch (e) {}
+    function save() {
+      var v = {};
+      Object.keys(S).forEach(function (k) { if (k !== 'live') v[k] = S[k]; });
+      try { sessionStorage.setItem(SAVE, JSON.stringify(v)); } catch (e) {}
+    }
     var DEVICES = [
       { name: 'Magic Keyboard', kind: 'Keyboard', icon: 'keyboard', via: 'Bluetooth', pct: 87, charging: false },
       { name: 'Magic Trackpad', kind: 'Trackpad', icon: 'trackpad', via: 'USB', pct: 64, charging: true },
@@ -1062,6 +1073,7 @@
         });
       });
       syncLog();
+      save();
     }
 
     function result(root, name, text) {
@@ -1395,6 +1407,9 @@
     if (!/Windows/.test(navigator.userAgent)) {
       document.querySelectorAll('[data-win]').forEach(function (a) { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); });
     }
+    // A kept choice the lists no longer have, or a slider value out of range, goes back to its default.
+    document.querySelectorAll('.ow-sel').forEach(function (b) { if (OPT[b.dataset.o][S[b.dataset.k]] === undefined) S[b.dataset.k] = DEFAULTS[b.dataset.k]; });
+    if (!(S.low >= 1 && S.low <= 50)) S.low = DEFAULTS.low;
     sync();
 
     function fit() {
@@ -1558,21 +1573,33 @@
     if (!snd) return;
     if (!AC) { snd.hidden = true; return; }
     function soundOn() { return snd.getAttribute('aria-pressed') === 'true'; }
-    snd.addEventListener('click', function () {
-      snd.setAttribute('aria-pressed', String(!soundOn()));
-      if (!soundOn()) return;
+    // Turned on, sound stays on for this tab: Back, Forward and reload keep it, and the first key or tap after them wakes the audio.
+    var SND = 'orchard-key-sound';
+    try { if (sessionStorage.getItem(SND) === '1') snd.setAttribute('aria-pressed', 'true'); } catch (e) {}
+    var wantAt = 0;
+    function wake() {
       if (!ctx) {
         ctx = new AC();
         noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * .05), ctx.sampleRate);
         var d = noise.getChannelData(0);
         for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
       }
-      ctx.resume();
-      tick();
+      wantAt = Date.now();
+      var p = ctx.resume();
+      // One click for the press that woke it, not a late one.
+      if (p && p.then) p.then(function () { if (ctx.state === 'running' && Date.now() - wantAt < 250) { wantAt = 0; tick(); } }, function () {});
+    }
+    snd.addEventListener('click', function () {
+      snd.setAttribute('aria-pressed', String(!soundOn()));
+      try { sessionStorage.setItem(SND, soundOn() ? '1' : '0'); } catch (e) {}
+      if (soundOn()) wake();
     });
+    // A tap counts as a user gesture only when the finger lifts, so a tap on the keys wakes the audio then.
+    deck.addEventListener('pointerup', function () { if (soundOn() && (!ctx || ctx.state !== 'running')) wake(); });
     // A short, soft key click: a burst of filtered noise for the switch and a low thud for the keycap landing.
     function tick() {
-      if (!ctx || !soundOn() || ctx.state !== 'running') return;
+      if (!soundOn()) return;
+      if (!ctx || ctx.state !== 'running') { wake(); return; }
       var t = ctx.currentTime;
       var src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), g = ctx.createGain();
       src.buffer = noise;
