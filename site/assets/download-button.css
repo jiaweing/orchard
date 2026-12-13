@@ -1,0 +1,56 @@
+/*
+ * Download Button, adapted from beUI (https://beui.dev/micro-interactions/download-button).
+ * MIT License, Copyright (c) 2026 Saurabh Chauhan. Full licence text in download-button.js.
+ *
+ * Styles for links enhanced by download-button.js. Colours come from the page's own tokens:
+ * the fill is the inverse of the idle button (a dark button fills light, a grey one fills dark),
+ * so the progress and the done badge always read against the button.
+ */
+.dlb { position: relative; isolation: isolate; overflow: hidden; justify-content: center; gap: 0;
+  transition: background-color .15s var(--ease), width .42s cubic-bezier(.34, 1.36, .64, 1), padding .42s cubic-bezier(.34, 1.36, .64, 1); }
+.dlb:not([data-phase]):active { transform: scale(.96); }
+.dlb:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dlb[data-phase] { cursor: default; }
+.dlb[data-phase="done"] { padding: 0; }
+
+.dlb-c { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
+  transition: opacity .16s cubic-bezier(.16, 1, .3, 1) .12s, transform .16s cubic-bezier(.16, 1, .3, 1) .12s; }
+.dlb[data-phase="done"] .dlb-c { opacity: 0; transform: scale(.9); transition-delay: 0s; }
+.dlb-pct { display: inline-block; width: 4ch; text-align: left; font-variant-numeric: tabular-nums; }
+
+.dlb-fill { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  background: var(--primary); color: var(--on-primary); opacity: 0;
+  clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0); transition: clip-path .2s linear, opacity .3s cubic-bezier(.16, 1, .3, 1); }
+.dlb.primary .dlb-fill { background: var(--btn2); color: var(--fg); }
+.dlb[data-phase] .dlb-fill { opacity: 1; transition: clip-path .2s linear; }
+.dlb.dlb-jump .dlb-fill, .dlb.dlb-jump .dlb-edge { transition: none; }
+
+.dlb-stripes { position: absolute; inset: 0 -16px; opacity: 0; transition: opacity .16s;
+  background-image: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in oklab, currentColor 12%, transparent) 6px 8px); }
+.dlb[data-phase="downloading"] .dlb-stripes { opacity: 1; animation: dlb-drift .7s linear infinite; }
+@keyframes dlb-drift { from { transform: translateX(0); } to { transform: translateX(-16px); } }
+
+.dlb-edge { position: absolute; inset: 0; transform: translateX(calc((var(--p, 0) - 1) * 100%)); transition: transform .2s linear; }
+.dlb-edge::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 40px; opacity: 0; transition: opacity .16s;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, .3)); }
+.dlb[data-phase="downloading"] .dlb-edge::after { opacity: 1; }
+
+.dlb .dlb-arrow { animation: none; }
+.dlb[data-phase="downloading"] .dlb-arrow { animation: dlb-drop .9s cubic-bezier(.55, 0, 1, .45) infinite; }
+@keyframes dlb-drop { 0% { transform: translateY(-12px); opacity: 0; } 60% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(3px); opacity: 0; } }
+
+.dlb .dlb-check { position: absolute; inset: 0; z-index: 2; margin: auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.75;
+  stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transform: scale(.6);
+  color: var(--on-primary); transition: opacity .14s cubic-bezier(.16, 1, .3, 1), transform .14s cubic-bezier(.16, 1, .3, 1), stroke-dashoffset 0s .14s; pointer-events: none; }
+.dlb.primary .dlb-check { color: var(--fg); }
+.dlb.small .dlb-check { width: 18px; height: 18px; }
+.dlb[data-phase="done"] .dlb-check { opacity: 1; transform: scale(1); stroke-dashoffset: 0;
+  transition: opacity .16s cubic-bezier(.16, 1, .3, 1) .16s, transform .36s cubic-bezier(.34, 1.56, .64, 1) .18s, stroke-dashoffset .32s cubic-bezier(.16, 1, .3, 1) .22s; }
+
+.dlb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dlb, .dlb * { transition: none !important; animation: none !important; }
+  .dlb-stripes, .dlb-edge::after { display: none; }
+  .dlb:not([data-phase]):active { transform: none; }
+}
