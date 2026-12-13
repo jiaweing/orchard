@@ -3,8 +3,8 @@
  * MIT License, Copyright (c) 2026 Saurabh Chauhan. Full licence text in download-button.js.
  *
  * Styles for links enhanced by download-button.js. Colours come from the page's own tokens:
- * the fill is the inverse of the idle button (a dark button fills light, a grey one fills dark),
- * so the progress and the done badge always read against the button.
+ * the progress fill is the inverse of the idle button (a dark button fills light, a grey one fills dark),
+ * so it always reads against the button, and the done badge is the primary colour everywhere.
  */
 .dlb { position: relative; isolation: isolate; overflow: hidden; justify-content: center; gap: 0;
   transition: background-color .15s var(--ease), width .42s cubic-bezier(.34, 1.36, .64, 1), padding .42s cubic-bezier(.34, 1.36, .64, 1); }
@@ -42,7 +42,9 @@
 .dlb .dlb-check { position: absolute; inset: 0; z-index: 2; margin: auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.75;
   stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transform: scale(.6);
   color: var(--on-primary); transition: opacity .14s cubic-bezier(.16, 1, .3, 1), transform .14s cubic-bezier(.16, 1, .3, 1), stroke-dashoffset 0s .14s; pointer-events: none; }
-.dlb.primary .dlb-check { color: var(--fg); }
+/* Done is always the strong badge: the primary colour with its own ink, on every button. */
+.btn.dlb[data-phase="done"], .btn.dlb[data-phase="done"]:hover { background: var(--primary); }
+.dlb.dlb[data-phase="done"] .dlb-fill { background: var(--primary); color: var(--on-primary); }
 .dlb.small .dlb-check { width: 18px; height: 18px; }
 .dlb[data-phase="done"] .dlb-check { opacity: 1; transform: scale(1); stroke-dashoffset: 0;
   transition: opacity .16s cubic-bezier(.16, 1, .3, 1) .16s, transform .36s cubic-bezier(.34, 1.56, .64, 1) .18s, stroke-dashoffset .32s cubic-bezier(.16, 1, .3, 1) .22s; }
