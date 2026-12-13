@@ -20,11 +20,10 @@
 <style>
   /* Orchard's look, same as the app (src/Orchard/UI/Theme.xaml and Theme.cs): shadcn's Luma style on Neutral greys
      (preset b1VlIttI, numbers in orchard-luma-spec.md). Allo Round (assets/fonts), pill buttons and controls, long pill switch and slider
-     thumbs, no borders or divider lines: things are separated by spacing, soft fills and soft shadows. */
+     thumbs, no borders, divider lines or shadows: things are separated by spacing and soft fills. */
   :root {
     --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --card: #f5f5f5; --btn2: #ebebeb; --btn2-hover: #e0e0e0;
     --primary: #171717; --on-primary: #fafafa; --primary-hover: #333333; --ring: #a1a1a1;
-    --shadow: 0 30px 80px -20px rgba(0, 0, 0, .2), 0 8px 24px -8px rgba(0, 0, 0, .08);
     --ease: cubic-bezier(.4, 0, .2, 1);
     --text: "Allo Round", "Allo Round Fallback", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --display: "Allo Round", "Allo Round Heading Fallback", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -34,7 +33,6 @@
     :root {
       --bg: #0a0a0a; --fg: #fafafa; --muted: #a1a1a1; --card: #171717; --btn2: #262626; --btn2-hover: #333333;
       --primary: #e5e5e5; --on-primary: #171717; --primary-hover: #d4d4d4; --ring: #737373;
-      --shadow: 0 30px 80px -20px rgba(0, 0, 0, .7), 0 8px 24px -8px rgba(0, 0, 0, .5);
     }
   }
   * { box-sizing: border-box; }
@@ -107,13 +105,12 @@
      scaled to fit. Sizes, colours and wording come from src/Orchard/UI (Theme.xaml, Theme.cs, SettingsWindow*.cs,
      BatteryFlyout.cs, Dialog.cs). */
   .ow, .owf {
-    --o-win: #f5f5f5; --o-fg: #0a0a0a; --o-muted: #737373; --o-card: #ffffff; --o-card-sh: 0 1px 2px rgba(0, 0, 0, .05);
+    --o-win: #f5f5f5; --o-fg: #0a0a0a; --o-muted: #737373; --o-card: #ffffff;
     --o-primary: #171717; --o-on-primary: #fafafa; --o-primary-h: #333333;
     --o-btn2: #ebebeb; --o-btn2-h: #e0e0e0; --o-soft: #f5f5f5; --o-nav-a: #ffffff; --o-nav-h: rgba(255, 255, 255, .6);
     --o-sw-off: #e5e5e5; --o-thumb-off: #ffffff; --o-thumb-on: #ffffff; --o-range: #e5e5e5; --o-bar: #e5e5e5;
-    --o-popup: #ffffff; --o-popup-h: #f5f5f5; --o-pop-sh: 0 8px 28px rgba(0, 0, 0, .18);
+    --o-popup: #f5f5f5; --o-popup-h: #ebebeb;
     --o-scroll: #d4d4d4; --o-ring: #a1a1a1; --o-danger: #dc2626;
-    --o-thumb-sh: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
     --o-ease: cubic-bezier(.4, 0, .2, 1);
     --o-text: "Allo Round", "Allo Round Fallback", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --o-display: "Allo Round", "Allo Round Heading Fallback", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -121,12 +118,12 @@
   }
   @media (prefers-color-scheme: dark) {
     .ow, .owf {
-      --o-win: #0a0a0a; --o-fg: #fafafa; --o-muted: #a1a1a1; --o-card: #171717; --o-card-sh: none;
+      --o-win: #171717; --o-fg: #fafafa; --o-muted: #a1a1a1; --o-card: #262626;
       --o-primary: #e5e5e5; --o-on-primary: #171717; --o-primary-h: #d4d4d4;
-      --o-btn2: #333333; --o-btn2-h: #3d3d3d; --o-soft: #262626; --o-nav-a: #262626; --o-nav-h: #171717;
+      --o-btn2: #3d3d3d; --o-btn2-h: #474747; --o-soft: #333333; --o-nav-a: #262626; --o-nav-h: rgba(255, 255, 255, .04);
       --o-sw-off: rgba(255, 255, 255, .15); --o-thumb-off: #fafafa; --o-thumb-on: #171717; --o-range: rgba(255, 255, 255, .135); --o-bar: rgba(255, 255, 255, .15);
-      --o-popup: #262626; --o-popup-h: #333333;
-      --o-scroll: #404040; --o-ring: #737373; --o-danger: #f87171;
+      --o-popup: #333333; --o-popup-h: #404040;
+      --o-scroll: #525252; --o-ring: #737373; --o-danger: #f87171;
     }
   }
   /* "Mica background" on: the window takes a soft wallpaper tint and the cards let it through, light and dark. */
@@ -147,8 +144,7 @@
   .ow svg, .owf svg { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
   .ow-host { position: relative; }
   .ow-host:not(.ow-ready) { aspect-ratio: 864 / 612; }
-  .ow { position: relative; width: 864px; background: var(--o-win); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow); transform-origin: 0 0; }
-  @media (prefers-color-scheme: dark) { .ow, .owf { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), var(--shadow); } }
+  .ow { position: relative; width: 864px; background: var(--o-win); border-radius: 8px; overflow: hidden; transform-origin: 0 0; }
   .ow-cap { height: 31px; display: flex; align-items: center; justify-content: flex-end; }
   .ow-cap > span { flex: 1; padding-left: 14px; font-size: 12px; line-height: 16px; }
   .ow-cap i { width: 46px; height: 31px; display: grid; place-items: center; }
@@ -159,10 +155,10 @@
   .ow-brand svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
   .ow-brand span { margin: 0 0 1px 10px; font: 600 16px/21px var(--o-display); letter-spacing: 0; }
   .ow-nav { display: flex; flex-direction: column; }
-  .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 12px; border-radius: 18px; transition: background-color .15s var(--o-ease), box-shadow .15s var(--o-ease); }
+  .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 12px; border-radius: 18px; transition: background-color .15s var(--o-ease); }
   .ow-nav button > * { opacity: .72; }
   .ow-nav button:hover { background: var(--o-nav-h); }
-  .ow-nav button[aria-current="page"] { background: var(--o-nav-a); box-shadow: var(--o-card-sh); font-weight: 500; }
+  .ow-nav button[aria-current="page"] { background: var(--o-nav-a); font-weight: 500; }
   .ow-nav button[aria-current="page"] > * { opacity: 1; }
   .ow-nav svg { width: 18px; height: 18px; stroke-width: 1.7; }
   .ow-nav span { margin: 0 0 1px 11px; }
@@ -179,7 +175,7 @@
   .ow-sec { margin: 26px 0 10px 2px; font-size: 13px; line-height: 17px; font-weight: 600; }
   .ow-hint { font-size: 12.5px; line-height: 18px; color: var(--o-muted); }
   .ow-note { margin: 10px 4px 0; }
-  .ow-card { background: var(--o-card); border-radius: 22px; padding: 8px 0; box-shadow: var(--o-card-sh); }
+  .ow-card { background: var(--o-card); border-radius: 22px; padding: 8px 0; }
   /* WPF adds neighbouring margins where CSS would collapse them. */
   .ow-card, .ow-devs { display: flex; flex-direction: column; }
   .ow-pad { margin: 10px 20px; }
@@ -206,7 +202,7 @@
   /* The long switch: a 44 x 20 pill with a 24 x 16 pill thumb, 2 px in. While pressed the thumb grows to 30 x 18 from its
      own end and turns 80% opaque (the liquid-glass press), then springs back. */
   .ow-switch { position: relative; width: 44px; height: 20px; border-radius: 10px; background: var(--o-sw-off); transition: background-color .15s var(--o-ease); touch-action: manipulation; }
-  .ow-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 16px; border-radius: 8px; background: var(--o-thumb-off); box-shadow: var(--o-thumb-sh);
+  .ow-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 16px; border-radius: 8px; background: var(--o-thumb-off);
     transition: transform .15s var(--o-ease), left .15s var(--o-ease), top .15s var(--o-ease), width .15s var(--o-ease), height .15s var(--o-ease), border-radius .15s var(--o-ease), opacity .15s var(--o-ease), background-color .15s var(--o-ease); }
   .ow-switch[aria-checked="true"] { background: var(--o-primary); }
   .ow-switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--o-thumb-on); }
@@ -219,7 +215,7 @@
   .ow-sel:hover { background: var(--o-btn2-h); }
   .ow-sel span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ow-sel svg { width: 10px; height: 6px; margin: 1px 0 0 10px; stroke: var(--o-muted); stroke-width: 1.5; }
-  .ow-pop { position: absolute; z-index: 5; margin: 0; padding: 4px; list-style: none; background: var(--o-popup); border-radius: 18px; box-shadow: 0 8px 28px rgba(0, 0, 0, .18); outline: none; }
+  .ow-pop { position: absolute; z-index: 5; margin: 0; padding: 4px; list-style: none; background: var(--o-popup); border-radius: 18px; outline: none; }
   .ow-pop li { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 12px; font-size: 13.5px; line-height: 18px; white-space: nowrap; cursor: pointer; }
   .ow-pop li.on { background: var(--o-popup-h); }
   .ow-pop li svg { width: 12px; height: 10px; margin: 0 2px 0 auto; padding-left: 14px; box-sizing: content-box; stroke-width: 1.6; }
@@ -228,11 +224,11 @@
   .ow-range { -webkit-appearance: none; appearance: none; width: 170px; height: 20px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
   .ow-range::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--o-primary) var(--p), var(--o-range) var(--p)); }
   .ow-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 16px; margin-top: -4px; border: 0; border-radius: 8px; background: #ffffff;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, .1), 0 4px 6px -1px rgba(0, 0, 0, .1), 0 2px 4px -2px rgba(0, 0, 0, .1); transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
+    transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
   .ow-range.ow-press::-webkit-slider-thumb { transform: scale(1.25, 1.125); opacity: .8; }
   .ow-range::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--o-primary) var(--p), var(--o-range) var(--p)); }
   .ow-range::-moz-range-thumb { width: 24px; height: 16px; border: 0; border-radius: 8px; background: #ffffff;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, .1), 0 4px 6px -1px rgba(0, 0, 0, .1), 0 2px 4px -2px rgba(0, 0, 0, .1); transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
+    transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
   .ow-range.ow-press::-moz-range-thumb { transform: scale(1.25, 1.125); opacity: .8; }
   .ow-range:focus-visible { outline-offset: 4px; }
   .ow-lowv { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -251,14 +247,14 @@
   .ow-paused { display: flex; align-items: center; }
   .ow-paused .ow-btn { margin-left: 20px; }
   .ow-diag { display: flex; flex-direction: column; height: 100%; padding: 22px 28px 28px; }
-  .ow-log { position: relative; flex: 1; min-height: 120px; margin-top: 12px; border-radius: 22px; background: var(--o-card); box-shadow: var(--o-card-sh); overflow-y: auto; overscroll-behavior: contain; }
+  .ow-log { position: relative; flex: 1; min-height: 120px; margin-top: 12px; border-radius: 22px; background: var(--o-card); overflow-y: auto; overscroll-behavior: contain; }
   .ow-log p { margin: 14px 20px 0; }
   .ow-log p[hidden] { display: none; }
   .ow-lines { margin: 12px 20px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
   .ow-lines:empty { display: none; }
   .ow-mark44 { display: block; width: 44px; height: 44px; margin: 4px 0 16px; fill: currentColor; stroke: none; }
-  .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; }
-  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-win); border-radius: 12px; box-shadow: 0 0 0 1px rgba(128, 128, 128, .22), 0 18px 50px rgba(0, 0, 0, .3); }
+  .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; background: rgba(0, 0, 0, .3); }
+  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-card); border-radius: 12px; }
   .ow-dlg .ow-cap > span { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
   .ow-dlg .ow-cap > span img { width: 16px; height: 16px; }
   .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: 12px; }
@@ -270,7 +266,9 @@
   /* The tray panel */
   /* The tray panel sits over the empty foot of the window's sidebar, so it never hides a working control. */
   .owf-host { position: absolute; left: max(-48px, calc((100% - 100vw) / 2 + 8px)); bottom: -40px; z-index: 2; }
-  .owf { width: 368px; padding: 8px; border-radius: 22px; background: var(--o-card); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); transform-origin: 0 0; }
+  .owf { width: 368px; padding: 8px; border-radius: 22px; background: var(--o-card); transform-origin: 0 0; }
+  /* By day the panel is a shade darker than the page and the window, so it stands out by its fill alone */
+  @media (prefers-color-scheme: light) { .owf { --o-card: #ebebeb; --o-soft: #f5f5f5; --o-bar: #d4d4d4; } }
   .owf, .owf-rows { display: flex; flex-direction: column; }
   .owf-head { display: flex; align-items: center; margin: 8px 12px; }
   .owf-head svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
@@ -374,7 +372,7 @@
   .mk-snd:hover, .mk-snd[aria-pressed="true"] { color: var(--fg); }
   .mk-snd:hover { background: var(--btn2); }
   .mk-sw { position: relative; width: 44px; height: 20px; margin-left: 4px; border-radius: 10px; background: var(--btn2-hover); transition: background-color .15s var(--ease); }
-  .mk-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 16px; border-radius: 8px; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
+  .mk-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 16px; border-radius: 8px; background: #ffffff;
     transition: transform .15s var(--ease), left .15s var(--ease), top .15s var(--ease), width .15s var(--ease), height .15s var(--ease), border-radius .15s var(--ease), opacity .15s var(--ease), background-color .15s var(--ease); }
   .mk-snd[aria-pressed="true"] .mk-sw { background: var(--primary); }
   .mk-snd[aria-pressed="true"] .mk-sw::after { transform: translateX(16px); background: var(--on-primary); }
