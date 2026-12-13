@@ -462,6 +462,31 @@
     section { padding-top: 96px; }
     .feature + .feature { margin-top: 80px; }
   }
+  /* Phones (under 768px): the demo's drop-down lists and dialogs open as a bottom drawer instead, the Credenza and
+     DropDrawer pattern (dialog or menu on desktop and iPad, drawer on a phone, same content). At most half the screen
+     tall: the title and the buttons stay put and the middle scrolls. Drag the handle down, tap outside or press Esc to close. */
+  .dw-ov { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity .5s cubic-bezier(.32, .72, 0, 1); }
+  .dw { --dw-bg: var(--bg); position: fixed; inset: auto 0 0; z-index: 61; display: flex; flex-direction: column; max-height: 50vh; max-height: 50dvh;
+    padding-bottom: env(safe-area-inset-bottom); background: var(--dw-bg); border-radius: 22px 22px 0 0; outline: none;
+    transform: translateY(100%); transition: transform .5s cubic-bezier(.32, .72, 0, 1); font: 15px/1.5 var(--text); color: var(--fg); text-align: left; }
+  @media (prefers-color-scheme: dark) { .dw { --dw-bg: var(--card); } }
+  .dw-open.dw-ov { opacity: 1; }
+  .dw-open.dw { transform: none; }
+  .dw-top { flex: none; touch-action: none; cursor: grab; padding: 12px 20px 10px; text-align: center; }
+  .dw-top::before { content: ""; display: block; width: 100px; height: 6px; margin: 0 auto 14px; border-radius: 3px; background: var(--btn2); }
+  .dw-title { margin: 0; font: 600 17px/24px var(--display); letter-spacing: 0; }
+  .dw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 4px; }
+  .dw-body p { margin: 0; white-space: pre-line; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+  .dw-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 16px; }
+  .dw-foot .btn { width: 100%; height: 44px; justify-content: center; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .dw-list { display: flex; flex-direction: column; margin: 0 -12px; padding-bottom: 12px; }
+  .dw-opt { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 12px 14px; border: 0; border-radius: 16px; background: none;
+    font: inherit; font-size: 15px; line-height: 20px; color: var(--fg); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .15s var(--ease); }
+  .dw-opt:active, .dw-opt[aria-selected="true"] { background: color-mix(in oklch, var(--dw-bg), var(--fg) 6%); }
+  .dw-opt[aria-selected="true"] { font-weight: 500; }
+  .dw-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .dw-opt svg { flex: none; width: 14px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .dw-opt:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 16px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
   <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
@@ -1078,8 +1103,102 @@
       closePop(false);
     }
 
+    // Phones get the Credenza / DropDrawer pattern: the same dialog or list, opened as one bottom drawer over the page.
+    var phone = window.matchMedia('(max-width: 767px)'), dw = null;
+    function drawer(o) {
+      closeDrawer(false, true);
+      var ov = document.createElement('div'), el = document.createElement('div'), id = 'dw-t' + (++uid), shut = [];
+      ov.className = 'dw-ov';
+      el.className = 'dw';
+      el.tabIndex = -1;
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-labelledby', id);
+      el.innerHTML = '<div class="dw-top"><h2 class="dw-title" id="' + id + '">' + esc(o.title) + '</h2></div><div class="dw-body">' + o.body + '</div>' +
+        (o.foot ? '<div class="dw-foot">' + o.foot + '</div>' : '');
+      [].forEach.call(document.body.children, function (c) { if (!c.inert && c.tagName !== 'SCRIPT') { c.inert = true; shut.push(c); } });
+      document.body.appendChild(ov);
+      document.body.appendChild(el);
+      document.documentElement.style.overflow = 'hidden';
+      dw = { ov: ov, el: el, shut: shut, opener: o.opener || document.activeElement, onClose: o.onClose };
+      void el.offsetHeight;
+      ov.classList.add('dw-open');
+      el.classList.add('dw-open');
+      var body = el.querySelector('.dw-body'), f = (o.focus && el.querySelector(o.focus)) || el;
+      f.focus({ preventScroll: true });
+      if (f !== el && body.contains(f)) body.scrollTop = f.offsetTop - body.offsetTop - (body.clientHeight - f.offsetHeight) / 2;
+      ov.addEventListener('click', function () { closeDrawer(true); });
+      el.addEventListener('click', function (e) { if (o.onClick) o.onClick(e); });
+      el.addEventListener('keydown', function (e) {
+        var list = [].slice.call(el.querySelectorAll('button:not(:disabled)')), i = list.indexOf(document.activeElement);
+        if (e.key === 'Escape') { e.preventDefault(); closeDrawer(true); }
+        else if (e.key === 'Tab' && list.length) { e.preventDefault(); list[(i + (e.shiftKey ? list.length - 1 : 1) + list.length) % list.length].focus(); }
+        else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement.classList.contains('dw-opt')) {
+          e.preventDefault();
+          list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+        }
+      });
+      // Drag the handle down to close: past a third of the drawer, or a quick flick.
+      var top = el.querySelector('.dw-top'), y0 = null, t0 = 0, dy = 0;
+      top.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        y0 = e.clientY; t0 = Date.now(); dy = 0;
+        top.setPointerCapture(e.pointerId);
+        el.style.transition = ov.style.transition = 'none';
+      });
+      top.addEventListener('pointermove', function (e) {
+        if (y0 === null) return;
+        dy = Math.max(0, e.clientY - y0);
+        el.style.transform = 'translateY(' + dy + 'px)';
+        ov.style.opacity = 1 - dy / el.offsetHeight;
+      });
+      function drop() {
+        if (y0 === null) return;
+        var fast = dy > 20 && dy / Math.max(1, Date.now() - t0) > 0.5;
+        y0 = null;
+        el.style.transition = ov.style.transition = '';
+        if (dy > el.offsetHeight / 3 || fast) closeDrawer(true);
+        else el.style.transform = ov.style.opacity = '';
+      }
+      top.addEventListener('pointerup', drop);
+      top.addEventListener('pointercancel', drop);
+    }
+    function closeDrawer(focus, now) {
+      if (!dw) return;
+      var d = dw, gone = false;
+      dw = null;
+      d.shut.forEach(function (c) { c.inert = false; });
+      document.documentElement.style.overflow = '';
+      d.ov.style.pointerEvents = d.el.style.pointerEvents = 'none';
+      d.el.style.transform = d.ov.style.opacity = '';
+      d.ov.classList.remove('dw-open');
+      d.el.classList.remove('dw-open');
+      function rm() { if (!gone) { gone = true; d.ov.remove(); d.el.remove(); } }
+      if (now || reduced.matches) rm(); else { d.el.addEventListener('transitionend', rm); setTimeout(rm, 600); }
+      if (d.onClose) d.onClose();
+      if (focus && d.opener && d.opener.focus) d.opener.focus({ preventScroll: true });
+    }
+    // Turning a phone into a tablet-size window (or back) closes whatever was open, so it never shows in the wrong form.
+    function onPhoneChange() { closeDrawer(false, true); closePop(false); }
+    if (phone.addEventListener) phone.addEventListener('change', onPhoneChange); else phone.addListener(onPhoneChange);
+
     function dialog(root, title, message, confirm, done) {
       closePop(false);
+      if (phone.matches) {
+        drawer({
+          title: title,
+          body: '<p>' + esc(message) + '</p>',
+          foot: '<button type="button" class="btn primary" data-d="1">' + esc(confirm) + '</button><button type="button" class="btn" data-d="0">Cancel</button>',
+          focus: '[data-d="1"]',
+          onClick: function (e) {
+            var b = e.target.closest('[data-d]');
+            if (!b) return;
+            closeDrawer(true);
+            if (b.dataset.d === '1') done();
+          }
+        });
+        return;
+      }
       var client = root.querySelector('.ow-client'), opener = document.activeElement, modal = document.createElement('div');
       modal.className = 'ow-modal';
       modal.innerHTML = '<div class="ow-dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
@@ -1166,6 +1285,25 @@
       if (pop && pop.btn === b) { closePop(true); return; }
       closePop(false);
       var root = b.closest('.ow'), cur = S[b.dataset.k], ul = document.createElement('ul');
+      if (phone.matches) {
+        b.setAttribute('aria-expanded', 'true');
+        drawer({
+          title: b.dataset.l,
+          body: '<div class="dw-list" role="listbox" aria-label="' + esc(b.dataset.l) + '">' + OPT[b.dataset.o].map(function (t, i) {
+            return '<button type="button" class="dw-opt" role="option" data-i="' + i + '" aria-selected="' + (i === cur) + '"><span>' + esc(t) + '</span>' + (i === cur ? icon('ow-check') : '') + '</button>';
+          }).join('') + '</div>',
+          focus: '[aria-selected="true"]',
+          opener: b,
+          onClose: function () { b.setAttribute('aria-expanded', 'false'); },
+          onClick: function (e) {
+            var o = e.target.closest('.dw-opt'), k = b.dataset.k;
+            if (!o) return;
+            closeDrawer(true);
+            if (+o.dataset.i !== S[k]) set(k, +o.dataset.i, root);
+          }
+        });
+        return;
+      }
       ul.className = 'ow-pop';
       ul.tabIndex = -1;
       ul.setAttribute('role', 'listbox');
