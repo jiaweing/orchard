@@ -219,15 +219,15 @@
   .ow-pop li { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 12px; font-size: 13.5px; line-height: 18px; white-space: nowrap; cursor: pointer; }
   .ow-pop li.on { background: var(--o-popup-h); }
   .ow-pop li svg { width: 12px; height: 10px; margin: 0 2px 0 auto; padding-left: 14px; box-sizing: content-box; stroke-width: 1.6; }
-  /* The long slider: an 8 px pill track filled up to the value, a 24 x 16 white pill thumb; it grows to 30 x 18 (centred) and
+  /* The long slider: an 8 px pill track filled up to the value, a 24 x 16 pill thumb in the fill colour, so it shows without a shadow; it grows to 30 x 18 (centred) and
      turns 80% opaque while dragged. */
   .ow-range { -webkit-appearance: none; appearance: none; width: 170px; height: 20px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
   .ow-range::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--o-primary) var(--p), var(--o-range) var(--p)); }
-  .ow-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 16px; margin-top: -4px; border: 0; border-radius: 8px; background: #ffffff;
+  .ow-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 16px; margin-top: -4px; border: 0; border-radius: 8px; background: var(--o-primary);
     transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
   .ow-range.ow-press::-webkit-slider-thumb { transform: scale(1.25, 1.125); opacity: .8; }
   .ow-range::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--o-primary) var(--p), var(--o-range) var(--p)); }
-  .ow-range::-moz-range-thumb { width: 24px; height: 16px; border: 0; border-radius: 8px; background: #ffffff;
+  .ow-range::-moz-range-thumb { width: 24px; height: 16px; border: 0; border-radius: 8px; background: var(--o-primary);
     transition: transform .15s var(--o-ease), opacity .15s var(--o-ease); }
   .ow-range.ow-press::-moz-range-thumb { transform: scale(1.25, 1.125); opacity: .8; }
   .ow-range:focus-visible { outline-offset: 4px; }
