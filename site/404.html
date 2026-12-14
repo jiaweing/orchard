@@ -81,6 +81,13 @@
   p, li { text-wrap: pretty; } /* no single word on the last line (OR-36); .lead keeps balance */
   .lead { font-size: clamp(17px, 2vw, 19px); color: var(--muted); max-width: 40rem; margin: 22px auto 0; text-wrap: balance; }
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
+  /* The error id row (assets/trace.js fills it in): someone who writes in can paste the id, the build and the address. */
+  .ref { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 28px; font-size: 13.5px; color: var(--muted); }
+  .ref[hidden] { display: none; }
+  .ref .tr-code { font: 13px "Cascadia Mono", Consolas, ui-monospace, monospace; color: var(--fg); }
+  .ref a.tr-code { text-decoration: underline; text-underline-offset: 2px; }
+  .ref .btn { border: 0; cursor: pointer; }
+  @media (max-width: 767px) { .ref .btn { height: 44px; } }
 
   footer { padding: 56px 0 64px; font-size: 13.5px; color: var(--muted); }
   footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
@@ -134,6 +141,7 @@
   }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
+<script src="/assets/trace.js"></script>
   <script defer data-domain="orchard.jiaweing.com" src="https://data.amajor.ai/js/script.outbound-links.js"></script>
 <link rel="stylesheet" href="/assets/download-button.css">
 <script src="/assets/download-button.js" defer></script>
@@ -167,6 +175,12 @@
     <div class="cta">
       <a class="btn primary" href="/">Go to the home page</a>
       <a class="btn" data-dl="handoff" href="https://github.com/jiaweing/orchard/releases/latest/download/Orchard-Setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg>Download for Windows</a>
+    </div>
+    <div class="ref" data-trace hidden>
+      <span>Error id <span class="tr-code" data-trace-id></span></span>
+      <span>Version <span class="tr-code" data-build>dev</span></span>
+      <button type="button" class="btn small" data-trace-copy>Copy details</button>
+      <a class="btn small" data-trace-report href="https://github.com/jiaweing/orchard/issues/new" target="_blank" rel="noopener">Report this</a>
     </div>
   </div>
 </main>
