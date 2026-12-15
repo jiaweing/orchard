@@ -3,6 +3,16 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.7] - 2026-12-15
+
+An update that installs as you sign in now always starts the new version.
+
+- Updates: when Orchard installed an update at sign-in, it could put the new version in place and then close without starting it, so Orchard stayed off until the next sign-in. It now loads everything it needs before the swap and always starts the new version.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.6] - 2026-12-15
 
 Orchard.exe and Orchard-Setup.exe say who made them, and the release has no loose exe next to the installer.
