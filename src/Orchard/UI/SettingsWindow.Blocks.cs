@@ -41,7 +41,11 @@ internal sealed partial class SettingsWindow
     private static Button Btn(string text, string style)
     {
         Theme.EnsureLoaded();
-        return new Button { Content = text, Style = St(style) };
+        var button = new Button { Content = text, Style = St(style) };
+
+        // A recent step for error reports (AppLog): which button, never what was typed.
+        button.Click += (_, _) => AppLog.Step("Clicked " + text);
+        return button;
     }
 
     private static ComboBox Select(double width)
@@ -170,7 +174,11 @@ internal sealed partial class SettingsWindow
     {
         ToggleButton toggle = Switch();
         refreshers.Add(() => toggle.IsChecked = get());
-        void OnChanged(object sender, RoutedEventArgs e) => Changed(() => set(toggle.IsChecked == true));
+        void OnChanged(object sender, RoutedEventArgs e) => Changed(() =>
+        {
+            set(toggle.IsChecked == true);
+            AppLog.Step($"{label}: {(toggle.IsChecked == true ? "on" : "off")}");
+        });
         toggle.Checked += OnChanged;
         toggle.Unchecked += OnChanged;
         return SwitchRow(label, hint, toggle);
@@ -190,7 +198,12 @@ internal sealed partial class SettingsWindow
             T current = get();
             box.SelectedIndex = Math.Max(0, items.ToList().FindIndex(i => EqualityComparer<T>.Default.Equals(i.Value, current)));
         });
-        box.SelectionChanged += (_, _) => Changed(() => set(items[Math.Max(0, box.SelectedIndex)].Value));
+        box.SelectionChanged += (_, _) => Changed(() =>
+        {
+            (T value, string text) = items[Math.Max(0, box.SelectedIndex)];
+            set(value);
+            AppLog.Step($"{AutomationProperties.GetName(box)}: {text}");
+        });
         return box;
     }
 

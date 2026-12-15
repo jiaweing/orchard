@@ -228,6 +228,13 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                         d.Battery ??= old?.Battery;
                     }
 
+                    string before = string.Join("; ", Devices.Select(o => $"{o.Name} ({o.TransportText})"));
+                    string after = string.Join("; ", t.Result.Select(o => $"{o.Name} ({o.TransportText})"));
+                    if (after != before)
+                    {
+                        AppLog.Step("Devices: " + (after.Length == 0 ? "none" : after));
+                    }
+
                     Devices = t.Result;
                     CheckBatteries();
                     UpdateTooltip();

@@ -175,14 +175,24 @@ internal static class Program
 
         // Cannot be stopped from here (a background thread failed), but leave a trace.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            AppLog.Write($"FATAL (terminating={e.IsTerminating}): {e.ExceptionObject}");
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                AppLog.Error($"FATAL, terminating={e.IsTerminating}", ex);
+            }
+            else
+            {
+                AppLog.Write($"FATAL (terminating={e.IsTerminating}) in {AppLog.About}: {e.ExceptionObject}");
+            }
+        };
     }
 
     private static void CheckWpf()
     {
         try
         {
-            AppLog.Write($"Orchard {typeof(Program).Assembly.GetName().Version?.ToString(3)} starting; {WpfCulture.Ensure()}");
+            AppLog.Write($"{AppLog.About} starting; {WpfCulture.Ensure()}");
+            AppLog.Step("Started");
             if (WpfCulture.CheckBindings() is { } problem)
             {
                 AppLog.Write("WPF binding self-check FAILED: " + problem);

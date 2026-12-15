@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <Version>0.5.7</Version>
+    <Version>0.5.8</Version>
     <!-- What Windows shows in the exe's Properties > Details: product, description, company, copyright and version.
          Company and Copyright must match AppPublisher and AppCopyright in installer/Orchard.iss and
          UpdatePackage.Publisher (tests/Orchard.Core.Tests/UpdateTests.cs checks; tools/release.ps1 checks each exe). -->
@@ -14,7 +14,7 @@
     <Authors>A Major</Authors>
     <Company>A Major</Company>
     <Copyright>Copyright (c) 2026 Jia Wei Ng. MIT License.</Copyright>
-    <!-- Product version reads 0.5.7, not 0.5.7+<commit>. -->
+    <!-- Product version reads 0.5.8, not 0.5.8+<commit>. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>

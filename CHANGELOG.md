@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.8] - 2026-12-15
+
+Report a problem from Settings, with what it takes to trace it.
+
+- Settings > General > Help: "Report a problem" copies your Orchard and Windows versions, your devices, the last few things Orchard did and the end of its log, then opens a new GitHub issue to paste them into. Your user folder shows as %USERPROFILE%. Nothing leaves your PC until you submit the issue.
+- "Log file" shows orchard.log in File Explorer, to attach to a report.
+- Each error in the log now names the Orchard version, the Windows build and the last steps before it (pages opened, settings changed, buttons clicked, devices found). Never key presses.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.7] - 2026-12-15
 
 An update that installs as you sign in now always starts the new version.

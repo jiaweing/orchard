@@ -161,6 +161,14 @@ $results['card offers expected version'] = "$title" -eq "Version $Expect is read
 # 4. Restart to update.
 $button = Find-Named 'Restart to update' $T::Descendants $card
 if (-not $button) { throw 'no Restart to update button on the card' }
+# Every process start from before the press on, even one that lasts a split second (Windows' process start trace,
+# which needs an administrator, as on the test runners). Polling alone can miss a Setup that starts and exits between
+# two looks.
+$traceOn = $false
+try {
+    Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier OrchardProcessStart -ErrorAction Stop
+    $traceOn = $true
+} catch { Say "process start trace unavailable: $($_.Exception.Message)" }
 $clicked = Get-Date
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Say 'pressed Restart to update'
@@ -168,15 +176,36 @@ Start-Sleep -Milliseconds 400
 Shot '2-restart'
 
 # 5. The new version starts by itself: a new Orchard process from the same exe path, at the new version, old one gone.
+# Quiet means no Setup or uninstaller window and no administrator prompt (consent.exe) at any point of the swap.
+$installers = [System.Collections.Generic.HashSet[string]]::new()
+function Note-Installers {
+    foreach ($p in Get-Process) {
+        if ($p.ProcessName -notmatch '(?i)^(orchard-setup|unins\d+|consent|msiexec)') { continue }
+        try { if ($p.StartTime -lt $clicked.AddSeconds(-2)) { continue } } catch { }
+        [void]$installers.Add("$($p.ProcessName) '$($p.MainWindowTitle)'")
+    }
+}
 $new = $null
 $deadline = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $deadline) {
+    Note-Installers
     $new = Orchard-Processes | Where-Object { $_.Id -ne $old.Id -and $_.StartTime -ge $clicked.AddSeconds(-2) } | Select-Object -First 1
     if ($new -and -not (Orchard-Processes | Where-Object Id -eq $old.Id)) { break }
     Start-Sleep -Milliseconds 500
 }
 $elapsed = if ($new) { [math]::Round(($new.StartTime - $clicked).TotalSeconds, 1) } else { $null }
-Start-Sleep 4
+foreach ($i in 1..8) { Note-Installers; Start-Sleep -Milliseconds 500 }
+if ($traceOn) {
+    foreach ($e in @(Get-Event -SourceIdentifier OrchardProcessStart -ErrorAction SilentlyContinue)) {
+        $name = "$($e.SourceEventArgs.NewEvent.ProcessName)"
+        if ($name -match '(?i)^(orchard-setup|unins\d+|consent|msiexec)(\.exe)?$') { [void]$installers.Add("$name (start trace)") }
+        Remove-Event -EventIdentifier $e.EventIdentifier
+    }
+    Unregister-Event -SourceIdentifier OrchardProcessStart
+}
+$results['process start trace watched the update'] = $traceOn
+Say "installer or admin prompt processes during the update: $(if ($installers.Count) { $installers -join ', ' } else { 'none' })"
+$results['no Setup window or admin prompt during the update'] = $installers.Count -eq 0
 Shot '3-after-restart'
 $newVersion = (Get-Item $exe).VersionInfo.ProductVersion
 $running = Orchard-Processes

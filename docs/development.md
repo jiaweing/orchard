@@ -20,7 +20,7 @@ drop-down on the real Keyboard and Trackpad tabs opens and closes the way a clic
 Never publish with `InvariantGlobalization`: WPF bindings need culture data (0.3.0 and 0.3.1 crashed on the first
 drop-down or hover). `tests/Orchard.Tests` runs without cultures on purpose to prove the start-up fallback works.
 
-Orchard writes start-up checks and exceptions it caught (never keys) to `%LOCALAPPDATA%\Orchard\logs\orchard.log`.
+Orchard writes start-up checks and exceptions it caught (never keys) to `%LOCALAPPDATA%\Orchard\logs\orchard.log`. Each error names the Orchard version, the Windows build and the last 15 steps (pages opened, settings changed, buttons clicked, devices found; kept in memory only). Settings > General > Report a problem copies that, the devices and the end of the log to the clipboard (user folder shown as `%USERPROFILE%`) and opens a blank GitHub issue to paste it into, so nothing leaves the PC until the person submits it.
 
 ## UI work
 
