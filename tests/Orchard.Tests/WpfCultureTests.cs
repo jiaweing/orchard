@@ -39,6 +39,10 @@ public class WpfCultureTests
             // After the fix every drop-down on the Keyboard and Trackpad tabs opens and closes.
             Assert.Null(SettingsWindow.CheckDropDownsOnPage("Keyboard"));
             Assert.Null(SettingsWindow.CheckDropDownsOnPage("Trackpad"));
+
+            // Issue #47: the same drop-downs open and close from the keyboard (focus, F4, Escape) without a crash.
+            Assert.Null(SettingsWindow.CheckDropDownsOnPage("Keyboard", keyboard: true));
+            Assert.Null(SettingsWindow.CheckDropDownsOnPage("Trackpad", keyboard: true));
         });
     }
 
