@@ -168,15 +168,27 @@ Start-Sleep -Milliseconds 400
 Shot '2-restart'
 
 # 5. The new version starts by itself: a new Orchard process from the same exe path, at the new version, old one gone.
+# Quiet means no Setup or uninstaller window and no administrator prompt (consent.exe) at any point of the swap.
+$installers = [System.Collections.Generic.HashSet[string]]::new()
+function Note-Installers {
+    foreach ($p in Get-Process) {
+        if ($p.ProcessName -notmatch '(?i)^(orchard-setup|unins\d+|consent|msiexec)') { continue }
+        try { if ($p.StartTime -lt $clicked.AddSeconds(-2)) { continue } } catch { }
+        [void]$installers.Add("$($p.ProcessName) '$($p.MainWindowTitle)'")
+    }
+}
 $new = $null
 $deadline = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $deadline) {
+    Note-Installers
     $new = Orchard-Processes | Where-Object { $_.Id -ne $old.Id -and $_.StartTime -ge $clicked.AddSeconds(-2) } | Select-Object -First 1
     if ($new -and -not (Orchard-Processes | Where-Object Id -eq $old.Id)) { break }
     Start-Sleep -Milliseconds 500
 }
 $elapsed = if ($new) { [math]::Round(($new.StartTime - $clicked).TotalSeconds, 1) } else { $null }
-Start-Sleep 4
+foreach ($i in 1..8) { Note-Installers; Start-Sleep -Milliseconds 500 }
+Say "installer or admin prompt processes during the update: $(if ($installers.Count) { $installers -join ', ' } else { 'none' })"
+$results['no Setup window or admin prompt during the update'] = $installers.Count -eq 0
 Shot '3-after-restart'
 $newVersion = (Get-Item $exe).VersionInfo.ProductVersion
 $running = Orchard-Processes
