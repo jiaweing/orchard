@@ -320,6 +320,60 @@ public class KeyRemapEngineTests
         Assert.Equal("suppress [LWin↓ N↓ N↑ LWin↑]", Press(modern, F6));
     }
 
+    // Issue #48: pressing F5 again quickly started voice typing (Win+H) although standard function keys were on.
+    // F5 only becomes Win+H when Fn reads as held, so these pin that a fast second F5 never does that by itself.
+    [Fact]
+    public void StandardFunctionKeys_FastRepeatedF5_NeverStartsVoiceTyping()
+    {
+        var e = Engine(s => s.UseStandardFunctionKeys = true);
+        e.ActiveProductId = 0x029C; // Magic Keyboard 2021, where F5 is the dictation key
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.Equal("pass", Press(e, F5));
+            Assert.Equal("pass", Press(e, F5)); // auto-repeat
+            Assert.Equal("pass", Release(e, F5));
+        }
+    }
+
+    [Fact]
+    public void MediaKeys_F5StartsVoiceTypingOncePerPress_NotOnAutoRepeat()
+    {
+        var e = Engine();
+        e.ActiveProductId = 0x029C;
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal("suppress [LWin↓ H↓ H↑ LWin↑]", Press(e, F5));
+            Assert.Equal("suppress", Press(e, F5)); // auto-repeat
+            Assert.Equal("suppress", Release(e, F5));
+        }
+    }
+
+    [Fact]
+    public void StandardFunctionKeys_FnStandInWithMissedRelease_IsClearedSoTheNextF5StaysF5()
+    {
+        var e = Engine(s => s.UseStandardFunctionKeys = true);
+        e.ActiveProductId = 0x029C;
+        Press(e, F24); // Fn stand-in down, its key-up never reaches the hook
+        Assert.True(e.FnDown);
+        e.ReleaseMissed(e.HeldPhysicalKeys);
+        Assert.False(e.FnDown);
+        Assert.Equal("pass", Press(e, F5));
+        Assert.Equal("pass", Release(e, F5));
+    }
+
+    [Fact]
+    public void StandardFunctionKeys_HidFnReleased_NextF5StaysF5()
+    {
+        var e = Engine(s => s.UseStandardFunctionKeys = true);
+        e.ActiveProductId = 0x029C;
+        e.SetFn(true);
+        Assert.Equal("suppress [LWin↓ H↓ H↑ LWin↑]", Press(e, F5)); // Fn+F5 is the media key on purpose
+        Release(e, F5);
+        e.SetFn(false);
+        Assert.Equal("pass", Press(e, F5));
+        Assert.Equal("pass", Release(e, F5));
+    }
+
     [Fact]
     public void TopRow_UserCanForceLayout()
     {
