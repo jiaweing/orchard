@@ -102,15 +102,21 @@ internal sealed partial class SettingsWindow
         return Page("General", "How Orchard starts and looks, and how to report a problem.", [.. content]);
     }
 
-    /// <summary>Report a problem (a filled-in GitHub issue) and the log file to attach to it.</summary>
+    /// <summary>Report a problem (a copied report and a new GitHub issue to paste it into) and the log file to attach to it.</summary>
     private Border HelpCard()
     {
-        Button report = Btn("Open GitHub issue", "Btn");
-        report.Click += (_, _) => Platform.ProblemReport.Open(app.Devices.Select(d => $"{d.Name} ({d.TransportText}, {d.ProductId:X4})"));
+        Button report = Btn("Copy and open GitHub", "Btn");
+        report.Click += (_, _) =>
+        {
+            if (!Platform.ProblemReport.CopyAndOpen(app.Devices.Select(d => $"{d.Name} ({d.TransportText}, {d.ProductId:X4})")))
+            {
+                Dialog.Inform(this, "Orchard", "Another app is using the clipboard. Try again in a moment.");
+            }
+        };
         Button showLog = Btn("Show in folder", "Btn");
         showLog.Click += (_, _) => Platform.ProblemReport.ShowLogFile();
         return Card(
-            Row("Report a problem", "Fills in your Orchard and Windows versions, devices and recent log. Nothing is sent until you submit it.", report),
+            Row("Report a problem", "Copies your Orchard and Windows versions, devices and recent log, then opens a new GitHub issue to paste them into. Nothing leaves this PC until you submit it.", report),
             Row("Log file", "Errors Orchard caught and what it did just before. No key presses.", showLog));
     }
 

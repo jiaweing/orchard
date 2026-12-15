@@ -1,29 +1,38 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Orchard.Platform;
 
 /// <summary>
-/// Settings > General > Report a problem: a new GitHub issue filled in with the Orchard and Windows versions, the
-/// devices, the recent steps and the end of the log. It opens in the browser, so the person reads all of it before
-/// anything is sent. The user folder shows as %USERPROFILE%; the log never has key presses.
+/// Settings > General > Report a problem: the Orchard and Windows versions, the devices, the recent steps and the end
+/// of the log, copied to the clipboard, then a blank new GitHub issue to paste them into. The report stays on this PC
+/// until the person pastes it and submits the issue. The user folder shows as %USERPROFILE%; the log never has key
+/// presses.
 /// </summary>
 internal static class ProblemReport
 {
     public const string NewIssueUrl = "https://github.com/jiaweing/orchard/issues/new";
 
-    /// <summary>Longer links fail on GitHub and in some browsers, so the oldest log lines are left out first.</summary>
-    public const int MaxUrlLength = 7000;
-
     internal const int MaxLogLines = 60;
     internal const int MaxLineLength = 200;
 
-    /// <summary>Open the filled-in issue in the browser.</summary>
-    public static void Open(IEnumerable<string> devices)
+    /// <summary>The issue form: a heading for what happened and one for the pasted report. No diagnostics in the link.</summary>
+    public static readonly string IssueUrl = NewIssueUrl + "?body=" + Uri.EscapeDataString(
+        "### What happened\n\n<!-- What did you do, and what went wrong? -->\n\n\n### Report from Orchard\n\n<!-- Orchard copied it for you: paste it here with Ctrl+V. -->\n");
+
+    /// <summary>Copy the report and open the blank issue. False, with nothing opened, when the clipboard is busy.</summary>
+    public static bool CopyAndOpen(IEnumerable<string> devices)
     {
         AppLog.Step("Report a problem");
-        string url = Url(AppLog.About, devices, AppLog.RecentSteps(), ReadLog(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        string report = Text(AppLog.About, devices, AppLog.RecentSteps(), ReadLog(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        if (!Copy(report))
+        {
+            return false;
+        }
+
+        Start(new ProcessStartInfo(IssueUrl) { UseShellExecute = true }, "open the new issue page");
+        return true;
     }
 
     /// <summary>Show orchard.log in File Explorer, or its folder if nothing has been logged yet.</summary>
@@ -39,56 +48,29 @@ internal static class ProblemReport
         }
 
         string args = File.Exists(AppLog.FilePath) ? $"/select,\"{AppLog.FilePath}\"" : $"\"{AppLog.Folder}\"";
-        Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true }, "show the log file");
     }
 
-    /// <summary>The new-issue link, at most <see cref="MaxUrlLength"/> long while there are log lines or steps to drop.</summary>
-    public static string Url(string about, IEnumerable<string> devices, IReadOnlyList<string> steps, IReadOnlyList<string> logLines, string userProfile)
+    /// <summary>The report to paste: versions, devices, recent steps and the last <see cref="MaxLogLines"/> log lines.</summary>
+    public static string Text(string about, IEnumerable<string> devices, IReadOnlyList<string> steps, IReadOnlyList<string> logLines, string userProfile)
     {
         List<string> deviceList = [.. devices.Select(d => Clean(d, userProfile))];
         List<string> recent = [.. steps.Select(s => Clean(s, userProfile))];
         List<string> log = [.. logLines.Where(l => l.Trim().Length > 0).TakeLast(MaxLogLines).Select(l => Clean(l, userProfile))];
-        while (true)
-        {
-            string url = NewIssueUrl + "?body=" + Uri.EscapeDataString(Body(about, deviceList, recent, log));
-            if (url.Length <= MaxUrlLength || (log.Count == 0 && recent.Count == 0))
-            {
-                return url;
-            }
 
-            if (log.Count > 0)
-            {
-                log.RemoveAt(0);
-            }
-            else
-            {
-                recent.RemoveAt(0);
-            }
-        }
-    }
-
-    internal static string Body(string about, IReadOnlyList<string> devices, IReadOnlyList<string> steps, IReadOnlyList<string> log)
-    {
         var b = new StringBuilder();
         void Line(string text = "") => b.Append(text).Append('\n');
 
-        Line("### What happened");
-        Line();
-        Line("<!-- What did you do, and what went wrong? -->");
-        Line();
-        Line();
-        Line("### Setup");
-        Line();
-        Line("- " + about);
-        Line("- Devices: " + (devices.Count == 0 ? "none found" : string.Join("; ", devices)));
-        Block("Recent steps", steps);
+        Line("- " + Clean(about, userProfile));
+        Line("- Devices: " + (deviceList.Count == 0 ? "none found" : string.Join("; ", deviceList)));
+        Block("Recent steps", recent);
         Block("End of orchard.log", log);
         return b.ToString();
 
         void Block(string title, IReadOnlyList<string> lines)
         {
             Line();
-            Line("### " + title);
+            Line("#### " + title);
             Line();
             if (lines.Count == 0)
             {
@@ -140,7 +122,27 @@ internal static class ProblemReport
         }
     }
 
-    private static void Start(ProcessStartInfo info)
+    /// <summary>Another app can hold the clipboard for a moment, so try a few times.</summary>
+    private static bool Copy(string text)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(text);
+                return true;
+            }
+            catch (ExternalException)
+            {
+                Thread.Sleep(60);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The exception text can hold the whole command line, so only a fixed message and the error code are logged.</summary>
+    private static void Start(ProcessStartInfo info, string what)
     {
         try
         {
@@ -148,7 +150,7 @@ internal static class ProblemReport
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            AppLog.Error("report a problem", ex);
+            AppLog.Write($"ERROR (report a problem) could not {what}, Windows error {ex.NativeErrorCode}, in {AppLog.About}");
         }
     }
 }

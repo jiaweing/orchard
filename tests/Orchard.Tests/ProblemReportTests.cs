@@ -2,58 +2,68 @@ using Orchard.Platform;
 
 namespace Orchard.Tests;
 
-/// <summary>Settings > General > Report a problem (issue #59): what the filled-in GitHub issue holds, and that its link stays short enough.</summary>
+/// <summary>Settings > General > Report a problem (issue #59): what the copied report holds, and that the issue link carries none of it.</summary>
 public class ProblemReportTests
 {
     private const string About = "Orchard 0.5.8, Windows 11 24H2 (build 26100.2605, x64)";
     private const string Profile = @"C:\Users\alex";
 
     [Fact]
-    public void BodyHasVersionsDevicesStepsAndLog()
+    public void ReportHasVersionsDevicesStepsAndLog()
     {
-        string body = Body(ProblemReport.Url(About, ["Magic Keyboard (USB, 029C)"], ["10:00:01 Settings page Keyboard"], ["2026-12-15 10:00:02.000  ERROR (WPF) boom"], Profile));
+        string text = ProblemReport.Text(About, ["Magic Keyboard (USB, 029C)"], ["10:00:01 Settings page Keyboard"], ["2026-12-15 10:00:02.000  ERROR (WPF) boom"], Profile);
 
-        Assert.StartsWith(ProblemReport.NewIssueUrl + "?body=", ProblemReport.Url(About, [], [], [], Profile));
-        Assert.Contains("- " + About, body);
-        Assert.Contains("- Devices: Magic Keyboard (USB, 029C)", body);
-        Assert.Contains("10:00:01 Settings page Keyboard", body);
-        Assert.Contains("ERROR (WPF) boom", body);
+        Assert.StartsWith("- " + About + "\n", text);
+        Assert.Contains("- Devices: Magic Keyboard (USB, 029C)", text);
+        Assert.Contains("10:00:01 Settings page Keyboard", text);
+        Assert.Contains("ERROR (WPF) boom", text);
+    }
+
+    [Fact]
+    public void IssueLinkCarriesNoDiagnostics()
+    {
+        string body = Uri.UnescapeDataString(ProblemReport.IssueUrl[(ProblemReport.IssueUrl.IndexOf("?body=", StringComparison.Ordinal) + 6)..]);
+
+        Assert.StartsWith(ProblemReport.NewIssueUrl + "?body=", ProblemReport.IssueUrl);
         Assert.Contains("### What happened", body);
+        Assert.Contains("### Report from Orchard", body);
+        Assert.DoesNotContain("Orchard 0.", body);
+        Assert.DoesNotContain("Devices", body);
+        Assert.True(ProblemReport.IssueUrl.Length < 400, $"link is {ProblemReport.IssueUrl.Length} long");
     }
 
     [Fact]
     public void EmptyPartsSayNone()
     {
-        string body = Body(ProblemReport.Url(About, [], [], [], Profile));
+        string text = ProblemReport.Text(About, [], [], [], Profile);
 
-        Assert.Contains("- Devices: none found", body);
-        Assert.Contains("### Recent steps\n\nNone.", body);
-        Assert.Contains("### End of orchard.log\n\nNone.", body);
+        Assert.Contains("- Devices: none found", text);
+        Assert.Contains("#### Recent steps\n\nNone.", text);
+        Assert.Contains("#### End of orchard.log\n\nNone.", text);
     }
 
     [Fact]
-    public void LongLogKeepsTheNewestLinesWithinTheLinkLimit()
+    public void LongLogKeepsOnlyTheNewestLines()
     {
         string[] log = [.. Enumerable.Range(1, 500).Select(i => $"line {i:D3} " + new string('x', 150))];
 
-        string url = ProblemReport.Url(About, ["Magic Trackpad (Bluetooth, 0265)"], ["10:00:00 Started"], log, Profile);
-        string body = Body(url);
+        string text = ProblemReport.Text(About, ["Magic Trackpad (Bluetooth, 0265)"], ["10:00:00 Started"], log, Profile);
 
-        Assert.True(url.Length <= ProblemReport.MaxUrlLength, $"link is {url.Length} long");
-        Assert.Contains("line 500 ", body);
-        Assert.DoesNotContain("line 001 ", body);
-        Assert.DoesNotContain("line 440 ", body); // only the last 60 lines are considered at all
+        Assert.Contains("line 500 ", text);
+        Assert.Contains("line 441 ", text);
+        Assert.DoesNotContain("line 440 ", text);
+        Assert.DoesNotContain("line 001 ", text);
     }
 
     [Fact]
     public void UserFolderIsHiddenAndFencesCannotBreakTheBlock()
     {
-        string body = Body(ProblemReport.Url(About, [], [], [@"   at Orchard.Foo() in c:\users\ALEX\AppData\Local\Orchard\x.cs", "```bad```"], Profile));
+        string text = ProblemReport.Text(About, [], [], [@"   at Orchard.Foo() in c:\users\ALEX\AppData\Local\Orchard\x.cs", "```bad```"], Profile);
 
-        Assert.DoesNotContain("alex", body, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(@"%USERPROFILE%\AppData\Local\Orchard\x.cs", body);
-        Assert.Contains("'''bad'''", body);
-        Assert.Equal(2, body.Split("```").Length - 1); // only the log block's own two fences
+        Assert.DoesNotContain("alex", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"%USERPROFILE%\AppData\Local\Orchard\x.cs", text);
+        Assert.Contains("'''bad'''", text);
+        Assert.Equal(2, text.Split("```").Length - 1); // only the log block's own two fences
     }
 
     [Fact]
@@ -95,6 +105,4 @@ public class ProblemReportTests
         Assert.Contains(steps, s => s.EndsWith(" test step " + (AppLog.MaxSteps + 9), StringComparison.Ordinal));
         Assert.DoesNotContain(steps, s => s.EndsWith(" test step 0", StringComparison.Ordinal));
     }
-
-    private static string Body(string url) => Uri.UnescapeDataString(url[(url.IndexOf("?body=", StringComparison.Ordinal) + 6)..]);
 }

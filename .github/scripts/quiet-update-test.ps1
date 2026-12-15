@@ -161,6 +161,14 @@ $results['card offers expected version'] = "$title" -eq "Version $Expect is read
 # 4. Restart to update.
 $button = Find-Named 'Restart to update' $T::Descendants $card
 if (-not $button) { throw 'no Restart to update button on the card' }
+# Every process start from before the press on, even one that lasts a split second (Windows' process start trace,
+# which needs an administrator, as on the test runners). Polling alone can miss a Setup that starts and exits between
+# two looks.
+$traceOn = $false
+try {
+    Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier OrchardProcessStart -ErrorAction Stop
+    $traceOn = $true
+} catch { Say "process start trace unavailable: $($_.Exception.Message)" }
 $clicked = Get-Date
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Say 'pressed Restart to update'
@@ -187,6 +195,15 @@ while ((Get-Date) -lt $deadline) {
 }
 $elapsed = if ($new) { [math]::Round(($new.StartTime - $clicked).TotalSeconds, 1) } else { $null }
 foreach ($i in 1..8) { Note-Installers; Start-Sleep -Milliseconds 500 }
+if ($traceOn) {
+    foreach ($e in @(Get-Event -SourceIdentifier OrchardProcessStart -ErrorAction SilentlyContinue)) {
+        $name = "$($e.SourceEventArgs.NewEvent.ProcessName)"
+        if ($name -match '(?i)^(orchard-setup|unins\d+|consent|msiexec)(\.exe)?$') { [void]$installers.Add("$name (start trace)") }
+        Remove-Event -EventIdentifier $e.EventIdentifier
+    }
+    Unregister-Event -SourceIdentifier OrchardProcessStart
+}
+$results['process start trace watched the update'] = $traceOn
 Say "installer or admin prompt processes during the update: $(if ($installers.Count) { $installers -join ', ' } else { 'none' })"
 $results['no Setup window or admin prompt during the update'] = $installers.Count -eq 0
 Shot '3-after-restart'
