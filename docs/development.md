@@ -112,6 +112,13 @@ installs it again over the top, runs the installed copy's self-check and uninsta
 `-TestInstaller` to run that test (it replaces your own installed Orchard). Releases are published as normal
 GitHub releases, not pre-releases, so `releases/latest` points at the newest one.
 
+A release holds `Orchard-Setup.exe`, `Orchard-X.Y.Z-win-x64.zip`, `Orchard-X.Y.Z-win-arm64.zip` and
+`SHA256SUMS.txt`. From 0.5.6 there is no loose `Orchard.exe`, `Orchard-arm64.exe` or script next to the installer.
+Orchard.exe and Orchard-Setup.exe carry the keycap icon and, in Properties > Details, product Orchard, publisher
+A Major, the copyright and the same version. They come from `Directory.Build.props` and
+[installer/Orchard.iss](../installer/Orchard.iss). `tools/release.ps1` checks each exe before packaging,
+`tools/test-installer.ps1` checks the Settings, Apps entry, and the updater rewrites that entry's publisher.
+
 ## Uninstall
 
 Settings > Apps > Installed apps > Orchard > Uninstall (the installer's uninstaller), or

@@ -5,10 +5,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <Version>0.5.5</Version>
-    <Authors>Orchard contributors</Authors>
+    <Version>0.5.6</Version>
+    <!-- What Windows shows in the exe's Properties > Details: product, description, company, copyright and version.
+         Company and Copyright must match AppPublisher and AppCopyright in installer/Orchard.iss and
+         UpdatePackage.Publisher (tests/Orchard.Core.Tests/UpdateTests.cs checks; tools/release.ps1 checks each exe). -->
     <Product>Orchard</Product>
-    <Copyright>Copyright (c) 2026 Orchard contributors. MIT licence.</Copyright>
+    <AssemblyTitle>Orchard</AssemblyTitle>
+    <Authors>A Major</Authors>
+    <Company>A Major</Company>
+    <Copyright>Copyright (c) 2026 Jia Wei Ng. MIT License.</Copyright>
+    <!-- Product version reads 0.5.6, not 0.5.6+<commit>. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 </Project>

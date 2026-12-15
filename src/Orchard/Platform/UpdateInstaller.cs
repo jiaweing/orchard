@@ -153,11 +153,35 @@ internal static class UpdateInstaller
     {
         Version? notice = UpdateFiles.TakeInstalledMarker() == Updater.CurrentVersion ? Updater.CurrentVersion : null;
         CleanUp();
+        RefreshUninstallEntryPublisher();
         return notice;
     }
 
     /// <summary>
-    /// Installed with Orchard-Setup: show the new version in Settings, Apps (the installer's uninstall entry). A copy
+    /// At every start: the update that brought this version was put in place by the older copy, whose code may not write
+    /// today's publisher (0.5.5 and earlier left "Jia Wei Ng"). Fix the Setup entry if it names another publisher.
+    /// A copy installed with install.ps1 has no entry and none is made.
+    /// </summary>
+    private static void RefreshUninstallEntryPublisher()
+    {
+        try
+        {
+            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UpdatePackage.UninstallKey, writable: true);
+            if (key is null || key.GetValue("Publisher") as string == UpdatePackage.Publisher)
+            {
+                return;
+            }
+
+            key.SetValue("Publisher", UpdatePackage.Publisher, Microsoft.Win32.RegistryValueKind.String);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            AppLog.Error("update uninstall entry publisher", ex);
+        }
+    }
+
+    /// <summary>
+    /// Installed with Orchard-Setup: show the new version and the current publisher in Settings, Apps (the installer's uninstall entry). A copy
     /// installed with install.ps1 has no entry and none is made.
     /// </summary>
     private static void SetUninstallEntryVersion(Version version)
@@ -173,6 +197,7 @@ internal static class UpdateInstaller
             key.SetValue("DisplayVersion", version.ToString(3), Microsoft.Win32.RegistryValueKind.String);
             key.SetValue("MajorVersion", version.Major, Microsoft.Win32.RegistryValueKind.DWord);
             key.SetValue("MinorVersion", version.Minor, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("Publisher", UpdatePackage.Publisher, Microsoft.Win32.RegistryValueKind.String);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

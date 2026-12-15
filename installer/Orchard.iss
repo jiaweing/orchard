@@ -12,6 +12,10 @@
 #ifndef StageX64
   #error Pass /DStageX64=<folder of the staged win-x64 release> (tools/release.ps1 does).
 #endif
+; Numeric file version, x.y.z.0 (tools/release.ps1 passes it without a -preview suffix).
+#ifndef FileVersion
+  #define FileVersion AppVersion + ".0"
+#endif
 
 [Setup]
 ; Never change the AppId: installed copies would get a second entry in Settings, Apps. The updater keeps this entry's
@@ -20,14 +24,21 @@ AppId={{30894144-5E9D-4BB0-9970-656284A9BB99}
 AppName=Orchard
 AppVersion={#AppVersion}
 AppVerName=Orchard {#AppVersion}
-AppPublisher=Jia Wei Ng
+; Publisher and copyright: the same as Company and Copyright in Directory.Build.props and UpdatePackage.Publisher, so
+; Setup, Orchard.exe and Settings, Apps all name the same publisher (tests/Orchard.Core.Tests/UpdateTests.cs checks).
+AppPublisher=A Major
 AppPublisherURL=https://orchard.jiaweing.com
 AppSupportURL=https://github.com/jiaweing/orchard/issues
 AppUpdatesURL=https://github.com/jiaweing/orchard/releases
 AppCopyright=Copyright (c) 2026 Jia Wei Ng. MIT License.
-VersionInfoVersion={#AppVersion}
+; Properties > Details: the same versions as Orchard.exe (file 0.5.6.0, product 0.5.6).
+VersionInfoVersion={#FileVersion}
+VersionInfoTextVersion={#FileVersion}
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription=Orchard Setup
 VersionInfoProductName=Orchard
+VersionInfoCompany=A Major
+VersionInfoCopyright=Copyright (c) 2026 Jia Wei Ng. MIT License.
 ; Per user, the same folder install.ps1 used, so the updater and existing installs keep working.
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Orchard
