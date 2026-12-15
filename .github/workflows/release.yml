@@ -14,6 +14,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  actions: write # start the Pages deploy after publishing
 
 concurrency:
   group: release-${{ github.ref }}
@@ -44,3 +45,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/release.ps1 -Publish -NoBuild
+      # A release made with the workflow token starts no other workflow, and the Pages schedule is best effort
+      # (v0.5.6 waited hours with the site on 0.5.5, issue #66). Deploy now so the site shows the new version.
+      - name: Update the site's version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo ${{ github.repository }} --ref main
