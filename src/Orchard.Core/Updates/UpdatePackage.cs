@@ -17,6 +17,12 @@ public static class UpdatePackage
     /// </summary>
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{30894144-5E9D-4BB0-9970-656284A9BB99}_is1";
 
+    /// <summary>
+    /// The publisher Settings, Apps shows for that entry: AppPublisher in installer/Orchard.iss and Company in
+    /// Directory.Build.props. An update writes it too, so copies first installed under an older publisher name match.
+    /// </summary>
+    public const string Publisher = "A Major";
+
     public const string UninstallScript = "uninstall.ps1";
 
     /// <summary>Relative to the install folder (and to the zip root).</summary>

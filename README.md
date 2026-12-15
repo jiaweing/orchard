@@ -33,7 +33,7 @@
 2. Open it. Windows warning? **More info**, then **Run anyway**.
 3. Pair or plug in your devices, then click the Orchard tray icon.
 
-Scripted installs: each release also has zips and `install.ps1`.
+Scripted installs: each release also has a zip for x64 and one for Arm, with `install.ps1` inside.
 
 <p>
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/flyout-dark.png"><img src="docs/images/flyout-light.png" alt="Battery panel" width="31%"></picture>

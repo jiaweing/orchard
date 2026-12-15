@@ -18,6 +18,8 @@ $dir = Join-Path $env:LOCALAPPDATA 'Programs\Orchard'
 $exe = Join-Path $dir 'Orchard.exe'
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Orchard.lnk'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{30894144-5E9D-4BB0-9970-656284A9BB99}_is1'
+[xml]$props = Get-Content (Join-Path (Split-Path $PSScriptRoot -Parent) 'Directory.Build.props') -Raw
+$publisher = @($props.Project.PropertyGroup | ForEach-Object { $_.Company }) | Where-Object { $_ } | Select-Object -First 1
 $logDir = Join-Path ([IO.Path]::GetTempPath()) 'orchard-installer-test'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 
@@ -37,8 +39,12 @@ function Test-Installed([string]$name) {
   Check (Test-Path (Join-Path $dir 'uninstall.ps1')) "$name puts uninstall.ps1 next to it"
   Check (Test-Path (Join-Path $dir 'drivers\keyboard\OrchardKeyboard.inf')) "$name puts the globe key driver files in drivers\keyboard"
   Check (Test-Path $lnk) "$name makes the Start menu shortcut"
-  Check ((Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion -eq $Version) "$name lists Orchard $Version in Settings, Apps"
-  Check ((Get-Item $exe).VersionInfo.ProductVersion -like "$Version*") "$name installs Orchard.exe $Version"
+  $entry = Get-ItemProperty $key -ErrorAction SilentlyContinue
+  Check ($entry -and $entry.DisplayVersion -eq $Version) "$name lists Orchard $Version in Settings, Apps"
+  Check ($entry.DisplayName -eq 'Orchard' -and $entry.Publisher -eq $publisher) "$name lists it as Orchard by $publisher"
+  Check ($entry.DisplayIcon -like '*\Orchard.exe') "$name gives the entry Orchard's icon"
+  Check ((Get-Item $exe).VersionInfo.ProductVersion -eq $Version) "$name installs Orchard.exe $Version"
+  Check ((Get-Item $exe).VersionInfo.CompanyName -eq $publisher) "$name installs an Orchard.exe published by $publisher"
 }
 
 Write-Host "Orchard-Setup.exe $Version"

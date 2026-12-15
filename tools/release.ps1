@@ -75,6 +75,48 @@ if ($isCI -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag
 }
 Step "Orchard $version ($tag)$(if ($preview) { ', preview' })"
 
+# What Windows shows in Properties > Details for Orchard.exe and Orchard-Setup.exe. Each one must name the product,
+# the publisher and the copyright from Directory.Build.props, carry this version, and Orchard.exe must carry its icon
+# (a .NET exe without one shows the generic Windows exe icon and looks like a stray build).
+$fileVersion = ($version -replace '-.*$', '') + '.0'
+function Get-Prop([string]$name) { @($props.Project.PropertyGroup | ForEach-Object { $_.$name }) | Where-Object { $_ } | Select-Object -First 1 }
+$details = [ordered]@{ ProductName = Get-Prop 'Product'; CompanyName = Get-Prop 'Company'; LegalCopyright = Get-Prop 'Copyright'
+  FileVersion = $fileVersion; ProductVersion = $version }
+function Assert-ExeDetails([string]$path, [string]$description, [switch]$NeedsIcon) {
+  $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
+  $want = [ordered]@{ FileDescription = $description }
+  foreach ($k in $details.Keys) { $want[$k] = $details[$k] }
+  foreach ($k in $want.Keys) {
+    if ($info.$k -ne $want[$k]) { throw "$(Split-Path $path -Leaf): $k is '$($info.$k)', expected '$($want[$k])'." }
+  }
+  if ($NeedsIcon) {
+    if (-not ('OrchardRelease.PeIcons' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace OrchardRelease {
+  public static class PeIcons {
+    delegate bool EnumNames(IntPtr module, IntPtr type, IntPtr name, IntPtr param);
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+    [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr module);
+    [DllImport("kernel32")] static extern bool EnumResourceNames(IntPtr module, IntPtr type, EnumNames callback, IntPtr param);
+    // Icon groups (RT_GROUP_ICON) in an exe of any CPU, loaded as data only.
+    public static int Count(string path) {
+      IntPtr module = LoadLibraryEx(path, IntPtr.Zero, 0x2 | 0x20);
+      if (module == IntPtr.Zero) return -1;
+      int count = 0;
+      try { EnumResourceNames(module, (IntPtr)14, (m, t, n, p) => { count++; return true; }, IntPtr.Zero); }
+      finally { FreeLibrary(module); }
+      return count;
+    }
+  }
+}
+'@
+    }
+    if ([OrchardRelease.PeIcons]::Count($path) -lt 1) { throw "$(Split-Path $path -Leaf) has no icon: check ApplicationIcon in src/Orchard/Orchard.csproj." }
+  }
+  Write-Host "  $(Split-Path $path -Leaf): $description, $($details.CompanyName), $($info.FileVersion) / $($info.ProductVersion)$(if ($NeedsIcon) { ', icon' })"
+}
+
 # Release notes from CHANGELOG.md: the lines under "## [x.y.z]" (or "## x.y.z") up to the next "## ".
 function Get-ReleaseNotes {
   $path = Join-Path $root 'CHANGELOG.md'
@@ -150,13 +192,11 @@ if (-not $NoBuild) {
       Copy-Item drivers/magicmouse/prebuilt/package.json (Join-Path $mm 'prebuilt')
       Copy-Item drivers/magicmouse/prebuilt/x64/OrchardMagicMouse.dll (Join-Path $mm 'prebuilt/x64')
     }
+    Assert-ExeDetails $exe 'Orchard' -NeedsIcon
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $out "Orchard-$version-$rid.zip") -CompressionLevel Optimal
-
-    # Standalone exe per architecture, so "download Orchard.exe and install.ps1" keeps working.
-    $name = if ($rid -eq 'win-x64') { 'Orchard.exe' } else { "Orchard-$($rid.Substring(4)).exe" }
-    Copy-Item $exe (Join-Path $out $name)
   }
-  Copy-Item install.ps1, uninstall.ps1 $out
+  # No loose Orchard.exe, Orchard-arm64.exe or scripts next to Orchard-Setup.exe from 0.5.6 on: a bare exe in the
+  # release looked like a stray portable build. Scripted installs use the zips, which carry install.ps1.
 
   # Orchard-Setup.exe: what people download and double-click (installer/Orchard.iss). One file for both CPUs. Its name
   # has no version so the site can link to releases/latest/download/Orchard-Setup.exe.
@@ -164,9 +204,10 @@ if (-not $NoBuild) {
   $iscc = Get-Iscc
   $isccArgs = @('/Q', "/DAppVersion=$version", "/DStageX64=$(Join-Path $artifacts 'stage/win-x64')", "/O$out")
   if ($Runtimes -contains 'win-arm64') { $isccArgs += "/DStageArm64=$(Join-Path $artifacts 'stage/win-arm64')" }
-  & $iscc @isccArgs (Join-Path $root 'installer/Orchard.iss')
+  & $iscc @isccArgs "/DFileVersion=$fileVersion" (Join-Path $root 'installer/Orchard.iss')
   $setup = Join-Path $out 'Orchard-Setup.exe'
   if (-not (Test-Path $setup)) { throw 'Inno Setup produced no Orchard-Setup.exe.' }
+  Assert-ExeDetails $setup 'Orchard Setup'
   if ($isCI -or $TestInstaller) {
     Step 'Installer test'
     & (Join-Path $PSScriptRoot 'test-installer.ps1') -Setup $setup -Version $version

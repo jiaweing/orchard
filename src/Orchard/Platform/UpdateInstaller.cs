@@ -157,7 +157,7 @@ internal static class UpdateInstaller
     }
 
     /// <summary>
-    /// Installed with Orchard-Setup: show the new version in Settings, Apps (the installer's uninstall entry). A copy
+    /// Installed with Orchard-Setup: show the new version and the current publisher in Settings, Apps (the installer's uninstall entry). A copy
     /// installed with install.ps1 has no entry and none is made.
     /// </summary>
     private static void SetUninstallEntryVersion(Version version)
@@ -173,6 +173,7 @@ internal static class UpdateInstaller
             key.SetValue("DisplayVersion", version.ToString(3), Microsoft.Win32.RegistryValueKind.String);
             key.SetValue("MajorVersion", version.Major, Microsoft.Win32.RegistryValueKind.DWord);
             key.SetValue("MinorVersion", version.Minor, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("Publisher", UpdatePackage.Publisher, Microsoft.Win32.RegistryValueKind.String);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

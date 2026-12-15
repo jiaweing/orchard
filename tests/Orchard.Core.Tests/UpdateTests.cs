@@ -251,6 +251,40 @@ public class UpdateTests
         Assert.Equal("Orchard-0.3.9-win-x64.zip", ReleaseFeed.ZipAsset(new Version(0, 3, 9, 0), "win-x64"));
     }
 
+    /// <summary>
+    /// Orchard.exe (Directory.Build.props), Orchard-Setup.exe and Settings, Apps (installer/Orchard.iss) and the entry an
+    /// update rewrites (UpdatePackage.Publisher) name the same product, publisher and copyright.
+    /// </summary>
+    [Fact]
+    public void ExeInstallerAndAppsEntryNameTheSamePublisher()
+    {
+        System.Xml.Linq.XElement props = System.Xml.Linq.XDocument.Load(Path.Combine(RepoRoot(), "Directory.Build.props")).Root!;
+        string Prop(string name) => props.Descendants(name).Single().Value;
+        string iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "Orchard.iss"));
+        string Iss(string name) => System.Text.RegularExpressions.Regex.Match(iss, "(?m)^" + name + @"=(.*?)\r?$").Groups[1].Value;
+
+        Assert.Equal("Orchard", Prop("Product"));
+        Assert.Equal(UpdatePackage.Publisher, Prop("Company"));
+        Assert.Equal(UpdatePackage.Publisher, Iss("AppPublisher"));
+        Assert.Equal(UpdatePackage.Publisher, Iss("VersionInfoCompany"));
+        Assert.Equal(Prop("Product"), Iss("AppName"));
+        Assert.Equal(Prop("Product"), Iss("VersionInfoProductName"));
+        Assert.Equal(Prop("Copyright"), Iss("AppCopyright"));
+        Assert.Equal(Prop("Copyright"), Iss("VersionInfoCopyright"));
+        Assert.Equal("false", Prop("IncludeSourceRevisionInInformationalVersion"));
+    }
+
+    /// <summary>The release has Orchard-Setup.exe and the zips, never a bare exe that looks like a stray portable build.</summary>
+    [Fact]
+    public void ReleaseScriptShipsNoLooseExe()
+    {
+        string script = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "release.ps1"));
+        Assert.DoesNotContain("Copy-Item $exe", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Copy-Item install.ps1, uninstall.ps1 $out", script, StringComparison.Ordinal);
+        Assert.Contains("Assert-ExeDetails $exe 'Orchard' -NeedsIcon", script, StringComparison.Ordinal);
+        Assert.Contains("Assert-ExeDetails $setup 'Orchard Setup'", script, StringComparison.Ordinal);
+    }
+
     private static string RepoRoot()
     {
         for (string? dir = AppContext.BaseDirectory; dir is not null; dir = Path.GetDirectoryName(dir))

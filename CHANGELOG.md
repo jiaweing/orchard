@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.6] - 2026-12-15
+
+Orchard.exe and Orchard-Setup.exe say who made them, and the release has no loose exe next to the installer.
+
+- Windows: in Properties > Details, Orchard.exe and Orchard-Setup.exe now show product Orchard, publisher A Major, copyright Jia Wei Ng and the same version (0.5.6). Both keep the keycap icon.
+- Settings, Apps lists Orchard by A Major, with the keycap icon. Copies that update themselves switch to A Major too.
+- Release files: Orchard-Setup.exe, a zip for x64 and one for Arm (each with install.ps1), and SHA256SUMS.txt. The loose Orchard.exe, Orchard-arm64.exe, install.ps1 and uninstall.ps1 are gone: on their own they looked like a stray portable build.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.5] - 2026-12-13
 
 Settings uses Allo Round, the same round font as the website. About links to the website and to what changed, and the Diagnostics log says what to do next.
