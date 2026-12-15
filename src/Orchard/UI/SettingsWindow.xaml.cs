@@ -241,6 +241,11 @@ internal sealed partial class SettingsWindow : Window
             pages[i].Visibility = i == Nav.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        if (Nav.SelectedItem is ListBoxItem shown)
+        {
+            AppLog.Step("Settings page " + AutomationProperties.GetName(shown));
+        }
+
         // Live events stop when you leave the Diagnostics page.
         if (liveEvents is { IsChecked: true } && (Nav.SelectedItem is not ListBoxItem selected || AutomationProperties.GetName(selected) != "Diagnostics"))
         {

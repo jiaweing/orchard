@@ -97,7 +97,21 @@ internal sealed partial class SettingsWindow
             })));
         }
 
-        return Page("General", "How Orchard starts and looks.", [.. content]);
+        content.Add(Section("Help"));
+        content.Add(HelpCard());
+        return Page("General", "How Orchard starts and looks, and how to report a problem.", [.. content]);
+    }
+
+    /// <summary>Report a problem (a filled-in GitHub issue) and the log file to attach to it.</summary>
+    private Border HelpCard()
+    {
+        Button report = Btn("Open GitHub issue", "Btn");
+        report.Click += (_, _) => Platform.ProblemReport.Open(app.Devices.Select(d => $"{d.Name} ({d.TransportText}, {d.ProductId:X4})"));
+        Button showLog = Btn("Show in folder", "Btn");
+        showLog.Click += (_, _) => Platform.ProblemReport.ShowLogFile();
+        return Card(
+            Row("Report a problem", "Fills in your Orchard and Windows versions, devices and recent log. Nothing is sent until you submit it.", report),
+            Row("Log file", "Errors Orchard caught and what it did just before. No key presses.", showLog));
     }
 
     /// <summary>"Start Orchard when I sign in" and "Also work in admin windows" (the elevated logon task replaces the Run key).</summary>
