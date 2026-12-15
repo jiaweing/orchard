@@ -833,7 +833,11 @@
       return row(l, h, '<button type="button" class="ow-sel ow-ctl" data-k="' + k + '" data-o="' + o + '" data-l="' + esc(l) + '" aria-haspopup="listbox" aria-expanded="false" style="width:' + w + 'px"><span></span>' + icon('ow-chevron') + '</button>');
     }
     function btn(t, cls, act) { return '<button type="button" class="ow-btn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '">' + esc(t) + '</button>'; }
-    function link(t, href) { return '<a href="' + href + '" target="_blank" rel="noopener">' + esc(t) + '</a>'; }
+    // Links to this site stay in the same tab; only third-party links open a new one.
+    function link(t, href) {
+      var own = /^https:\/\/orchard\.jiaweing\.com(\/|$)/.test(href);
+      return '<a href="' + href + '"' + (own ? '' : ' target="_blank" rel="noopener"') + '>' + esc(t) + '</a>';
+    }
     function heading(t) { return p('ow-h1', esc(t), ' role="heading" aria-level="3"'); }
     function page(id, title, desc, html) {
       return '<div class="ow-page" data-page="' + id + '" hidden><div class="ow-stack">' + heading(title) + p('ow-desc', esc(desc)) + html + '</div></div>';
