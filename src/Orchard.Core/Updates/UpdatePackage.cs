@@ -19,7 +19,8 @@ public static class UpdatePackage
 
     /// <summary>
     /// The publisher Settings, Apps shows for that entry: AppPublisher in installer/Orchard.iss and Company in
-    /// Directory.Build.props. An update writes it too, so copies first installed under an older publisher name match.
+    /// Directory.Build.props. An update and every start of Orchard write it too, so copies first installed under an older
+    /// publisher name match.
     /// </summary>
     public const string Publisher = "A Major";
 
