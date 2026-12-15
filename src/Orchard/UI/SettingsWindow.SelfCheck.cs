@@ -13,7 +13,7 @@ namespace Orchard.UI;
 /// <summary>
 /// The release check for the crash of Orchard 0.3.0 and 0.3.1 ("open the Keyboard tab, open a drop-down, Orchard
 /// closes"): build the real settings window with sample devices, show a tab and open and close every drop-down on
-/// it the way a mouse click does, through the drop-down's own toggle button.
+/// it the way a mouse click does, through the drop-down's own toggle button, or from the keyboard (focus, F4, Escape).
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -21,7 +21,7 @@ internal sealed partial class SettingsWindow
     /// Runs the check on a throwaway window (sample devices, no input engine, a temporary settings file) and closes it.
     /// Returns null when every drop-down on the tab opened and closed, otherwise what failed. Needs an STA thread.
     /// </summary>
-    public static string? CheckDropDownsOnPage(string pageName)
+    public static string? CheckDropDownsOnPage(string pageName, bool keyboard = false)
     {
         SettingsWindow? window = null;
         try
@@ -35,7 +35,7 @@ internal sealed partial class SettingsWindow
                 Top = -32000,
             };
             window.Show();
-            return window.OpenEveryDropDown(pageName);
+            return window.OpenEveryDropDown(pageName, keyboard);
         }
         catch (Exception ex)
         {
@@ -54,7 +54,7 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    private string? OpenEveryDropDown(string pageName)
+    private string? OpenEveryDropDown(string pageName, bool keyboard)
     {
         int index = -1;
         for (int i = 0; i < Nav.Items.Count; i++)
@@ -103,7 +103,17 @@ internal sealed partial class SettingsWindow
                 void OnOpened(object? sender, EventArgs e) => opened = true;
                 box.DropDownOpened += OnOpened;
                 IToggleProvider click = (IToggleProvider)new ToggleButtonAutomationPeer(toggle);
-                click.Toggle();
+                if (keyboard)
+                {
+                    // Issue #47: Tab to the drop-down and open it from the keyboard (F4) instead of a click.
+                    box.Focus();
+                    PressKey(box, System.Windows.Input.Key.F4);
+                }
+                else
+                {
+                    click.Toggle();
+                }
+
                 Pump();
                 box.DropDownOpened -= OnOpened;
                 if (!opened)
@@ -113,7 +123,15 @@ internal sealed partial class SettingsWindow
 
                 if (box.IsDropDownOpen)
                 {
-                    click.Toggle();
+                    if (keyboard)
+                    {
+                        PressKey(box, System.Windows.Input.Key.Escape);
+                    }
+                    else
+                    {
+                        click.Toggle();
+                    }
+
                     Pump();
                 }
 
@@ -142,6 +160,17 @@ internal sealed partial class SettingsWindow
         }
 
         return string.Join(" <- ", parts);
+    }
+
+    // A key press on the drop-down itself, handled by the drop-down's own keyboard code (F4 opens, Escape closes).
+    private static void PressKey(UIElement target, System.Windows.Input.Key key)
+    {
+        PresentationSource source = PresentationSource.FromVisual(target)
+            ?? throw new InvalidOperationException("the drop-down is not in a window");
+        target.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, source, Environment.TickCount, key)
+        {
+            RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent,
+        });
     }
 
     // Let the dispatcher run everything queued so far (layout, Loaded, the drop-down's own work).
