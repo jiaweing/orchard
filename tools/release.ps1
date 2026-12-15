@@ -87,7 +87,9 @@ function Assert-ExeDetails([string]$path, [string]$description, [switch]$NeedsIc
   $want = [ordered]@{ FileDescription = $description }
   foreach ($k in $details.Keys) { $want[$k] = $details[$k] }
   foreach ($k in $want.Keys) {
-    if ($info.$k -ne $want[$k]) { throw "$(Split-Path $path -Leaf): $k is '$($info.$k)', expected '$($want[$k])'." }
+    # Inno Setup pads its strings with spaces; Windows shows them trimmed.
+    $have = "$($info.$k)".Trim([char[]]" `0")
+    if ($have -ne $want[$k]) { throw "$(Split-Path $path -Leaf): $k is '$have', expected '$($want[$k])'." }
   }
   if ($NeedsIcon) {
     if (-not ('OrchardRelease.PeIcons' -as [type])) {
