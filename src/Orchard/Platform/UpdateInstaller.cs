@@ -35,25 +35,120 @@ internal static class UpdateInstaller
             return false;
         }
 
+        LoadWhatTheSwapNeeds();
         if (!InstallFiles(UpdateFiles.StagedFolder(ready.Version), Path.GetDirectoryName(Environment.ProcessPath!)!))
         {
             return false;
         }
 
+        // The new exe is in place, so the caller must start it whatever happens here.
+        installed = ready.Version;
         try
         {
-            UpdateFiles.WriteInstalledMarker(ready.Version);
-            UpdateFiles.ClearReady();
+            try
+            {
+                UpdateFiles.WriteInstalledMarker(ready.Version);
+                UpdateFiles.ClearReady();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Error("update marker", ex);
+            }
+
+            SetUninstallEntryVersion(ready.Version);
+            AppLog.Write($"Update: installed Orchard {ready.Version.ToString(3)} over {Updater.CurrentVersion.ToString(3)}; restarting.");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
-            AppLog.Error("update marker", ex);
+            AppLog.Error("update after the swap", ex);
         }
 
-        SetUninstallEntryVersion(ready.Version);
-        AppLog.Write($"Update: installed Orchard {ready.Version.ToString(3)} over {Updater.CurrentVersion.ToString(3)}; restarting.");
-        installed = ready.Version;
         return true;
+    }
+
+    /// <summary>
+    /// Orchard is one self-contained file, and .NET reads each assembly inside it from Orchard.exe the first time it is
+    /// used. Once the new exe has that name, an assembly not loaded yet cannot be found any more: at sign-in on
+    /// 12 December 2026, Orchard 0.5.2 put 0.5.3 in place, then failed to load Microsoft.Win32.Registry for the Apps
+    /// entry and closed before it started 0.5.3, so Orchard was off until the next sign-in. So before the swap, this
+    /// compiles every method that runs after it and loads the .NET assemblies they use, with what those reference.
+    /// Returns the names of the assemblies it made sure of.
+    /// </summary>
+    internal static IReadOnlyList<string> LoadWhatTheSwapNeeds()
+    {
+        foreach (Type type in new[] { typeof(UpdateInstaller), typeof(UpdateFiles), typeof(AppLog) })
+        {
+            PrepareMethods(type);
+        }
+
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<System.Reflection.Assembly>(
+        [
+            typeof(Microsoft.Win32.Registry).Assembly,
+            typeof(Process).Assembly,
+            typeof(System.ComponentModel.Win32Exception).Assembly,
+            typeof(System.Text.Json.JsonSerializer).Assembly,
+            typeof(System.Security.Cryptography.SHA256).Assembly,
+        ]);
+        while (queue.TryDequeue(out System.Reflection.Assembly? assembly))
+        {
+            string name = assembly.GetName().Name ?? string.Empty;
+            if (!seen.Add(name))
+            {
+                continue;
+            }
+
+            names.Add(name);
+            foreach (System.Reflection.AssemblyName reference in assembly.GetReferencedAssemblies())
+            {
+                // .NET's own assemblies only (netstandard and mscorlib are facades over all of .NET: not needed).
+                string refName = reference.Name ?? string.Empty;
+                if (seen.Contains(refName) || refName is "netstandard" or "mscorlib" ||
+                    !(refName.StartsWith("System", StringComparison.Ordinal) || refName.StartsWith("Microsoft.Win32", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    queue.Enqueue(System.Reflection.Assembly.Load(reference));
+                }
+                catch (Exception ex) when (ex is IOException or BadImageFormatException)
+                {
+                    AppLog.Error("update preload " + refName, ex);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    private static void PrepareMethods(Type type)
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly;
+        foreach (System.Reflection.MethodBase method in type.GetMethods(all).Cast<System.Reflection.MethodBase>().Concat(type.GetConstructors(all)))
+        {
+            if (method.IsAbstract || method.ContainsGenericParameters)
+            {
+                continue;
+            }
+
+            try
+            {
+                System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or TypeLoadException or IOException or BadImageFormatException)
+            {
+                AppLog.Error("update prepare " + type.Name + "." + method.Name, ex);
+            }
+        }
+
+        foreach (Type nested in type.GetNestedTypes(all))
+        {
+            PrepareMethods(nested);
+        }
     }
 
     /// <summary>

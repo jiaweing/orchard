@@ -82,6 +82,31 @@ public sealed class UpdaterInstallTests : IDisposable
         Assert.Equal("old exe", Read(install, "Orchard.exe.2.old"));
     }
 
+    [Fact]
+    public void EverythingUsedAfterTheSwapIsLoadedBeforeIt()
+    {
+        // 12 December 2026, Orchard 0.5.2 at sign-in: Microsoft.Win32.Registry was first needed after the new exe had taken
+        // the name Orchard.exe, could not be read from it any more, and the old copy closed before starting the new one.
+        IReadOnlyList<string> loaded = UpdateInstaller.LoadWhatTheSwapNeeds();
+
+        string[] needed =
+        [
+            "Microsoft.Win32.Registry",
+            "System.Diagnostics.Process",
+            typeof(System.ComponentModel.Win32Exception).Assembly.GetName().Name!,
+            "System.Text.Json",
+        ];
+        foreach (string name in needed)
+        {
+            Assert.Contains(name, loaded);
+        }
+
+        var inProcess = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).ToHashSet();
+        Assert.All(loaded, name => Assert.Contains(name, inProcess));
+        Assert.DoesNotContain("PresentationFramework", loaded);
+        Assert.DoesNotContain("System.Windows.Forms", loaded);
+    }
+
     public void Dispose()
     {
         try
