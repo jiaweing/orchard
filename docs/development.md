@@ -29,8 +29,11 @@ throwaway settings file. Options: `--theme light|dark`, `--scale 1.5`, `--scan-d
 `--paused` (as while Orchard is paused),
 `--flyout` (the battery panel only), `--tray-menu`, and `--save-png <folder or file>` to save PNGs and quit.
 
-The look lives in `src/Orchard/UI/Theme.xaml`: zinc black and white, fills instead of borders, Segoe UI Variable,
+The look lives in `src/Orchard/UI/Theme.xaml`: zinc black and white, fills instead of borders, the Allo Round font,
 light and dark.
+
+After a visible change, refresh the README pictures, the README banner and the link preview card with
+`tools/readme/make-art.ts` (the steps are at the top of the file).
 
 ## Project layout
 
