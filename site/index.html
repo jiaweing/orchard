@@ -144,7 +144,7 @@
   .ow svg, .owf svg { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
   .ow-host { position: relative; }
   .ow-host:not(.ow-ready) { aspect-ratio: 864 / 612; }
-  .ow { position: relative; width: 864px; background: var(--o-win); border-radius: 8px; overflow: hidden; transform-origin: 0 0; }
+  .ow { position: relative; width: 864px; background: var(--o-win); border-radius: calc(24px / var(--ow-scale, 1)); overflow: hidden; transform-origin: 0 0; }
   .ow-cap { height: 31px; display: flex; align-items: center; justify-content: flex-end; }
   .ow-cap > span { flex: 1; padding-left: 14px; font-size: 12px; line-height: 16px; }
   .ow-cap i { width: 46px; height: 31px; display: grid; place-items: center; }
@@ -254,10 +254,10 @@
   .ow-lines:empty { display: none; }
   .ow-mark44 { display: block; width: 44px; height: 44px; margin: 4px 0 16px; fill: currentColor; stroke: none; }
   .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; background: rgba(0, 0, 0, .3); }
-  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-card); border-radius: 12px; }
-  .ow-dlg .ow-cap > span { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
+  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-card); border-radius: 24px; }
+  .ow-dlg .ow-cap > span { display: flex; align-items: center; gap: 8px; padding-left: 16px; }
   .ow-dlg .ow-cap > span img { width: 16px; height: 16px; }
-  .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: 12px; }
+  .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: 24px; }
   .ow-dlg .ow-cap button:hover { background: #c42b1c; color: #fff; }
   .ow-dlgbody { padding: 14px 24px 22px; }
   .ow-dlgbody p { white-space: pre-line; }
@@ -1423,10 +1423,12 @@
         h.classList.toggle('ow-stacked', stacked);
         if (stacked) {
           h.scale = 1;
+          ow.style.removeProperty('--ow-scale');
           ow.style.transform = ow.style.marginLeft = h.style.height = '';
         } else {
           var s = Math.min(+(h.dataset.max || 1), w / WIDTH);
           h.scale = s;
+          ow.style.setProperty('--ow-scale', s); // the corner stays 24px on screen at any size
           ow.style.transform = 'scale(' + s + ')';
           ow.style.marginLeft = (w - WIDTH * s) / 2 + 'px';
           h.style.height = ow.offsetHeight * s + 'px';
