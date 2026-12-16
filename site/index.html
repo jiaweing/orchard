@@ -254,10 +254,10 @@
   .ow-lines:empty { display: none; }
   .ow-mark44 { display: block; width: 44px; height: 44px; margin: 4px 0 16px; fill: currentColor; stroke: none; }
   .ow-modal { position: absolute; inset: 31px 0 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; background: rgba(0, 0, 0, .3); }
-  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-card); border-radius: 24px; }
+  .ow-dlg { width: 470px; max-width: 100%; background: var(--o-card); border-radius: calc(24px / var(--ow-scale, 1)); }
   .ow-dlg .ow-cap > span { display: flex; align-items: center; gap: 8px; padding-left: 16px; }
   .ow-dlg .ow-cap > span img { width: 16px; height: 16px; }
-  .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: 24px; }
+  .ow-dlg .ow-cap button { width: 46px; height: 31px; display: grid; place-items: center; border-top-right-radius: calc(24px / var(--ow-scale, 1)); }
   .ow-dlg .ow-cap button:hover { background: #c42b1c; color: #fff; }
   .ow-dlgbody { padding: 14px 24px 22px; }
   .ow-dlgbody p { white-space: pre-line; }
