@@ -21,7 +21,8 @@ internal sealed record KeyboardDriverInfo(
     IReadOnlyList<string>? Transports = null,
     bool DriverAppliesLayout = false,
     Version? InstalledVersion = null,
-    Version? BundledVersion = null)
+    Version? BundledVersion = null,
+    bool SettingsMissing = false)
 {
     /// <summary>An Orchard update brought a newer driver than the one installed: the Keyboard tab offers to reinstall.</summary>
     public bool NewerDriverAvailable => KeyboardDriverControl.NewerDriverAvailable(InstalledVersion, BundledVersion);
@@ -66,7 +67,7 @@ internal static class KeyboardDriverClient
 
     public static KeyboardDriverInfo Read()
     {
-        bool installed = false, running = false, onUsb = false, appliesLayout = false;
+        bool installed = false, running = false, onUsb = false, appliesLayout = false, settingsMissing = false;
         FnKeyMapping mapping = FnKeyMapping.LeftCtrl;
         LockKeyBehavior lockKey = LockKeyBehavior.Delete;
         ModifierLayout driverLayout = ModifierLayout.Native;
@@ -84,6 +85,7 @@ internal static class KeyboardDriverClient
                 mapping = KeyboardDriverSettings.Parse(parameters?.GetValue(KeyboardDriverSettings.MappingValueName));
                 lockKey = KeyboardDriverSettings.ParseLock(parameters?.GetValue(KeyboardDriverSettings.LockValueName));
                 driverLayout = KeyboardDriverSettings.ParseModifierLayout(parameters?.GetValue(KeyboardDriverSettings.ModifierLayoutValueName));
+                settingsMissing = parameters?.GetValue(KeyboardDriverSettings.MappingValueName) is null;
             }
 
             string stateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), KeyboardDriverSettings.StateFile);
@@ -129,7 +131,7 @@ internal static class KeyboardDriverClient
         }
 
         string? scripts = ScriptsFolder;
-        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, scripts, Supported, lockKey, driverLayout, transports, appliesLayout, installedVersion, BundledVersion(scripts));
+        return new KeyboardDriverInfo(KeyboardDriverControl.Evaluate(installed, running), onUsb, mapping, scripts, Supported, lockKey, driverLayout, transports, appliesLayout, installedVersion, BundledVersion(scripts), installed && settingsMissing);
     }
 
     /// <summary>
@@ -163,6 +165,32 @@ internal static class KeyboardDriverClient
 
     /// <summary>Write ModifierLayout (driver 1.7.0.0) through Orchard started elevated. Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
     public static Task<int> SetModifierLayoutElevatedAsync(ModifierLayout layout) => RunHelperElevatedAsync(KeyboardDriverControl.SetModifierLayoutArguments(layout));
+
+    /// <summary>Write FnMapping, LockMapping and ModifierLayout through Orchard started elevated (one prompt). Same codes as <see cref="SetMappingElevatedAsync"/>.</summary>
+    public static Task<int> RestoreSettingsElevatedAsync(FnKeyMapping mapping, LockKeyBehavior lockKey, ModifierLayout layout) =>
+        RunHelperElevatedAsync(KeyboardDriverControl.RestoreSettingsArguments(mapping, lockKey, layout));
+
+    /// <summary>Runs in the elevated helper: write all three driver settings (see <see cref="WriteParameter"/>). 2 for a bad argument.</summary>
+    public static int ApplyRestoreFromArguments(string[] args, int switchIndex)
+    {
+        if (!KeyboardDriverControl.TryParseRestoreArguments(args, switchIndex, out FnKeyMapping mapping, out LockKeyBehavior lockKey, out ModifierLayout layout))
+        {
+            return 2;
+        }
+
+        int code = WriteParameter(KeyboardDriverSettings.MappingValueName, KeyboardDriverSettings.ToRegistryString(mapping));
+        if (code == 0)
+        {
+            code = WriteParameter(KeyboardDriverSettings.LockValueName, KeyboardDriverSettings.ToRegistryString(lockKey));
+        }
+
+        if (code == 0)
+        {
+            code = WriteParameter(KeyboardDriverSettings.ModifierLayoutValueName, KeyboardDriverSettings.ToRegistryString(layout));
+        }
+
+        return code;
+    }
 
     /// <summary>Runs in the elevated helper: set ModifierLayout (see <see cref="WriteParameter"/>). The driver applies it at once.</summary>
     public static int ApplyModifierLayoutFromArgument(string? argument) =>

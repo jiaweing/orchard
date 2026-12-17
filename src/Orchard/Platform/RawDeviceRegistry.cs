@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Orchard.Core.Devices;
 using Orchard.Core.Drivers;
@@ -61,6 +62,37 @@ internal sealed class RawDeviceRegistry : IDisposable
 
     /// <summary>Some cached device was read only part way (see <see cref="RawDeviceDetails.IsComplete"/>).</summary>
     public bool HasIncomplete => cache.Values.Any(i => !i.Complete);
+
+    /// <summary>Every cached device.</summary>
+    public IEnumerable<RawDeviceInfo> All => cache.Values;
+
+    /// <summary>
+    /// The Apple devices Orchard can see, for orchard.log: each keyboard with its connection and whether it runs through
+    /// the globe key driver, and each HID collection that reports Fn, eject or lock. No names, paths or keys.
+    /// </summary>
+    public static string DescribeApple(IEnumerable<RawDeviceInfo> devices)
+    {
+        var parts = new List<string>();
+        foreach (RawDeviceInfo d in devices.Where(d => d.IsApple && d.Id is not null))
+        {
+            string where = string.Create(CultureInfo.InvariantCulture, $"PID {d.Id!.ProductId:X4} {d.Id.Transport}");
+            if (d.Type == User32.RIM_TYPEKEYBOARD)
+            {
+                parts.Add($"keyboard {where}{(d.ThroughOrchardDriver ? " through the globe key driver" : string.Empty)}{(d.Complete ? string.Empty : " (still starting)")}");
+            }
+            else
+            {
+                string[] reports = [.. new[] { (d.CanReportFn, "Fn"), (d.CanReportEject, "eject"), (d.CanReportLock, "lock") }.Where(r => r.Item1).Select(r => r.Item2)];
+                if (reports.Length > 0)
+                {
+                    parts.Add($"{string.Join("/", reports)} reports from {where}");
+                }
+            }
+        }
+
+        parts.Sort(StringComparer.Ordinal);
+        return parts.Count == 0 ? "No Apple keyboard found." : "Apple: " + string.Join(", ", parts.Distinct()) + ".";
+    }
 
     public RawDeviceInfo? Get(nint handle)
     {

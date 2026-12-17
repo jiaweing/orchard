@@ -267,5 +267,34 @@ public static class KeyboardDriverControl
         return false;
     }
 
+    /// <summary>
+    /// Elevated helper: <c>Orchard.exe --restore-globe-driver-settings LeftCtrl Delete SwapCommandOption</c> writes FnMapping,
+    /// LockMapping and ModifierLayout in one go, with one administrator prompt. For a driver whose settings are gone
+    /// (a Windows reset keeps the driver but not its settings, #76).
+    /// </summary>
+    public const string RestoreSettingsSwitch = "--restore-globe-driver-settings";
+
+    /// <summary>Elevated helper arguments to write all three driver settings at once.</summary>
+    public static string RestoreSettingsArguments(FnKeyMapping mapping, LockKeyBehavior lockKey, ModifierLayout layout) =>
+        $"{RestoreSettingsSwitch} {KeyboardDriverSettings.ToRegistryString(mapping)} {KeyboardDriverSettings.ToRegistryString(lockKey)} {KeyboardDriverSettings.ToRegistryString(layout)}";
+
+    /// <summary>The three values after <see cref="RestoreSettingsSwitch"/>; each must be one of its exact names.</summary>
+    public static bool TryParseRestoreArguments(IReadOnlyList<string> args, int switchIndex, out FnKeyMapping mapping, out LockKeyBehavior lockKey, out ModifierLayout layout)
+    {
+        string? At(int offset) => switchIndex + offset < args.Count ? args[switchIndex + offset] : null;
+        bool ok = TryParseMappingArgument(At(1), out mapping);
+        ok &= TryParseLockArgument(At(2), out lockKey);
+        ok &= TryParseModifierLayoutArgument(At(3), out layout);
+        return ok;
+    }
+
+    /// <summary>
+    /// Offer to write Orchard's settings back into the driver: the driver is installed, a keyboard runs on it, and its
+    /// FnMapping value is gone. The install script and every helper always write FnMapping, so a missing value means
+    /// the settings were lost (a Windows reset), never that someone chose to leave them out.
+    /// </summary>
+    public static bool ShouldOfferRestore(KeyboardDriverStatus status, bool settingsMissing) =>
+        status == KeyboardDriverStatus.Running && settingsMissing;
+
     private static string Escape(string s) => s.Replace("'", "''", StringComparison.Ordinal);
 }

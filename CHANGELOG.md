@@ -3,6 +3,18 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [0.5.9] - 2026-12-18
+
+Orchard keeps your settings after a Windows reset, and its log shows what it found.
+
+- Settings: when your settings file appears or changes while Orchard runs, Orchard loads it within two seconds. After a Windows reset the old settings could be copied back after Orchard had already started, and Orchard kept its defaults until the next restart, so keys behaved differently from before.
+- Globe key driver: a Windows reset keeps the driver but drops its settings. Orchard now notices and offers to put your globe key, lock key and modifier layout back, with one administrator prompt.
+- orchard.log now records which settings were loaded, whether the keyboard hook is installed, which Apple keyboards Orchard sees and whether they run through the globe key driver, and the driver's own settings. Never key presses.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
+
 ## [0.5.8] - 2026-12-15
 
 Report a problem from Settings, with what it takes to trace it.
