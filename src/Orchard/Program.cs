@@ -60,6 +60,13 @@ internal static class Program
             return KeyboardDriverClient.ApplyModifierLayoutFromArgument(layoutIndex + 1 < args.Length ? args[layoutIndex + 1] : null);
         }
 
+        int restoreIndex = Array.FindIndex(args, a => a.Equals(KeyboardDriverControl.RestoreSettingsSwitch, StringComparison.OrdinalIgnoreCase));
+        if (restoreIndex >= 0)
+        {
+            // Elevated helper started from the tray notice: write all three globe key driver settings back (after a reset).
+            return KeyboardDriverClient.ApplyRestoreFromArguments(args, restoreIndex);
+        }
+
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {
             // Release check: can this build run WPF bindings (the crash of 0.3.0 and 0.3.1)? Exit code 0 = yes.

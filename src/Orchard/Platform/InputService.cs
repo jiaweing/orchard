@@ -49,6 +49,9 @@ internal sealed class InputService : IDisposable
     private int guardTicks;
     private int incompleteRetries;
 
+    // The Apple devices line last written to orchard.log; a refresh writes again only when it changed.
+    private string lastDeviceSummary = string.Empty;
+
     private readonly KeyRemapEngine engine;
     private readonly KeyHookProcessor processor;
     private Thread? thread;
@@ -172,15 +175,21 @@ internal sealed class InputService : IDisposable
         User32.RegisterClassEx(ref wc);
         hwnd = User32.CreateWindowEx(0, className, "Orchard", 0, 0, 0, 0, 0, User32.HWND_MESSAGE, 0, instance, 0);
 
-        RegisterRawInput();
+        (int registered, int wanted) = RegisterRawInput();
         driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
         PrepareDevices();
         WarmUp();
         hook = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, hookProc, instance, 0);
+        string hookText = hook != 0 ? "installed" : $"failed to install (error {Marshal.GetLastWin32Error()})";
         if (hook == 0)
         {
-            Log($"Keyboard hook failed to install (error {Marshal.GetLastWin32Error()})");
+            Log("Keyboard hook " + hookText);
         }
+
+        lastDeviceSummary = RawDeviceRegistry.DescribeApple(devices.All);
+        FileLog(string.Create(
+            CultureInfo.InvariantCulture,
+            $"keyboard hook {hookText}, Raw Input {registered} of {wanted} registered, {devices.Count} input devices, driver modifier layout {driverLayout}. {lastDeviceSummary}"));
 
         User32.SetTimer(hwnd, GuardTimerId, GuardTimerMs, 0);
         started.Set();
@@ -226,7 +235,7 @@ internal sealed class InputService : IDisposable
         }
     }
 
-    private void RegisterRawInput()
+    private (int Registered, int Wanted) RegisterRawInput()
     {
         uint sink = User32.RIDEV_INPUTSINK;
         User32.RAWINPUTDEVICE[] list =
@@ -239,13 +248,22 @@ internal sealed class InputService : IDisposable
         ];
 
         // Register one by one so a refused collection does not block the others.
+        int registered = 0;
         foreach (User32.RAWINPUTDEVICE d in list)
         {
-            if (!User32.RegisterRawInputDevices([d], 1, (uint)Marshal.SizeOf<User32.RAWINPUTDEVICE>()))
+            if (User32.RegisterRawInputDevices([d], 1, (uint)Marshal.SizeOf<User32.RAWINPUTDEVICE>()))
             {
-                Log($"Raw Input registration failed for {d.usUsagePage:X4}:{d.usUsage:X4} (error {Marshal.GetLastWin32Error()})");
+                registered++;
+            }
+            else
+            {
+                string line = $"Raw Input registration failed for {d.usUsagePage:X4}:{d.usUsage:X4} (error {Marshal.GetLastWin32Error()})";
+                Log(line);
+                FileLog(line);
             }
         }
+
+        return (registered, list.Length);
     }
 
     /// <summary>Read every device's details now, so the hook never has to on a first key press.</summary>
@@ -537,6 +555,12 @@ internal sealed class InputService : IDisposable
         driverLayout = KeyboardDriverClient.ReadDriverModifierLayout();
         PrepareDevices();
         Log($"Devices read again ({why}): {devices.Count} devices, driver modifier layout {driverLayout}");
+        string summary = RawDeviceRegistry.DescribeApple(devices.All);
+        if (summary != lastDeviceSummary)
+        {
+            lastDeviceSummary = summary;
+            FileLog($"devices changed ({why}): {devices.Count} input devices, driver modifier layout {driverLayout}. {summary}");
+        }
 
         // A keyboard still starting (its driver not known yet): once more after the settle time, a few times at most.
         if (devices.HasIncomplete && incompleteRetries < MaxIncompleteRetries)
@@ -560,6 +584,7 @@ internal sealed class InputService : IDisposable
         if (now != driverLayout)
         {
             Log($"Driver modifier layout changed: {driverLayout} -> {now}");
+            FileLog($"globe key driver modifier layout changed: {driverLayout} -> {now}");
             driverLayout = now;
         }
     }
@@ -671,9 +696,11 @@ internal sealed class InputService : IDisposable
 
         hook = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, hookProc, User32.GetModuleHandle(null), 0);
         guard.OnHookReinstalled(now);
-        Log(hook != 0
+        string line = hook != 0
             ? "Keyboard hook got no events while keys were typed (Windows may have removed it); released all keys and reinstalled it"
-            : $"Keyboard hook reinstall failed (error {Marshal.GetLastWin32Error()})");
+            : $"Keyboard hook reinstall failed (error {Marshal.GetLastWin32Error()})";
+        Log(line);
+        FileLog(line);
     }
 
     private void Inject(IReadOnlyList<KeyOutput> keys)
@@ -739,6 +766,12 @@ internal sealed class InputService : IDisposable
 
         return ms;
     }
+
+    /// <summary>
+    /// A line for orchard.log: hook state, devices found, driver changes. Never keys. Written off this thread, so a slow
+    /// disk never delays the hook.
+    /// </summary>
+    private static void FileLog(string line) => ThreadPool.QueueUserWorkItem(static l => AppLog.Write("Input: " + l), line, preferLocal: false);
 
     private void Log(string line)
     {
