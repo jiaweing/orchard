@@ -5,10 +5,18 @@ Release notes for each version. `tools/release.ps1` uses the section that matche
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-23
+
+Orchard starts faster, uses less memory, and follows your time zone when you travel.
+
 - Orchard starts faster and uses less memory: the app is no longer compressed inside its exe, and is compiled ahead of time. The installed app takes about 100 MB more disk space; the update download is a little larger.
 - The tray icon and your keys no longer wait for the settings window's parts to load at sign-in.
 - Settings > About: "Last checked" follows the PC's time zone when it changes while Orchard runs.
 - orchard.log is written in UTC, and each time ends in Z.
+
+Install: download Orchard-Setup.exe and open it. Windows warning? More info, then Run anyway. Copies of 0.3.9 and later update by themselves.
+
+Not affiliated with Apple Inc.
 
 ## [0.5.9] - 2026-12-18
 
