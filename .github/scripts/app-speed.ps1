@@ -14,10 +14,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 
 $builds = [ordered]@{
     'main, as released'         = @()
-    'compressed + R2R'          = @('-p:PublishReadyToRun=true')
-    'not compressed'            = @('-p:EnableCompressionInSingleFile=false')
-    'not compressed + R2R'      = @('-p:EnableCompressionInSingleFile=false', '-p:PublishReadyToRun=true')
-    'the same, one GC thread'   = @('-p:EnableCompressionInSingleFile=false', '-p:PublishReadyToRun=true', '-p:ConcurrentGarbageCollection=false')
+    'main, packed as in 0.5.9'  = @('-p:EnableCompressionInSingleFile=true', '-p:PublishReadyToRun=false')
 }
 
 $apps = [ordered]@{}

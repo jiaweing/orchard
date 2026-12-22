@@ -41,6 +41,9 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private SettingsFileStamp settingsStamp;
     private readonly System.Windows.Forms.Timer settingsWatchTimer;
 
+    // Loads WPF a moment after the start, so the first click on the tray icon does not wait for it either.
+    private readonly System.Windows.Forms.Timer wpfTimer;
+
     public TrayApp(SettingsStore store, EventWaitHandle showEvent, EventWaitHandle quitEvent, bool openSettings)
     {
         this.store = store;
@@ -83,7 +86,12 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         {
             if (e.Button == MouseButtons.Left)
             {
-                flyout ??= new BatteryFlyout(this, ShowSettings);
+                if (flyout is null)
+                {
+                    WpfCulture.Prepare();
+                    flyout = new BatteryFlyout(this, ShowSettings);
+                }
+
                 flyout.Toggle(Cursor.Position);
             }
         };
@@ -114,6 +122,14 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         settingsWatchTimer = new System.Windows.Forms.Timer { Interval = 2000 };
         settingsWatchTimer.Tick += (_, _) => CheckSettingsFile();
         settingsWatchTimer.Start();
+        wpfTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+        wpfTimer.Tick += (_, _) =>
+        {
+            wpfTimer.Stop();
+            WpfCulture.Prepare();
+        };
+        wpfTimer.Start();
+        Microsoft.Win32.SystemEvents.TimeChanged += OnTimeChanged;
         OnUpdateChanged();
         ShowUpdatedNotice();
 
@@ -276,11 +292,13 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         if (disposing)
         {
             Theme.Changed -= UpdateTrayIcon;
+            Microsoft.Win32.SystemEvents.TimeChanged -= OnTimeChanged;
             showWait.Unregister(null);
             quitWait.Unregister(null);
             batteryTimer.Dispose();
             updateTimer.Dispose();
             settingsWatchTimer.Dispose();
+            wpfTimer.Dispose();
             updater.Dispose();
             rescanDebounce.Dispose();
             input.Dispose();
@@ -408,6 +426,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         if (form is null)
         {
+            WpfCulture.Prepare();
             form = new SettingsWindow(this);
             form.Closed += (_, _) =>
             {
@@ -501,7 +520,12 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
 
         offeredVersion = updater.ReadyVersion!;
         AppLog.Write($"Update: offering Orchard {offeredVersion.ToString(3)} (Restart to update).");
-        updatePrompt ??= new UpdatePrompt(RestartToUpdate);
+        if (updatePrompt is null)
+        {
+            WpfCulture.Prepare();
+            updatePrompt = new UpdatePrompt(RestartToUpdate);
+        }
+
         updatePrompt.ShowFor(offeredVersion);
     }
 
@@ -527,6 +551,14 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                     ToolTipIcon.Info);
             },
             TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    // The clock or the time zone changed (travel). .NET keeps the zone it read first, so drop it, and write the times that an
+    // open settings window shows again.
+    private void OnTimeChanged(object? sender, EventArgs e)
+    {
+        TimeZoneInfo.ClearCachedData();
+        ui.Post(_ => UpdateChanged?.Invoke(), null);
     }
 
     // Windows switched between light and dark: the taskbar may have changed colour, so draw the matching mark.

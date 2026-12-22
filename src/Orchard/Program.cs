@@ -136,7 +136,8 @@ internal static class Program
         using (mutex)
         {
             InstallCrashHandlers();
-            CheckWpf();
+            AppLog.Write($"{AppLog.About} starting");
+            AppLog.Step("Started");
             ApplicationConfiguration.Initialize();
             using EventWaitHandle showEvent = NamedObjects.CreateEvent(ShowEventName, sharedWith);
             using EventWaitHandle quitEvent = NamedObjects.CreateEvent(QuitEventName, sharedWith);
@@ -192,23 +193,6 @@ internal static class Program
                 AppLog.Write($"FATAL (terminating={e.IsTerminating}) in {AppLog.About}: {e.ExceptionObject}");
             }
         };
-    }
-
-    private static void CheckWpf()
-    {
-        try
-        {
-            AppLog.Write($"{AppLog.About} starting; {WpfCulture.Ensure()}");
-            AppLog.Step("Started");
-            if (WpfCulture.CheckBindings() is { } problem)
-            {
-                AppLog.Write("WPF binding self-check FAILED: " + problem);
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("WPF self-check", ex);
-        }
     }
 
     private static int SelfCheck()

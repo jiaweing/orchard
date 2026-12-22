@@ -82,9 +82,9 @@ internal sealed class Updater : IDisposable
         UpdateStage.Checking => "Checking for updates…",
         UpdateStage.Downloading => $"Downloading Orchard {downloading?.ToString(3)}…",
         UpdateStage.Ready => $"Orchard {ReadyVersion?.ToString(3)} is downloaded and checked. It installs the next time you are away from the PC for a few minutes, or restart Orchard now.",
-        UpdateStage.UpToDate => "Orchard is up to date." + LastCheckedText(),
+        UpdateStage.UpToDate => "Orchard is up to date." + LastCheckedText(UpdateFiles.LastCheckUtc),
         UpdateStage.Failed => $"Could not update: {error} Orchard tries again in a few hours.",
-        _ => UpdateFiles.LastCheckUtc is null ? "Not checked yet." : "No update found." + LastCheckedText(),
+        _ => UpdateFiles.LastCheckUtc is null ? "Not checked yet." : "No update found." + LastCheckedText(UpdateFiles.LastCheckUtc),
     };
 
     /// <summary>
@@ -172,8 +172,20 @@ internal sealed class Updater : IDisposable
         gate.Dispose();
     }
 
-    private static string LastCheckedText() =>
-        UpdateFiles.LastCheckUtc is { } t ? " Last checked " + t.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + "." : string.Empty;
+    /// <summary>
+    /// " Last checked 23 Dec, 03:30.", in the PC's time zone as it is now. .NET reads the zone once and keeps it for as long
+    /// as the app runs, and Orchard runs for weeks, so it is read again here.
+    /// </summary>
+    internal static string LastCheckedText(DateTime? utc)
+    {
+        if (utc is not { } t)
+        {
+            return string.Empty;
+        }
+
+        TimeZoneInfo.ClearCachedData();
+        return " Last checked " + t.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ".";
+    }
 
     private void SetStage(UpdateStage stage)
     {

@@ -9,7 +9,7 @@ namespace Orchard.Platform;
 /// older half is kept as orchard.old.log). It records start-up checks and exceptions that Orchard caught
 /// instead of crashing. Each error carries the Orchard version, the Windows build and the last few steps
 /// (pages opened, settings changed, buttons clicked, devices found), so a report can be traced quickly.
-/// Never key presses or report contents.
+/// Never key presses or report contents. Times are UTC, marked with a Z, so a log reads the same wherever the PC is.
 /// </summary>
 internal static class AppLog
 {
@@ -47,7 +47,7 @@ internal static class AppLog
 
                 File.AppendAllText(
                     FilePath,
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  " + line + Environment.NewLine);
+                    DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) + "  " + line + Environment.NewLine);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -61,7 +61,7 @@ internal static class AppLog
     {
         lock (Gate)
         {
-            Steps.Enqueue(DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + what);
+            Steps.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss'Z'", CultureInfo.InvariantCulture) + " " + what);
             while (Steps.Count > MaxSteps)
             {
                 Steps.Dequeue();

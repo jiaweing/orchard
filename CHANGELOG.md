@@ -3,6 +3,13 @@
 Release notes for each version. `tools/release.ps1` uses the section that matches the version in
 `Directory.Build.props` as the GitHub release notes, so add a section before you tag a release.
 
+## [Unreleased]
+
+- Orchard starts faster and uses less memory: the app is no longer compressed inside its exe, and is compiled ahead of time. The installed app takes about 100 MB more disk space; the update download is a little larger.
+- The tray icon and your keys no longer wait for the settings window's parts to load at sign-in.
+- Settings > About: "Last checked" follows the PC's time zone when it changes while Orchard runs.
+- orchard.log is written in UTC, and each time ends in Z.
+
 ## [0.5.9] - 2026-12-18
 
 Orchard keeps your settings after a Windows reset, and its log shows what it found.

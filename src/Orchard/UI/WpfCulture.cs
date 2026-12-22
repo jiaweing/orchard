@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Markup;
+using Orchard.Platform;
 using Binding = System.Windows.Data.Binding;
 using CheckBox = System.Windows.Controls.CheckBox;
 
@@ -24,6 +25,7 @@ internal static class WpfCulture
 {
     private static readonly object Gate = new();
     private static string? applied;
+    private static bool prepared;
 
     /// <summary>
     /// Keeps WPF's default language if its culture resolves, otherwise switches every element to the first
@@ -56,6 +58,32 @@ internal static class WpfCulture
             }
 
             return applied = $"WPF language {standard.IetfLanguageTag} does not resolve and no fallback did either";
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Ensure"/> and <see cref="CheckBindings"/>, once, with the outcome in the log. Call on the UI thread before
+    /// the first window: it loads WPF, so the tray icon and the key remapping do not wait for it at sign-in.
+    /// </summary>
+    public static void Prepare()
+    {
+        if (prepared)
+        {
+            return;
+        }
+
+        prepared = true;
+        try
+        {
+            AppLog.Write(Ensure());
+            if (CheckBindings() is { } problem)
+            {
+                AppLog.Write("WPF binding self-check FAILED: " + problem);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("WPF self-check", ex);
         }
     }
 

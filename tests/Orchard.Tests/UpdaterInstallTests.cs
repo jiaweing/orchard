@@ -7,6 +7,7 @@ namespace Orchard.Tests;
 /// The file swap an update does in the install folder (UpdateInstaller.InstallFiles), on throwaway folders. A running exe is
 /// open with delete sharing (Windows maps it that way), so it can be renamed but not deleted or overwritten.
 /// </summary>
+[Collection("AppLog.Folder")]
 public sealed class UpdaterInstallTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "orchard-updater-test-" + Guid.NewGuid().ToString("N"));

@@ -23,7 +23,12 @@
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Not compressed: a compressed exe unpacks .NET and WPF into memory at every start (206 MB in use while idle, against
+         77 MB) and starts at half the speed. The zip and the installer compress it anyway, so the download grows little.
+         ReadyToRun: compiled ahead of time, so less is compiled while Orchard starts and while Settings opens.
+         Measured with .github/workflows/app-speed.yml. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>embedded</DebugType>
     <!-- Never true: WPF bindings need real cultures. With InvariantGlobalization, 0.3.0 and 0.3.1 crashed with
          "Cannot find non-neutral culture related to 'en-us'" on the first drop-down or button hover.
