@@ -1,0 +1,51 @@
+# The landing page's drawers on a phone: pulls them up and down with a finger,
+# checks every height and takes pictures, in light and dark. A push that changes
+# the page tests the page in that commit. By hand it tests the live site.
+name: Site drawers
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/index.html', '.github/scripts/site-drawers.mjs', '.github/workflows/site-drawers.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drawers:
+    name: ${{ matrix.theme }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            site
+            .github/scripts
+      - name: Install the browser driver
+        run: |
+          mkdir -p "$RUNNER_TEMP/drawers"
+          cp .github/scripts/site-drawers.mjs "$RUNNER_TEMP/drawers/"
+          cd "$RUNNER_TEMP/drawers"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund puppeteer-core@24.16.0
+      - name: Pull the drawers
+        env:
+          THEME: ${{ matrix.theme }}
+          SITE_URL: ${{ github.event_name == 'push' && 'http://127.0.0.1:8080' || 'https://orchard.jiaweing.com' }}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory site > /dev/null 2>&1 &
+          cd "$RUNNER_TEMP/drawers"
+          node site-drawers.mjs
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-drawers-${{ matrix.theme }}
+          path: ${{ runner.temp }}/drawers/pictures
+          retention-days: 30
