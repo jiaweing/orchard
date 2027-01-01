@@ -45,7 +45,9 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}-${THEME}.pn
 const press = async (page, selector) => {
   await page.$eval(selector, (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
   await pause(300);
-  await page.$eval(selector, (e) => e.click());
+  // A real tap or click: it also gives the button the focus, which a scripted click does not.
+  if (page.viewport().hasTouch) await page.tap(selector);
+  else await page.click(selector);
   await pause(750);
 };
 const state = (page) =>
