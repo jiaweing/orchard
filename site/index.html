@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orchard: Apple Magic Keyboard, Trackpad and Mouse on Windows</title>
-<meta name="description" content="Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. Mac shortcuts, the globe key, trackpad gestures and battery levels.">
+<meta name="description" content="Free, open-source support for Apple Magic Keyboard, Magic Trackpad and Magic Mouse on Windows 10 and 11. Mac shortcuts, the globe key, trackpad gestures, Bluetooth Magic Mouse momentum scrolling and battery levels.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
@@ -629,7 +629,7 @@
           <p class="eyebrow">Magic Mouse</p>
           <h2>Know when to charge it.</h2>
           <p class="sub">Your Magic Mouse's battery, next to your keyboard and trackpad.</p>
-          <p class="note">Scrolling, swipes and middle click are not supported.</p>
+          <p class="note">On x64 Windows, one click sets up Bluetooth momentum scrolling and gestures for the Lightning Magic Mouse 2 with <a href="https://github.com/haikieudng-cyber/OpenMagicMouse">OpenMagicMouse</a>.</p>
         </div>
         <div class="ow-host" data-start="mouse"></div>
       </div>
@@ -683,7 +683,7 @@
         <a href="https://github.com/jiaweing/orchard/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>
       </div>
     </div>
-    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows" target="_blank" rel="noopener">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0).</p>
+    <p>Orchard is an independent project, not affiliated with or endorsed by Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc. The trackpad driver is <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows" target="_blank" rel="noopener">MagicTrackpad2ForWindows</a> by Vito Plantamura and Bingxing Wang (GPL-2.0). Bluetooth mouse scrolling and gestures use <a href="https://github.com/haikieudng-cyber/OpenMagicMouse" target="_blank" rel="noopener">OpenMagicMouse</a> by the OpenMagicMouse Contributors (MIT).</p>
   </div>
 </footer>
 
@@ -795,6 +795,7 @@
       cmdtab: true, cmdq: true, cmdspace: true, shot: true, lines: true, words: true, others: false,
       haptics: 3, silent: false, palm: false, near: true, button: false, invert: false, nonadmin: false,
       preset: 0, s3: 2, t3: 1, s4: 1, t4: 2, natural: true, scroll: true, zoom: true, tap: true, twofinger: true, drag: true, corner: false,
+      'mouse-enabled': true, 'mouse-smooth': true, 'mouse-natural': true,
       live: false, updates: true
     };
     // What the visitor sets is kept for this tab, so Back, Forward and reload show it again. Diagnostics' live view is not kept.
@@ -937,10 +938,15 @@
     }
 
     function mousePage() {
-      return page('mouse', 'Mouse', 'What Orchard does for a Magic Mouse.',
-        sec('Magic Mouse') + card(p('ow-body ow-pad', 'Magic Mouse connected over Bluetooth, battery 12%.')) +
+      return page('mouse', 'Mouse', 'Scrolling and gestures for a Bluetooth Magic Mouse.',
+        sec('Bluetooth mouse service') +
+        card('<div class="ow-pad">' + p('ow-body', 'Magic Mouse 2 connected over Bluetooth, battery 12%.') +
+          p('ow-body', 'The OpenMagicMouse service is set up.', ' style="margin-top:2px"') +
+          p('ow-hint', 'Bluetooth scrolling and gestures use ' + link('OpenMagicMouse', 'https://github.com/haikieudng-cyber/OpenMagicMouse') +
+            ' by the OpenMagicMouse Contributors (MIT).', ' style="margin-top:4px"') + '</div>') +
         sec('Supported') + para('Pointer, left and right click, battery level.') +
-        sec('Not supported') + para('Scrolling, swipes and middle click.'));
+        sec('Scrolling') + card(sw('mouse-enabled', 'Enable scrolling and gestures') +
+          sw('mouse-smooth', 'Smooth scrolling with momentum') + sw('mouse-natural', 'Natural scrolling')));
     }
 
     function diagnosticsPage() {
@@ -1001,9 +1007,11 @@
         sec('Independent project') +
         para('Not affiliated with Apple Inc. Apple, Magic Keyboard, Magic Trackpad and Magic Mouse are trademarks of Apple Inc.') +
         sec('Privacy') +
-        para('No telemetry, no account. Orchard only goes online to check GitHub for updates and to download the trackpad driver when you install it. Settings are in %APPDATA%\\Orchard\\settings.json.') +
+        para('No telemetry, no account. Orchard only goes online to check GitHub for updates and to download the trackpad driver or Bluetooth mouse service when you set them up. Settings are in %APPDATA%\\Orchard\\settings.json.') +
         sec('Trackpad driver') +
         para('MagicTrackpad2ForWindows by Vito Plantamura and Bingxing Wang (GPL-2.0, based on imbushuo\'s mac-precision-touchpad). Downloaded from its official release when you install it, and checked before use.') +
+        sec('Bluetooth mouse service') +
+        para('OpenMagicMouse by the OpenMagicMouse Contributors (MIT). Setup downloads the background service from its official release.') +
         sec('Links') +
         card('<div class="ow-pad">' + p('ow-body', link('orchard.jiaweing.com', 'https://orchard.jiaweing.com')) +
           p('ow-body', link('What changed in each version', 'https://github.com/jiaweing/orchard/blob/main/CHANGELOG.md'), ' style="margin-top:6px"') +

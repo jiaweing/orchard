@@ -7,6 +7,10 @@ What has been checked, and how.
 - Magic Keyboard with USB-C (2024) over Bluetooth, Windows 11: detected, named and shown with its battery level.
 - The same keyboard over USB, with its MI_00 interface bound to WinUSB: battery level and charging read from report 0x90.
 
+- Lightning Magic Mouse 2 over Bluetooth, Windows 11 x64: migrated an existing OpenMagicMouse installation,
+  confirmed scrolling coasts and decelerates after lift-off, and verified battery reporting in Orchard.
+  Setup on a clean PC is still untested.
+
 ## By unit tests (fake input)
 
 - Apple device detection from USB and Bluetooth device paths, including the Magic Keyboard with USB-C over

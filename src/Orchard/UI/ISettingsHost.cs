@@ -26,6 +26,8 @@ internal interface ISettingsHost
 
     /// <summary>False until the first device scan has finished (a scan can take several seconds).</summary>
     bool HasScanned { get; }
+    MagicMouseRuntime? MouseRuntime => null;
+    void RefreshMouseRuntime() { }
 
     event Action? DevicesUpdated;
 

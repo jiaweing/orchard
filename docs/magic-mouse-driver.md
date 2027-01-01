@@ -1,5 +1,8 @@
 # Orchard Magic Mouse driver (touch scrolling, middle click, Back/Forward)
 
+This page describes Orchard's experimental direct-USB driver. For Bluetooth scrolling and gestures on the
+Lightning Magic Mouse 2, see the [OpenMagicMouse integration](driver-integration.md#magic-mouse-openmagicmouse-bluetooth-background-service-installed-on-request).
+
 Windows treats the Apple Magic Mouse as a plain two-button mouse: no scrolling, because the mouse only
 sends touch data after a mode-switch report that Windows never sends. This driver sends the switch,
 reads the touches and gives Windows a normal mouse with a smooth vertical and horizontal wheel.
@@ -161,8 +164,8 @@ maintainer already signs drivers, is the free route.
 | imbushuo / [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) (trackpad) | **UMDF for USB** (`AmtPtpDeviceUsbUm`), **KMDF filter for Bluetooth** (`AmtPtpHidFilter`) | Kernel | Attestation-signed |
 
 The trackpad drivers show the same split this driver hits: UMDF is enough on USB, and Bluetooth
-needs a kernel filter. No project was found that gets Magic Mouse touch over Bluetooth from user mode.
-No code from any of these projects was used. Orchard is MIT, and most of them are GPL or carry no licence.
+needs a kernel filter for direct access. The OpenMagicMouse integration uses Windows Bluetooth tracing with the Apple mouse driver.
+The experimental USB driver uses no code from the projects in the table. Orchard is MIT, and most of those projects are GPL or carry no licence.
 
 ## Install
 

@@ -11,7 +11,8 @@
   elevated. The script downloads the official release pinned in
   [`driver-pins.json`](../drivers/trackpad/driver-pins.json), checks the SHA-256 and the Microsoft signer,
   checks for conflicting drivers/utilities and installs with `pnputil`. It downloads only on that button.
-  (Orchard's other network access is its own update check; see development.md. Updates never install a driver.)
+  (Orchard also checks for app updates and downloads the Bluetooth mouse service on request; see
+  [development.md](development.md). Updates never install a driver.)
 - The scripts are embedded in Orchard.exe. To start them, Orchard writes them to a temp folder; the
   elevated PowerShell copies them into a new folder under `%SystemRoot%\Temp`, checks the SHA-256 Orchard
   computed from its embedded copy, and only then runs them (`ElevatedScriptCommand`, unit-tested
@@ -42,13 +43,31 @@ Order: Apple HID report 0x90 (vendor collection FF00:0014) → the driver (USB n
 device `\\.\AmtPtpControlDeviceUm`, IOCTL 0x222004 returning a ULONG) → the Bluetooth battery device
 property, which v2.3 fills for Bluetooth.
 
+## Magic Mouse: OpenMagicMouse (Bluetooth background service installed on request)
+
+- [OpenMagicMouse v2.2.0](https://github.com/haikieudng-cyber/OpenMagicMouse/releases/tag/v2.2.0), by the
+  OpenMagicMouse Contributors (MIT), covers the Lightning Magic Mouse 2 (0x0269) over Bluetooth on
+  x64 Windows in this integration. The USB-C model (0x0323) has separate USB driver work below.
+- **Set up Bluetooth scrolling** runs the embedded
+  [installer](../drivers/openmagicmouse/Install-OrchardOpenMagicMouse.ps1) through the same
+  hash-checked elevated launcher used for the trackpad. It verifies the official ZIP against a pinned
+  SHA-256, keeps or installs the Apple mouse driver from that package and registers the background service.
+  The release payload is downloaded on request. The installer saves the previous Windows Bluetooth tracing
+  settings. The capture service requires full Bluetooth payload tracing, a system-wide Windows setting.
+- **Move mouse controls into Orchard** adopts the existing service and user settings from the supported
+  installation, closes the standalone tray app and disables its sign-in task.
+- The service supplies touch frames and battery reports. Orchard matches the battery report to a single
+  connected Lightning Bluetooth mouse and uses its own settings window, tray and battery alerts.
+  The [integrated input engine](../src/Orchard/Vendor/OpenMagicMouse) handles scrolling and gestures.
+
 ## Magic Mouse: USB driver, not offered in the app
 
 [`drivers/magicmouse`](../drivers/magicmouse) is a user-mode (UMDF 2) driver that adds touch scrolling,
 middle click and Back/Forward when the mouse is on a USB cable. It installs by script, signed per PC like
-the globe key driver; the app does not offer it yet. Over Bluetooth, user mode cannot read the oversized
-touch reports, and cannot send the `F1 02 01` mode switch unless the cached descriptor is patched, so that
-needs a Microsoft-signed kernel filter. Details:
+the globe key driver; the app does not offer it yet. Over Bluetooth, ordinary HID access cannot read the
+oversized touch reports or send the `F1 02 01` mode switch with the stock descriptor. The experimental
+driver would need a Microsoft-signed kernel filter for direct Bluetooth access. The OpenMagicMouse service
+above uses Windows Bluetooth tracing with the Apple mouse driver. Details:
 [magic-mouse-driver.md](magic-mouse-driver.md).
 
 ## Magic Keyboard Fn

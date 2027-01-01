@@ -9,6 +9,7 @@ dotnet build Orchard.slnx
 dotnet test Orchard.slnx
 # single-file, self-contained release exe
 dotnet publish src/Orchard -c Release -r win-x64 -o publish
+.\publish\Orchard.exe
 # the release zips, checksums and notes, as CI makes them (does not publish anything)
 pwsh tools/release.ps1 -Runtimes win-x64
 ```
@@ -50,6 +51,7 @@ After a visible change, refresh the README pictures, the README banner and the l
   report vectors) and the Magic Mouse driver's settings.
 - `tests/`: xUnit tests.
 - `drivers/trackpad`: scripts that download, verify and install or remove the trackpad driver.
+- `drivers/openmagicmouse`: hash-checked installer for the Bluetooth mouse service. The integrated input engine lives in `src/Orchard/Vendor/OpenMagicMouse`.
 - `drivers/keyboard`: the globe key driver for the Magic Keyboard with USB-C. See [keyboard-driver.md](keyboard-driver.md).
 - `drivers/magicmouse`: the Magic Mouse driver for USB (touch scrolling, middle click, Back/Forward). See
   [magic-mouse-driver.md](magic-mouse-driver.md).
@@ -62,6 +64,7 @@ After a visible change, refresh the README pictures, the README banner and the l
 Everyday use needs none. These ask Windows for permission once each time:
 
 - installing or removing the trackpad driver, and saving its settings;
+- setting up the Bluetooth mouse service or migrating the existing OpenMagicMouse tray setup;
 - installing or removing the globe key driver, and changing what globe does, the lock key or (with the driver
   installed) the modifier layout (the `FnMapping`, `LockMapping` and `ModifierLayout` values under
   `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\OrchardKeyboard\Parameters`);
@@ -85,6 +88,12 @@ Plantamura and Bingxing Wang, based on [imbushuo/mac-precision-touchpad](https:/
 from its official release, checks a pinned SHA-256 and the Microsoft signature, and installs it. Details:
 [driver-integration.md](driver-integration.md).
 
+## Bluetooth mouse service
+
+**Set up Bluetooth scrolling** downloads and verifies the pinned OpenMagicMouse background service. Orchard
+runs its own copy of the MIT-licensed input engine in the user session, consumes the service's touch data and
+battery reports, and exposes its controls on the Mouse page. See [driver-integration.md](driver-integration.md).
+
 ## Updates
 
 An installed copy (`%LOCALAPPDATA%\Programs\Orchard`) updates itself while **About > Check for updates
@@ -103,7 +112,8 @@ Authenticode-signed; `gh attestation verify` checks a download against the relea
 `tools/release.ps1` refuses to publish a release without the zips and checksum lines the updater needs. Code:
 `src/Orchard/Platform/Update*.cs`, `src/Orchard/UI/UpdatePrompt.cs`, `src/Orchard.Core/Updates`.
 
-Network access in Orchard is that update check and download, and the trackpad driver download.
+Network access in Orchard consists of the app update check and download, plus on-request downloads for the
+trackpad driver and Bluetooth mouse service.
 
 ## Installer
 

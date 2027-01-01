@@ -44,6 +44,8 @@
     <EmbeddedResource Include="Assets\orchard.ico" LogicalName="Orchard.Assets.orchard.ico" />
     <EmbeddedResource Include="Assets\tray-light.ico" LogicalName="Orchard.Assets.tray-light.ico" />
     <EmbeddedResource Include="Assets\tray-dark.ico" LogicalName="Orchard.Assets.tray-dark.ico" />
+    <EmbeddedResource Include="Vendor\OpenMagicMouse\LICENSE" LogicalName="Orchard.Vendor.OpenMagicMouse.LICENSE" />
+    <EmbeddedResource Include="..\..\drivers\openmagicmouse\Install-OrchardOpenMagicMouse.ps1" LogicalName="Orchard.Drivers.OpenMagicMouse.Install-OrchardOpenMagicMouse.ps1" />
     <!-- Trackpad driver installer scripts (they download the GPL-2.0 driver at install time; the driver is never bundled). -->
     <EmbeddedResource Include="..\..\drivers\trackpad\Install-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Install-OrchardTrackpadDriver.ps1" />
     <EmbeddedResource Include="..\..\drivers\trackpad\Uninstall-OrchardTrackpadDriver.ps1" LogicalName="Orchard.Drivers.Trackpad.Uninstall-OrchardTrackpadDriver.ps1" />

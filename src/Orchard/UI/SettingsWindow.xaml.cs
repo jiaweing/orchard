@@ -348,6 +348,7 @@ internal sealed partial class SettingsWindow : Window
             ? app.HasScanned ? "No Magic Mouse found." : "Looking for devices…"
             : string.Join(Environment.NewLine, mice.Select(m => $"{m.Name} connected over {m.TransportText}" + (m.Battery is { } b ? $", battery {b.Percent}%" : string.Empty) + "."));
 
+        RefreshMouseCompanion();
         LoadGlobeState();
         bool appleKeyboard = app.Devices.Any(d => d.Kind == AppleDeviceKind.Keyboard);
         fnStatus.Text = app.FnSeen

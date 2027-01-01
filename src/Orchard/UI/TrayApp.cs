@@ -10,6 +10,7 @@ namespace Orchard.UI;
 /// <summary>Tray icon, menu, battery monitoring and the glue between settings and the input engine.</summary>
 internal sealed class TrayApp : ApplicationContext, ISettingsHost
 {
+    private const string MouseBatterySource = "OpenMagicMouse";
     private static readonly TimeSpan BatteryInterval = TimeSpan.FromMinutes(5);
 
     private readonly SettingsStore store;
@@ -31,6 +32,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private Action? balloonClicked;
     private Icon icon;
     private SettingsWindow? form;
+    private MagicMouseRuntime? mouseRuntime;
     private BatteryFlyout? flyout;
     private UpdatePrompt? updatePrompt;
     private Version? offeredVersion;
@@ -67,6 +69,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         brightness.Error += msg => ui.Post(_ => form?.AppendDiagnostic(msg), null);
         input.Start();
         input.SetPaused(Settings.Paused);
+        RefreshMouseRuntime();
 
         ContextMenuStrip menu = TrayMenu.Create(
             ShowSettings,
@@ -171,6 +174,9 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     public bool HookInstalled => input.HookInstalled;
 
     public bool IsPreview => false;
+    public MagicMouseRuntime? MouseRuntime => mouseRuntime;
+    public void RefreshMouseRuntime() =>
+        mouseRuntime ??= MagicMouseRuntime.TryStart(() => ui.Post(_ => OnMouseBatteryChanged(), null));
 
     public string SettingsPathText => SettingsStore.DefaultPath;
 
@@ -192,6 +198,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         settingsStamp = SettingsFileStamp.Read(store.FilePath);
         input.Configure(Settings.Keyboard);
         input.SetPaused(Settings.Paused);
+        RefreshMouseRuntime();
         pauseItem.Checked = Settings.Paused;
         fkeysItem.Checked = Settings.Keyboard.UseStandardFunctionKeys;
         UpdateTooltip();
@@ -267,7 +274,10 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                         // Keep a battery value seen in a live report if a poll could not read one.
                         // Match by container ID, or by product + connection if a driver changed the container.
                         AppleDevice? old = Devices.FirstOrDefault(o => o.Key == d.Key) ?? Devices.FirstOrDefault(o => o.StableKey == d.StableKey);
-                        d.Battery ??= old?.Battery;
+                        if (old?.Battery is { Source: not MouseBatterySource } previous)
+                        {
+                            d.Battery ??= previous;
+                        }
                     }
 
                     string before = string.Join("; ", Devices.Select(o => $"{o.Name} ({o.TransportText})"));
@@ -278,6 +288,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
                     }
 
                     Devices = t.Result;
+                    ApplyMouseBattery();
                     CheckBatteries();
                     CheckDriverNotice();
                     UpdateTooltip();
@@ -316,6 +327,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             driverNoticeTimer.Dispose();
             updater.Dispose();
             rescanDebounce.Dispose();
+            mouseRuntime?.Dispose();
             input.Dispose();
             tray.Dispose();
             icon.Dispose();
@@ -350,6 +362,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         Theme.MicaEnabled = Settings.Mica;
         input.Configure(Settings.Keyboard);
         input.SetPaused(Settings.Paused);
+        RefreshMouseRuntime();
         pauseItem.Checked = Settings.Paused;
         fkeysItem.Checked = Settings.Keyboard.UseStandardFunctionKeys;
         TrySetAutoStart(Settings.StartWithWindows);
@@ -490,6 +503,41 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         form.ShowAndActivate();
     }
 
+    private bool ApplyMouseBattery()
+    {
+        if (mouseRuntime?.BatteryPercent is not int percent || percent < 0)
+        {
+            return false;
+        }
+
+        // The service reports one battery level without a device identifier.
+        var mice = Devices.Where(d => d.Kind == Core.Devices.AppleDeviceKind.Mouse &&
+            d.ProductId == 0x0269 && d.Transport == Core.Devices.DeviceTransport.Bluetooth).ToArray();
+        if (mice.Length != 1)
+        {
+            return false;
+        }
+
+        var reading = new BatteryReading(percent, null, MouseBatterySource);
+        if (mice[0].Battery == reading)
+        {
+            return false;
+        }
+
+        mice[0].Battery = reading;
+        return true;
+    }
+
+    private void OnMouseBatteryChanged()
+    {
+        if (ApplyMouseBattery())
+        {
+            CheckBatteries();
+            UpdateTooltip();
+            DevicesUpdated?.Invoke();
+        }
+    }
+
     private void OnRawBattery(string rawDeviceName, BatteryReading reading)
     {
         if (!Core.Devices.HidDeviceId.TryParse(rawDeviceName, out var id))
@@ -502,6 +550,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
             d.Battery = reading;
         }
 
+        ApplyMouseBattery();
         CheckBatteries();
         UpdateTooltip();
         DevicesUpdated?.Invoke();
