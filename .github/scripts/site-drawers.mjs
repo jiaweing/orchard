@@ -65,17 +65,37 @@ const state = (page) =>
     };
   });
 
-/** One finger from one point to another. `ms` is how long it takes; `hold` keeps it still before it lets go. */
+/**
+ * One finger from one point to another. `ms` is how long it takes; `hold` keeps it still before it lets go.
+ * The steps go out on time and do not wait for the page's answer, as a real finger does not either.
+ * Returns the speed the page saw, in px per ms.
+ */
 async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150 } = {}) {
   const steps = Math.max(4, Math.round(ms / 16));
-  const finger = await page.touchscreen.touchStart(x0, y0);
+  const cdp = await page.createCDPSession();
+  const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await page.evaluate(() => {
+    window.seen = [];
+    window.look = (e) => window.seen.push([e.timeStamp, e.touches[0].clientX, e.touches[0].clientY]);
+    addEventListener("touchmove", window.look, { capture: true, passive: true });
+  });
+  await send("touchStart", x0, y0);
+  const sent = [];
+  const start = performance.now();
   for (let i = 1; i <= steps; i++) {
-    await finger.move(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps);
-    await pause(ms / steps);
+    await pause(start + (ms * i) / steps - performance.now());
+    sent.push(send("touchMove", x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps));
   }
-  await pause(hold);
-  await finger.end();
+  if (hold) await pause(hold);
+  sent.push(send("touchEnd"));
+  await Promise.all(sent);
   await pause(750);
+  await cdp.detach();
+  return page.evaluate(() => {
+    removeEventListener("touchmove", window.look, { capture: true });
+    const [a, z] = [window.seen[0], window.seen.at(-1)];
+    return a && z !== a ? +(Math.hypot(z[1] - a[1], z[2] - a[2]) / (z[0] - a[0])).toFixed(2) : 0;
+  });
 }
 
 /** A part of the run; a failure inside it is one failed check, and the rest still runs. */
@@ -128,9 +148,9 @@ const parts = [
     await drag(page, [195, s.foot.top + 36], [195, s.foot.top + 36 + 30]);
     s = await state(page);
     check("a small pull springs back, and presses no button", s && near(s.height, s.vh * 0.94), s?.height);
-    await drag(page, [195, 300], [195, 420], { ms: 90, hold: 0 });
+    const speed = await drag(page, [195, 300], [195, 420], { ms: 90, hold: 0 });
     s = await state(page);
-    check("a quick flick down goes to half", s && near(s.height, s.vh / 2), s?.height);
+    check("a quick flick down goes to half", s && near(s.height, s.vh / 2), `${s?.height}, finger at ${speed} px/ms`);
     await drag(page, [195, mid(s)], [195, mid(s) + 260]);
     check("a pull down from half closes it", (await state(page)) === null);
     check("the focus is back on its button", await page.evaluate((q) => document.activeElement === document.querySelector(q), LONG));
