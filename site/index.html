@@ -1188,7 +1188,7 @@
       function tall() { return window.innerHeight * 0.94; }
       function rest() { return grow ? Math.min(tall(), Math.max(window.innerHeight / 2, 300)) : h0; }
       function grip(y) { y0 = y; h0 = h = el.offsetHeight; moved = false; trail = []; }
-      function pull(y) {
+      function pull(y, at) {
         if (!moved) {
           if (Math.abs(y - y0) < 6) return;
           moved = true;
@@ -1196,17 +1196,18 @@
           el.style.transition = ov.style.transition = 'none';
         }
         h = h0 - (y - y0);
-        trail.push([Date.now(), y]);
+        trail.push([at, y]);
         var low = rest(), down = Math.max(0, low - h);
         if (grow) el.style.height = Math.max(low, Math.min(tall(), h)) + 'px';
         el.style.transform = 'translateY(' + down + 'px)';
         ov.style.opacity = 1 - down / low;
       }
-      function drop() {
+      // `at` is when the finger did it, so a flick also counts when a busy phone hears of it late.
+      function drop(at) {
         if (y0 === null) return;
         y0 = null;
         if (!moved) return;
-        var now = Date.now(), low = rest(), t = trail.filter(function (p) { return now - p[0] < 100; }), a = t[0], z = t[t.length - 1];
+        var low = rest(), t = trail.filter(function (p) { return at - p[0] < 100; }), a = t[0], z = t[t.length - 1];
         var speed = t.length > 1 ? (z[1] - a[1]) / Math.max(1, z[0] - a[0]) : 0; // px per ms, down is positive
         var close = h < low * 2 / 3 || (speed > 0.5 && h < low - 20);
         el.style.transition = ov.style.transition = '';
@@ -1218,18 +1219,17 @@
       top.addEventListener('pointerdown', function (e) { if (e.button === 0) grip(e.clientY); });
       top.addEventListener('pointermove', function (e) {
         if (y0 === null) return;
-        if (!e.buttons) { drop(); return; }
-        pull(e.clientY);
+        if (!e.buttons) { drop(e.timeStamp); return; }
+        pull(e.clientY, e.timeStamp);
         if (moved && !top.hasPointerCapture(e.pointerId)) top.setPointerCapture(e.pointerId);
       });
-      top.addEventListener('pointerup', drop);
-      top.addEventListener('pointercancel', drop);
+      ['pointerup', 'pointercancel'].forEach(function (t) { top.addEventListener(t, function (e) { drop(e.timeStamp); }); });
       if (grab) grab.addEventListener('click', function (e) { if (!e.detail || !moved) setFull(!full); });
       // A finger anywhere else moves the drawer too, except where the text has to scroll: up at full height, and down
       // while the text is not at its top. Once the browser scrolls, its touchmove can no longer be cancelled.
       var from = null, dragging = false;
       el.addEventListener('touchstart', function (e) {
-        if (dragging) { dragging = false; drop(); }
+        if (dragging) { dragging = false; drop(e.timeStamp); }
         from = e.touches.length === 1 && !top.contains(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, text: body.contains(e.target) } : null;
       }, { passive: true });
       el.addEventListener('touchmove', function (e) {
@@ -1242,10 +1242,10 @@
           grip(y);
         }
         e.preventDefault();
-        pull(y);
+        pull(y, e.timeStamp);
       }, { passive: false });
       ['touchend', 'touchcancel'].forEach(function (t) {
-        el.addEventListener(t, function () { from = null; if (dragging) { dragging = false; drop(); } });
+        el.addEventListener(t, function (e) { from = null; if (dragging) { dragging = false; drop(e.timeStamp); } });
       });
     }
     function closeDrawer(focus, now) {
@@ -1471,12 +1471,12 @@
       var main = root.querySelector('.ow-main'), from = null;
       main.addEventListener('touchstart', function (e) {
         var t = e.touches[0];
-        from = phone.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !sideways(e.target, main) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+        from = phone.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !sideways(e.target, main) ? { x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
       }, { passive: true });
       main.addEventListener('touchcancel', function () { from = null; });
       main.addEventListener('touchend', function (e) {
         if (!from) return;
-        var dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y, quick = Date.now() - from.at < 700;
+        var dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y, quick = e.timeStamp - from.at < 700;
         from = null;
         if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
         var tabs = [].slice.call(root.querySelectorAll('[data-nav]')), step = dx < 0 ? 1 : -1;

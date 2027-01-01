@@ -95,7 +95,7 @@ const LONG = '[data-start="keyboard"] [data-act="globe-install"]';
 const SHORT = '[data-start="keyboard"] .ow-sel[data-k="layout"]';
 
 const parts = [
-  part("long drawer", PHONE, async (page) => {
+  () => part("long drawer", PHONE, async (page) => {
     await press(page, LONG);
     let s = await state(page);
     const mid = (v) => (v.text.top + v.text.bottom) / 2;
@@ -137,7 +137,7 @@ const parts = [
   }),
 
   // Small phone: the text is longer than the full height, so it has to scroll there.
-  part("scrolling", { width: 320, height: 480 }, async (page) => {
+  () => part("scrolling", { width: 320, height: 480 }, async (page) => {
     await press(page, LONG);
     let s = await state(page);
     check("small phone: buttons on the screen at half", s.foot.bottom <= s.vh + 1 && s.text.height > 20, `${s.foot.bottom} ${s.text.height}`);
@@ -158,7 +158,7 @@ const parts = [
     check("at the top of the text a pull down brings back half", near(after.height, 300), after.height);
   }),
 
-  part("short menu", PHONE, async (page) => {
+  () => part("short menu", PHONE, async (page) => {
     await press(page, SHORT);
     let s = await state(page);
     check("a short menu keeps its own height", s.height < s.vh / 2 && s.left <= 1, s.height);
@@ -177,14 +177,14 @@ const parts = [
     check("Escape closes it", (await page.$(".dw")) === null);
   }),
 
-  part("short dialog", PHONE, async (page) => {
+  () => part("short dialog", PHONE, async (page) => {
     await press(page, '[data-start="keyboard"] [data-act="globe-remove"]');
     const s = await state(page);
     check("a short dialog keeps its own height", s.height < s.vh / 2 && s.foot.bottom <= s.vh + 1, s.height);
     await shot(page, "phone-short-dialog");
   }),
 
-  part("swipe", PHONE, async (page) => {
+  () => part("swipe", PHONE, async (page) => {
     const host = '[data-start="devices"]';
     await page.$eval(`${host} .ow-main`, (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
     await pause(300);
@@ -200,15 +200,16 @@ const parts = [
     check("a swipe right goes back", (await at()) === tabs[start], await at());
     await drag(page, [8, y], [220, y], { ms: 160, hold: 0 });
     check("the edge of the screen stays the phone's own", (await at()) === tabs[start], await at());
-    await page.$eval(`${host} [data-nav="general"]`, (e) => e.click());
+    const home = await page.$eval(`${host} .ow-range`, (e) => e.closest(".ow-page").dataset.page);
+    await page.$eval(`${host} [data-nav="${home}"]`, (e) => e.click());
     await page.$eval(`${host} .ow-page:not([hidden]) .ow-range`, (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
     await pause(300);
     const r = await page.$eval(`${host} .ow-page:not([hidden]) .ow-range`, (e) => (({ left, right, top, height }) => ({ left, right, y: top + height / 2 }))(e.getBoundingClientRect()));
     await drag(page, [r.right - 10, r.y], [r.left + 10, r.y], { ms: 160, hold: 0 });
-    check("a slider keeps its own drag", (await at()) === "general", await at());
+    check("a slider keeps its own drag", (await at()) === home, await at());
   }),
 
-  part("reduced motion", { ...PHONE, motion: false }, async (page) => {
+  () => part("reduced motion", { ...PHONE, motion: false }, async (page) => {
     await press(page, LONG);
     const s = await state(page);
     await page.touchscreen.tap(195, s.top + 15);
@@ -220,12 +221,12 @@ const parts = [
     ["desktop", { width: 1440, height: 900, touch: false }],
     ["ipad", { width: 820, height: 1180 }],
   ].flatMap(([name, size]) => [
-    part(name, size, async (page) => {
+    () => part(name, size, async (page) => {
       await press(page, LONG);
       check(`${name}: the app's own dialog, no drawer`, (await page.$(".ow-dlg")) && !(await page.$(".dw")));
       await shot(page, `${name}-dialog`);
     }),
-    part(`${name} list`, size, async (page) => {
+    () => part(`${name} list`, size, async (page) => {
       await press(page, SHORT);
       check(`${name}: the app's own list, no drawer`, (await page.$(".ow-pop")) && !(await page.$(".dw")));
       await shot(page, `${name}-list`);
@@ -233,7 +234,10 @@ const parts = [
   ]),
 ];
 
-await Promise.all(parts);
+// Three at a time: more would slow the finger down on a small runner.
+await Promise.all([0, 1, 2].map(async () => {
+  while (parts.length) await parts.shift()();
+}));
 await browser.close();
 
 const failed = results.filter((r) => !r.ok);
