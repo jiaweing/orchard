@@ -298,6 +298,7 @@
   .ow-stacked .ow-nav button { padding: 0 10px 0 8px; }
   .ow-stacked .ow-ver { display: none; }
   .ow-stacked .ow-main { flex: none; height: 560px; }
+  .ow-stacked .ow-page { touch-action: pan-y pinch-zoom; } /* a swipe to the side changes the page, see swipePages */
   .ow-stacked .ow-stack { margin: 16px 12px 24px 16px; }
   .ow-stacked .ow-diag { padding: 16px; }
   .ow-stacked .ow-row, .ow-stacked .ow-dev { flex-wrap: wrap; row-gap: 8px; margin-inline: 14px; }
@@ -463,17 +464,22 @@
     .feature + .feature { margin-top: 80px; }
   }
   /* Phones (under 768px): the demo's drop-down lists and dialogs open as a bottom drawer instead, the Credenza and
-     DropDrawer pattern (dialog or menu on desktop and iPad, drawer on a phone, same content). At most half the screen
-     tall: the title and the buttons stay put and the middle scrolls. Drag the handle down, tap outside or press Esc to close. */
+     DropDrawer pattern (dialog or menu on desktop and iPad, drawer on a phone, same content). It opens at half the screen
+     at most, and what does not fit there can be pulled up to nearly the full height (.dw-grow, .dw-full). The title and
+     the buttons stay put and the middle scrolls. Pull it down, tap outside or press Esc to close. */
   .dw-ov { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity .5s cubic-bezier(.32, .72, 0, 1); }
-  .dw { --dw-bg: var(--bg); position: fixed; inset: auto 0 0; z-index: 61; display: flex; flex-direction: column; max-height: 50vh; max-height: 50dvh;
+  .dw { --dw-bg: var(--bg); position: fixed; inset: auto 0 0; z-index: 61; display: flex; flex-direction: column; max-height: max(50vh, 300px); max-height: min(94dvh, max(50dvh, 300px));
     padding-bottom: env(safe-area-inset-bottom); background: var(--dw-bg); border-radius: 22px 22px 0 0; outline: none;
-    transform: translateY(100%); transition: transform .5s cubic-bezier(.32, .72, 0, 1); font: 15px/1.5 var(--text); color: var(--fg); text-align: left; }
+    transform: translateY(100%); transition: transform .5s cubic-bezier(.32, .72, 0, 1), height .5s cubic-bezier(.32, .72, 0, 1); font: 15px/1.5 var(--text); color: var(--fg); text-align: left; }
   @media (prefers-color-scheme: dark) { .dw { --dw-bg: var(--card); } }
   .dw-open.dw-ov { opacity: 1; }
   .dw-open.dw { transform: none; }
-  .dw-top { flex: none; touch-action: none; cursor: grab; padding: 12px 20px 10px; text-align: center; }
+  .dw-grow { height: max(50vh, 300px); height: min(94dvh, max(50dvh, 300px)); max-height: none; }
+  .dw-grow.dw-full { height: 94vh; height: 94dvh; }
+  .dw-top { position: relative; flex: none; touch-action: none; cursor: grab; padding: 12px 20px 10px; text-align: center; }
   .dw-top::before { content: ""; display: block; width: 100px; height: 6px; margin: 0 auto 14px; border-radius: 3px; background: var(--btn2); }
+  .dw-grab { position: absolute; top: 0; left: 50%; width: 132px; height: 44px; margin-left: -66px; padding: 0; border: 0; border-radius: 22px; background: none; cursor: inherit; -webkit-tap-highlight-color: transparent; }
+  .dw-grab:focus-visible { outline: 2px solid var(--ring); outline-offset: -4px; }
   .dw-title { margin: 0; font: 600 17px/24px var(--display); letter-spacing: 0; }
   .dw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 4px; }
   .dw-body p { margin: 0; white-space: pre-line; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
@@ -1138,10 +1144,29 @@
       document.body.appendChild(el);
       document.documentElement.style.overflow = 'hidden';
       dw = { ov: ov, el: el, shut: shut, opener: o.opener || document.activeElement, onClose: o.onClose };
+      var body = el.querySelector('.dw-body'), top = el.querySelector('.dw-top'), grab = null;
+      // What fits keeps its own height. The rest opens at half the screen and can be pulled up.
+      var grow = body.scrollHeight > body.clientHeight + 1, full = false;
+      if (grow) {
+        el.classList.add('dw-grow');
+        grab = document.createElement('button');
+        grab.type = 'button';
+        grab.className = 'dw-grab';
+        top.insertBefore(grab, top.firstChild);
+        setFull(false);
+      }
+      function setFull(on) {
+        if (!grow) return;
+        if (on !== full && navigator.vibrate) navigator.vibrate(8);
+        full = on;
+        el.classList.toggle('dw-full', on);
+        grab.setAttribute('aria-expanded', on);
+        grab.setAttribute('aria-label', on ? 'Make smaller' : 'Make taller');
+      }
       void el.offsetHeight;
       ov.classList.add('dw-open');
       el.classList.add('dw-open');
-      var body = el.querySelector('.dw-body'), f = (o.focus && el.querySelector(o.focus)) || el;
+      var f = (o.focus && el.querySelector(o.focus)) || el;
       f.focus({ preventScroll: true });
       if (f !== el && body.contains(f)) body.scrollTop = f.offsetTop - body.offsetTop - (body.clientHeight - f.offsetHeight) / 2;
       ov.addEventListener('click', function () { closeDrawer(true); });
@@ -1152,33 +1177,76 @@
         else if (e.key === 'Tab' && list.length) { e.preventDefault(); list[(i + (e.shiftKey ? list.length - 1 : 1) + list.length) % list.length].focus(); }
         else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement.classList.contains('dw-opt')) {
           e.preventDefault();
+          list = [].slice.call(el.querySelectorAll('.dw-opt'));
+          i = list.indexOf(document.activeElement);
           list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
         }
       });
-      // Drag the handle down to close: past a third of the drawer, or a quick flick.
-      var top = el.querySelector('.dw-top'), y0 = null, t0 = 0, dy = 0;
-      top.addEventListener('pointerdown', function (e) {
-        if (e.button !== 0) return;
-        y0 = e.clientY; t0 = Date.now(); dy = 0;
-        top.setPointerCapture(e.pointerId);
-        el.style.transition = ov.style.transition = 'none';
-      });
-      top.addEventListener('pointermove', function (e) {
-        if (y0 === null) return;
-        dy = Math.max(0, e.clientY - y0);
-        el.style.transform = 'translateY(' + dy + 'px)';
-        ov.style.opacity = 1 - dy / el.offsetHeight;
-      });
+      // Dragging. Above half height the drawer changes its height, so the buttons stay on the screen; below it, it slides out.
+      // Let go past a third of the half height and it closes. A quick flick goes one step: full, half, closed.
+      var y0 = null, h0 = 0, h = 0, moved = false, trail = [];
+      function tall() { return window.innerHeight * 0.94; }
+      function rest() { return grow ? Math.min(tall(), Math.max(window.innerHeight / 2, 300)) : h0; }
+      function grip(y) { y0 = y; h0 = h = el.offsetHeight; moved = false; trail = []; }
+      function pull(y) {
+        if (!moved) {
+          if (Math.abs(y - y0) < 6) return;
+          moved = true;
+          y0 = y;
+          el.style.transition = ov.style.transition = 'none';
+        }
+        h = h0 - (y - y0);
+        trail.push([Date.now(), y]);
+        var low = rest(), down = Math.max(0, low - h);
+        if (grow) el.style.height = Math.max(low, Math.min(tall(), h)) + 'px';
+        el.style.transform = 'translateY(' + down + 'px)';
+        ov.style.opacity = 1 - down / low;
+      }
       function drop() {
         if (y0 === null) return;
-        var fast = dy > 20 && dy / Math.max(1, Date.now() - t0) > 0.5;
         y0 = null;
+        if (!moved) return;
+        var now = Date.now(), low = rest(), t = trail.filter(function (p) { return now - p[0] < 100; }), a = t[0], z = t[t.length - 1];
+        var speed = t.length > 1 ? (z[1] - a[1]) / Math.max(1, z[0] - a[0]) : 0; // px per ms, down is positive
+        var close = h < low * 2 / 3 || (speed > 0.5 && h < low - 20);
         el.style.transition = ov.style.transition = '';
-        if (dy > el.offsetHeight / 3 || fast) closeDrawer(true);
-        else el.style.transform = ov.style.opacity = '';
+        setFull(!close && (speed < -0.5 || (speed <= 0.5 && h > (low + tall()) / 2)));
+        if (close) closeDrawer(true);
+        else el.style.height = el.style.transform = ov.style.opacity = '';
       }
+      // The handle and the title, with a finger or a mouse. A tap on the handle switches between both heights.
+      top.addEventListener('pointerdown', function (e) { if (e.button === 0) grip(e.clientY); });
+      top.addEventListener('pointermove', function (e) {
+        if (y0 === null) return;
+        if (!e.buttons) { drop(); return; }
+        pull(e.clientY);
+        if (moved && !top.hasPointerCapture(e.pointerId)) top.setPointerCapture(e.pointerId);
+      });
       top.addEventListener('pointerup', drop);
       top.addEventListener('pointercancel', drop);
+      if (grab) grab.addEventListener('click', function (e) { if (!e.detail || !moved) setFull(!full); });
+      // A finger anywhere else moves the drawer too, except where the text has to scroll: up at full height, and down
+      // while the text is not at its top. Once the browser scrolls, its touchmove can no longer be cancelled.
+      var from = null, dragging = false;
+      el.addEventListener('touchstart', function (e) {
+        if (dragging) { dragging = false; drop(); }
+        from = e.touches.length === 1 && !top.contains(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, text: body.contains(e.target) } : null;
+      }, { passive: true });
+      el.addEventListener('touchmove', function (e) {
+        if (!from || !e.cancelable) return;
+        var y = e.touches[0].clientY, dy = y - from.y;
+        if (!dragging) {
+          if (!dy || Math.abs(e.touches[0].clientX - from.x) > Math.abs(dy)) return;
+          if (from.text && (dy < 0 ? full || !grow : body.scrollTop > 0)) return;
+          dragging = true;
+          grip(y);
+        }
+        e.preventDefault();
+        pull(y);
+      }, { passive: false });
+      ['touchend', 'touchcancel'].forEach(function (t) {
+        el.addEventListener(t, function () { from = null; if (dragging) { dragging = false; drop(); } });
+      });
     }
     function closeDrawer(focus, now) {
       if (!dw) return;
@@ -1187,11 +1255,11 @@
       d.shut.forEach(function (c) { c.inert = false; });
       document.documentElement.style.overflow = '';
       d.ov.style.pointerEvents = d.el.style.pointerEvents = 'none';
-      d.el.style.transform = d.ov.style.opacity = '';
+      d.el.style.height = d.el.style.transform = d.ov.style.opacity = '';
       d.ov.classList.remove('dw-open');
       d.el.classList.remove('dw-open');
       function rm() { if (!gone) { gone = true; d.ov.remove(); d.el.remove(); } }
-      if (now || reduced.matches) rm(); else { d.el.addEventListener('transitionend', rm); setTimeout(rm, 600); }
+      if (now || reduced.matches) rm(); else { d.el.addEventListener('transitionend', function (e) { if (e.target === d.el && e.propertyName === 'transform') rm(); }); setTimeout(rm, 600); }
       if (d.onClose) d.onClose();
       if (focus && d.opener && d.opener.focus) d.opener.focus({ preventScroll: true });
     }
@@ -1391,6 +1459,35 @@
     // Close when the page scrolls, but not for the tail of a smooth scroll that was already running when the list opened.
     document.addEventListener('scroll', function (e) { if (pop && Date.now() - pop.t > 250 && !pop.ul.contains(e.target)) closePop(false); }, true);
 
+    // Phones: a flick to the side in the demo's page goes to the next or previous settings page, as in the list above it.
+    // The edges of the screen belong to the phone's own Back gesture, and sliders and wide text keep their own.
+    function sideways(el, end) {
+      for (; el && el !== end; el = el.parentElement) {
+        if (el.matches('.ow-range') || (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX))) return true;
+      }
+      return false;
+    }
+    function swipePages(root) {
+      var main = root.querySelector('.ow-main'), from = null;
+      main.addEventListener('touchstart', function (e) {
+        var t = e.touches[0];
+        from = phone.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !sideways(e.target, main) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+      }, { passive: true });
+      main.addEventListener('touchcancel', function () { from = null; });
+      main.addEventListener('touchend', function (e) {
+        if (!from) return;
+        var dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y, quick = Date.now() - from.at < 700;
+        from = null;
+        if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+        var tabs = [].slice.call(root.querySelectorAll('[data-nav]')), step = dx < 0 ? 1 : -1;
+        var next = tabs[tabs.findIndex(function (b) { return b.dataset.nav === root.dataset.page; }) + step];
+        if (!next) return;
+        show(root, next.dataset.nav);
+        var page = root.querySelector('.ow-page:not([hidden])');
+        if (!reduced.matches && page.animate) page.animate([{ transform: 'translateX(' + 32 * step + 'px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 250, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+      });
+    }
+
     // Build every window, then keep each one at the app's size scaled to its column, or stacked on a narrow screen.
     var hosts = [].slice.call(document.querySelectorAll('.ow-host')), fhost = document.querySelector('.owf-host');
     hosts.forEach(function (h) {
@@ -1403,6 +1500,7 @@
         if (b && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openSel(b, true); }
       });
       show(root, h.dataset.start);
+      swipePages(root);
       h.classList.add('ow-ready');
     });
     if (fhost) {
