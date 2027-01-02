@@ -126,6 +126,13 @@ A Major, the copyright and the same version. They come from `Directory.Build.pro
 [installer/Orchard.iss](../installer/Orchard.iss). `tools/release.ps1` checks each exe before packaging,
 `tools/test-installer.ps1` checks the Settings, Apps entry, and the updater rewrites that entry's publisher.
 
+## winget
+
+Orchard is `jiaweing.Orchard` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jiaweing/Orchard).
+After a release, run the "Winget" workflow: it makes the manifest for the new version from the one that is published,
+checks it on clean x64 and Arm machines (install, update, start, remove) and keeps it as an artifact. Send those three
+files to winget-pkgs as one pull request. Older copies from winget also update themselves, so a late manifest does no harm.
+
 ## Uninstall
 
 Settings > Apps > Installed apps > Orchard > Uninstall (the installer's uninstaller), or

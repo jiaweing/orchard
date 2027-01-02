@@ -33,6 +33,12 @@
 2. Open it. Windows warning? **More info**, then **Run anyway**.
 3. Pair or plug in your devices, then click the Orchard tray icon.
 
+Or with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```powershell
+winget install jiaweing.Orchard
+```
+
 Scripted installs: each release also has a zip for x64 and one for Arm, with `install.ps1` inside.
 
 <p>

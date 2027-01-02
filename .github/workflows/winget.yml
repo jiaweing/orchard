@@ -1,0 +1,46 @@
+# Makes the winget manifest for a release and installs, updates and removes Orchard with it on clean Windows machines
+# (x64 and Arm). Run it by hand after a release; the manifest to send to microsoft/winget-pkgs is in the artifact.
+# It publishes nothing. Public repo only (GitHub-hosted runners are free there).
+name: Winget
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to make the manifest for (empty means the newest release)
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Make the manifest and test it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $version = "$env:VERSION" -replace '^v', ''
+          if (-not $version) { $version = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) -replace '^v', '' }
+          ./.github/scripts/winget-test.ps1 -Version $version -Out (Join-Path $env:RUNNER_TEMP 'manifest')
+      - name: Keep the manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifest-${{ matrix.os }}
+          path: ${{ runner.temp }}/manifest/
+          retention-days: 14
