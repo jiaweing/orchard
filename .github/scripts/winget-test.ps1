@@ -20,10 +20,28 @@ function Assert([bool]$Ok, [string]$What) {
     if (-not $Ok) { throw $What }
 }
 
+# A window nobody can answer would hold winget forever: after 90 seconds, say what is open and end it.
 function Invoke-Winget {
     Write-Host "> winget $args"
+    $watch = Start-ThreadJob {
+        Start-Sleep -Seconds 90
+        Get-CimInstance Win32_Process |
+            Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-3) -or $_.Name -match 'winget|Orchard|smartscreen|consent' } |
+            ForEach-Object {
+                $title = (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
+                '{0} (from {1}) window "{2}": {3}' -f $_.Name, $_.ParentProcessId, $title, $_.CommandLine
+            }
+        Get-Process winget, WindowsPackageManagerServer, Orchard-Setup* -ErrorAction SilentlyContinue | Stop-Process -Force
+    }
     & winget @args | Where-Object { $_ -match '\w' } | Out-Host
-    Assert ($LASTEXITCODE -eq 0) "winget $($args[0]) ends with code $LASTEXITCODE"
+    $code = $LASTEXITCODE
+    $open = Receive-Job $watch
+    Remove-Job $watch -Force
+    if ($open) {
+        Write-Host 'winget did not end in 90 seconds. Open at that time:'
+        $open | Out-Host
+    }
+    Assert ($code -eq 0) "winget $($args[0]) ends with code $code"
 }
 
 function Get-Installed {
