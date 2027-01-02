@@ -1,0 +1,2 @@
+# The app opens a new issue with the problem report filled in. That needs blank issues.
+blank_issues_enabled: true

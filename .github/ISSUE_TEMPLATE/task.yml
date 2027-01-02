@@ -1,0 +1,20 @@
+name: Task
+description: Upkeep, docs, tests or other planned work that is not a bug or a feature.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: The work, and why it is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Things someone can check once it is finished, one per line.
+      placeholder: |-
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
