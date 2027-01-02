@@ -157,7 +157,7 @@
   .ow-nav { position: relative; isolation: isolate; display: flex; flex-direction: column; }
   .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 12px; border-radius: 18px; transition: background-color .15s var(--o-ease); }
   .ow-nav button > * { opacity: .72; }
-  .ow-nav button:hover { background: var(--o-nav-h); }
+  @media (hover: hover) { .ow-nav button:hover { background: var(--o-nav-h); } } /* a finger leaves no hover behind on a tab it has left */
   .ow-nav button[aria-current="page"] { background: var(--o-nav-a); font-weight: 500; }
   .ow-nav button[aria-current="page"] > * { opacity: 1; }
   /* Only while the pages slide on a phone: one mark that moves, in place of the open page's own fill. */
