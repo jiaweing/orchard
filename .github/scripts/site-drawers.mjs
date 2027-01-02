@@ -78,6 +78,7 @@ async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150, held, step
   const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
   await page.evaluate(() => {
     window.seen = [];
+    addEventListener("touchend", (e) => { window.lifted = e.timeStamp; }, { capture: true, once: true, passive: true });
     window.look = (e) => window.seen.push([e.timeStamp, e.touches[0].clientX, e.touches[0].clientY]);
     addEventListener("touchmove", window.look, { capture: true, passive: true });
   });
@@ -100,6 +101,9 @@ async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150, held, step
     return a && z !== a ? +(Math.hypot(z[1] - a[1], z[2] - a[2]) / (z[0] - a[0])).toFixed(2) : 0;
   });
 }
+
+/** A busy machine can keep the finger still before it lets go, which is no flick to the page either. */
+const stalled = (page) => page.evaluate(() => !window.seen.length || window.lifted - window.seen.at(-1)[0] > 80);
 
 /** A part of the run; a failure inside it is one failed check, and the rest still runs. */
 async function part(name, size, run) {
@@ -367,8 +371,9 @@ const parts = [
       const s = await look();
       check("reduced motion: nothing moves", s.rest && s.pages[tabs[0]] === 0, JSON.stringify(s.left));
     } });
-    await drag(page, [320, y], [180, y], { ms: 120, hold: 0 });
-    check("reduced motion: a flick still opens the next page", (await name()) === tabs[1], await name());
+    let speed = await drag(page, [320, y], [180, y], { ms: 120, hold: 0 });
+    for (let more = 2; more && (await stalled(page)); more--) speed = await drag(page, [320, y], [180, y], { ms: 120, hold: 0 });
+    check("reduced motion: a flick still opens the next page", (await name()) === tabs[1], `${await name()}, finger at ${speed} px/ms`);
   }),
 
   () => part("slide on a desktop", { width: 1440, height: 900, touch: false }, async (page) => {
