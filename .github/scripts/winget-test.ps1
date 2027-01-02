@@ -27,6 +27,7 @@ function Invoke-Winget {
         Start-Sleep -Seconds 90
         Get-CimInstance Win32_Process |
             Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-3) -or $_.Name -match 'winget|Orchard|smartscreen|consent' } |
+            Where-Object Name -notin 'svchost.exe', 'conhost.exe', 'WmiPrvSE.exe', 'RuntimeBroker.exe' |
             ForEach-Object {
                 $title = (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
                 '{0} (from {1}) window "{2}": {3}' -f $_.Name, $_.ParentProcessId, $title, $_.CommandLine
@@ -99,12 +100,16 @@ Stop-Orchard
 
 # The new manifest
 if ($published -ne $Version) {
-    # winget marks a download from a manifest file as unknown, and SmartScreen then waits for a click that nobody can give
-    # here. An install from the winget source, as above, has no such prompt. Off on GitHub's throwaway machines only.
+    # winget marks a download from a manifest file as unknown, and Windows (SmartScreen, then "Open File") waits for a
+    # click that nobody can give here. An install from the winget source, as above, has no such prompts. Off on GitHub's
+    # throwaway machines only.
     if ($env:GITHUB_ACTIONS) {
         $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
         New-Item $policy -Force | Out-Null
         Set-ItemProperty $policy -Name EnableSmartScreen -Value 0 -Type DWord
+        $files = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+        New-Item $files -Force | Out-Null
+        Set-ItemProperty $files -Name LowRiskFileTypes -Value '.exe'
     }
     Invoke-Winget upgrade --manifest $Out --silent --accept-package-agreements @common
 }
