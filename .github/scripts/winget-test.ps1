@@ -55,9 +55,8 @@ foreach ($file in "$id.yaml", "$id.installer.yaml", "$id.locale.en-US.yaml") {
 }
 
 # winget itself
-# The manifest uses format 1.28, so an older winget than that warns about it.
-if (-not (Get-Command winget -ErrorAction SilentlyContinue) -or [version](((winget --version) -replace '^v', '') -replace '-.*$', '') -lt [version]'1.28') {
-    Write-Host 'This machine has no winget or an old one: installing the newest.'
+if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    Write-Host 'This machine has no winget: installing the newest.'
     Install-PackageProvider NuGet -Force -ErrorAction SilentlyContinue | Out-Null
     Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery
     Repair-WinGetPackageManager -AllUsers -Latest
@@ -65,7 +64,13 @@ if (-not (Get-Command winget -ErrorAction SilentlyContinue) -or [version](((wing
 }
 Write-Host "winget $(winget --version)"
 Invoke-Winget settings --enable LocalManifestFiles
-Invoke-Winget validate --manifest $Out --disable-interactivity
+
+# A winget older than the manifest's format (1.28) only warns that it does not know it, and installs it all the same.
+& winget validate --manifest $Out --disable-interactivity | Where-Object { $_ -match '\w' } | Out-Host
+$validated = $LASTEXITCODE
+$old = [version](((winget --version) -replace '^v', '') -replace '-.*$', '') -lt [version]'1.28'
+$warnings = -1978335192 # 0x8A150028, valid with warnings
+Assert ($validated -eq 0 -or ($old -and $validated -eq $warnings)) "winget validate ends with code $validated"
 
 # As anybody would install it today
 Invoke-Winget source update --name winget --disable-interactivity
