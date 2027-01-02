@@ -55,8 +55,9 @@ foreach ($file in "$id.yaml", "$id.installer.yaml", "$id.locale.en-US.yaml") {
 }
 
 # winget itself
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    Write-Host 'This machine has no winget yet: installing it.'
+# The manifest uses format 1.28, so an older winget than that warns about it.
+if (-not (Get-Command winget -ErrorAction SilentlyContinue) -or [version](((winget --version) -replace '^v', '') -replace '-.*$', '') -lt [version]'1.28') {
+    Write-Host 'This machine has no winget or an old one: installing the newest.'
     Install-PackageProvider NuGet -Force -ErrorAction SilentlyContinue | Out-Null
     Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery
     Repair-WinGetPackageManager -AllUsers -Latest
