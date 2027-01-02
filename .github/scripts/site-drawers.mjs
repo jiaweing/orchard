@@ -29,6 +29,7 @@ const browser = await puppeteer.launch({
 async function open({ width, height, touch = true, motion = true }) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
+  page.on("console", (m) => m.text().startsWith("tap:") && console.log(m.text()));
   page.on("pageerror", (e) => check("no script error", false, e.message));
   await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: touch, hasTouch: touch });
   await page.emulateMediaFeatures([
@@ -303,12 +304,16 @@ const parts = [
     const tapped = async (id) => {
       const way = page.evaluate(() => new Promise((done) => {
         const host = document.querySelector('[data-start="devices"]'), seen = [];
+        // Ends also when no click comes or the browser draws nothing, and then says which.
+        let clicks = 0;
+        setTimeout(() => { if (!clicks || !seen.done) console.log(`tap: ${clicks} clicks, ${seen.length} frames, ${document.visibilityState}`); done(seen); }, 4000);
         host.querySelector(".ow-nav").addEventListener("click", () => {
           const from = performance.now();
+          clicks += 1;
           (function next() {
             const mark = host.querySelector(".ow-nav > i").getBoundingClientRect();
             seen.push({ x: new DOMMatrix(getComputedStyle(host.querySelector(".ow-track")).transform).e, mark: mark.left, top: mark.top, pages: host.querySelectorAll(".ow-page:not([hidden])").length });
-            if (performance.now() - from < 600) requestAnimationFrame(next); else done(seen);
+            if (performance.now() - from < 600) requestAnimationFrame(next); else { seen.done = true; done(seen); }
           })();
         }, { once: true });
       }));
@@ -330,7 +335,18 @@ const parts = [
     const fresh = await page.$eval('[data-start="devices"] .ow-page:not([hidden])', (e) => e.scrollTop);
     check("from a scrolled page the next one starts on top", fresh === 0 && (await name()) === tabs[3], `${await name()} at ${fresh}`);
 
-    await tapped(last);
+    // A tap soon after a flick, a few times over, and one that comes while the pages still move.
+    for (const id of [tabs[1], last, tabs[2]]) {
+      await tapped(id);
+      check(`a tap after a slide opens ${id}`, (await name()) === id, await name());
+      await drag(page, [180, y], [320, y], { ms: 120, hold: 0 });
+    }
+    await page.tap(`[data-start="devices"] [data-nav="${first}"]`);
+    await pause(80);
+    await page.tap(`[data-start="devices"] [data-nav="${last}"]`);
+    await pause(600);
+    check("a tap while the pages move takes over", (await name()) === last, await name());
+    await clean("a tap while the pages move");
     await drag(page, [300, y], [100, y], { ms: 500, held: async () => {
       s = await look();
       check("the last page gives way a little", s.pages[last] < -30 && s.pages[last] > -70, JSON.stringify(s.pages));
