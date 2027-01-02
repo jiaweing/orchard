@@ -99,6 +99,13 @@ Stop-Orchard
 
 # The new manifest
 if ($published -ne $Version) {
+    # winget marks a download from a manifest file as unknown, and SmartScreen then waits for a click that nobody can give
+    # here. An install from the winget source, as above, has no such prompt. Off on GitHub's throwaway machines only.
+    if ($env:GITHUB_ACTIONS) {
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+        New-Item $policy -Force | Out-Null
+        Set-ItemProperty $policy -Name EnableSmartScreen -Value 0 -Type DWord
+    }
     Invoke-Winget upgrade --manifest $Out --silent --accept-package-agreements @common
 }
 $app = Get-Installed
