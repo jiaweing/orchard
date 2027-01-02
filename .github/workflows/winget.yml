@@ -1,5 +1,5 @@
 # Makes the winget manifest for a release and installs, updates and removes Orchard with it on clean Windows machines
-# (x64 and Arm). Run it by hand after a release; the manifest to send to microsoft/winget-pkgs is in the artifact.
+# (x64 and Arm). Run it by hand after a release (it also runs when the check itself changes); the manifest to send to microsoft/winget-pkgs is in the artifact.
 # It publishes nothing. Public repo only (GitHub-hosted runners are free there).
 name: Winget
 
@@ -9,6 +9,11 @@ on:
       version:
         description: Version to make the manifest for (empty means the newest release)
         default: ''
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/winget.yml
+      - .github/scripts/winget-test.ps1
 
 permissions:
   contents: read
