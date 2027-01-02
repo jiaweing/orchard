@@ -1549,23 +1549,28 @@
         if (!phone.matches || e.touches.length > 1 || t.clientX <= 24 || t.clientX >= window.innerWidth - 24 || sideways(on, main)) return;
         // Between phone and tablet width the window is drawn smaller than it is.
         var scale = main.getBoundingClientRect().width / main.clientWidth || 1;
-        var x = t.clientX, y = t.clientY, start = x, moving = false, moved = 0, recent = [];
+        var x = t.clientX, y = t.clientY, start = x, moving = false, moved = 0, recent = [{ at: e.timeStamp, x: x }];
         function stop() {
           on.removeEventListener('touchmove', move);
           on.removeEventListener('touchend', end);
           on.removeEventListener('touchcancel', end);
         }
         function move(e) {
-          var cx = e.touches[0].clientX, across = Math.abs(cx - x), down = Math.abs(e.touches[0].clientY - y);
+          // The finger that began, not one that came later.
+          var f = [].slice.call(e.touches).filter(function (o) { return o.identifier === t.identifier; })[0];
+          if (!f) return;
+          var cx = f.clientX, across = Math.abs(cx - x), down = Math.abs(f.clientY - y);
           if (!moving) {
             if (e.touches.length === 1 && Math.max(across, down) < 8) return;
             if (e.touches.length > 1 || down > across) return stop();
             moving = true;
-            start = cx;
+            // From where its direction was clear: a busy page gets few moves, and the first may already be a whole flick.
+            start = x + Math.sign(cx - x) * 8;
             closePop(false);
             if (!reduced.matches) { rest(); lift(); }
           }
-          recent = recent.filter(function (r) { return e.timeStamp - r.at < 100; });
+          var late = recent.filter(function (r) { return e.timeStamp - r.at < 100; });
+          recent = late.length ? late : recent.slice(-1);
           recent.push({ at: e.timeStamp, x: cx });
           moved = (cx - start) / scale;
           if (reduced.matches) return;
@@ -1579,7 +1584,7 @@
         }
         function end(e) {
           var done = e.type === 'touchend';
-          if (done && e.touches.length && moving) return;
+          if (done && moving && [].slice.call(e.touches).some(function (o) { return o.identifier === t.identifier; })) return;
           stop();
           if (!moving) return;
           var first = recent[0], last = recent[recent.length - 1], next = moved && toward(moved);

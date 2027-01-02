@@ -73,8 +73,7 @@ const state = (page) =>
  * The steps go out on time and do not wait for the page's answer, as a real finger does not either.
  * `held` runs while the finger is still down. Returns the speed the page saw, in px per ms.
  */
-async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150, held } = {}) {
-  const steps = Math.max(4, Math.round(ms / 16));
+async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150, held, steps = Math.max(4, Math.round(ms / 16)) } = {}) {
   const cdp = await page.createCDPSession();
   const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
   await page.evaluate(() => {
@@ -291,6 +290,12 @@ const parts = [
     await drag(page, [120, y], [220, y + 6], { ms: 90, hold: 0 });
     check("a flick goes back", (await name()) === first, await name());
     await clean("a flick");
+
+    await drag(page, [300, y], [180, y], { ms: 60, hold: 0, steps: 1 });
+    check("a flick that arrives as one move counts", (await name()) === second, await name());
+    await drag(page, [180, y], [300, y], { ms: 60, hold: 0, steps: 1 });
+    check("and so does the one back", (await name()) === first, await name());
+    await clean("one-move flicks");
 
     await drag(page, [100, y], [300, y], { ms: 500, held: async () => {
       s = await look();
