@@ -154,17 +154,24 @@
   .ow-brand { display: flex; align-items: center; margin: 10px 0 22px 10px; }
   .ow-brand svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
   .ow-brand span { margin: 0 0 1px 10px; font: 600 16px/21px var(--o-display); letter-spacing: 0; }
-  .ow-nav { display: flex; flex-direction: column; }
+  .ow-nav { position: relative; isolation: isolate; display: flex; flex-direction: column; }
   .ow-nav button { display: flex; align-items: center; height: 36px; margin: 1px 0; padding: 0 12px; border-radius: 18px; transition: background-color .15s var(--o-ease); }
   .ow-nav button > * { opacity: .72; }
   .ow-nav button:hover { background: var(--o-nav-h); }
   .ow-nav button[aria-current="page"] { background: var(--o-nav-a); font-weight: 500; }
   .ow-nav button[aria-current="page"] > * { opacity: 1; }
+  /* Only while the pages slide on a phone: one mark that moves, in place of the open page's own fill. */
+  .ow-nav > i { position: absolute; z-index: -1; display: none; border-radius: 18px; background: var(--o-nav-a); }
+  .ow-nav[data-sliding] > i { display: block; }
+  .ow-nav[data-sliding] button { background: none; }
+  @media (max-width: 767px) { .ow-nav button { transition: none; } }
   .ow-nav svg { width: 18px; height: 18px; stroke-width: 1.7; }
   .ow-nav span { margin: 0 0 1px 11px; }
   .ow-ver { margin: auto 0 0 10px; }
   .ow-main { position: relative; flex: 1; min-width: 0; }
+  .ow-track { position: relative; height: 100%; }
   .ow-page { height: 100%; overflow-x: hidden; overflow-y: auto; }
+  @media (max-width: 767px) { .ow-page { touch-action: pan-y pinch-zoom; } } /* to the side the pages follow the finger, see slidePages */
   :where(.ow, .owf) [hidden] { display: none !important; }
   .ow-page::-webkit-scrollbar { width: 8px; }
   .ow-page::-webkit-scrollbar-thumb { background: var(--o-scroll); border: 1px solid transparent; border-radius: 4px; background-clip: padding-box; }
@@ -298,7 +305,9 @@
   .ow-stacked .ow-nav button { padding: 0 10px 0 8px; }
   .ow-stacked .ow-ver { display: none; }
   .ow-stacked .ow-main { flex: none; height: 560px; }
-  .ow-stacked .ow-page { touch-action: pan-y pinch-zoom; } /* a swipe to the side changes the page, see swipePages */
+  /* The mark has to be seen while it follows a finger, so on a phone it is stronger than in the app. */
+  .ow-stacked .ow { --o-nav-a: rgba(0, 0, 0, .08); }
+  @media (prefers-color-scheme: dark) { .ow-stacked .ow { --o-nav-a: rgba(255, 255, 255, .16); } }
   .ow-stacked .ow-stack { margin: 16px 12px 24px 16px; }
   .ow-stacked .ow-diag { padding: 16px; }
   .ow-stacked .ow-row, .ow-stacked .ow-dev { flex-wrap: wrap; row-gap: 8px; margin-inline: 14px; }
@@ -1026,8 +1035,8 @@
         '<div class="ow-cap" aria-hidden="true">' +
         '<i><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i>' + CLOSE + '</i></div>' +
         '<div class="ow-client"><div class="ow-side"><div class="ow-brand">' + icon('ow-mark') + '<span>Orchard</span></div>' +
-        '<nav class="ow-nav" aria-label="Orchard settings pages">' + nav + '</nav>' + p('ow-hint ow-ver', 'Version ' + VERSION) + '</div>' +
-        '<div class="ow-main">' + generalPage() + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div>';
+        '<nav class="ow-nav" aria-label="Orchard settings pages"><i></i>' + nav + '</nav>' + p('ow-hint ow-ver', 'Version ' + VERSION) + '</div>' +
+        '<div class="ow-main"><div class="ow-track">' + generalPage() + devicesPage() + keyboardPage() + trackpadPage() + mousePage() + diagnosticsPage() + aboutPage() + '</div></div></div></div>';
     }
 
     function flyoutHTML() {
@@ -1345,7 +1354,7 @@
         result(root, 'trackpad', 'Demo: nothing was changed.');
       } else if (name === 'open-settings') {
         var hero = document.querySelector('.ow');
-        show(hero, 'general');
+        hero.slideTo('general');
         hero.querySelector('[data-nav="general"]').focus({ preventScroll: true });
         hero.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
       }
@@ -1353,7 +1362,7 @@
 
     function onClick(e) {
       var root = e.currentTarget, t = e.target, el;
-      if ((el = t.closest('[data-nav]'))) return show(root, el.dataset.nav);
+      if ((el = t.closest('[data-nav]'))) return root.slideTo(el.dataset.nav);
       if ((el = t.closest('.ow-switch'))) return set(el.dataset.k, !isOn(el.dataset.k), root);
       if ((el = t.closest('.ow-sel'))) return openSel(el, e.detail === 0);
       if ((el = t.closest('[data-act]'))) return act(el.dataset.act, root);
@@ -1459,7 +1468,7 @@
     // Close when the page scrolls, but not for the tail of a smooth scroll that was already running when the list opened.
     document.addEventListener('scroll', function (e) { if (pop && Date.now() - pop.t > 250 && !pop.ul.contains(e.target)) closePop(false); }, true);
 
-    // Phones: a flick to the side in the demo's page goes to the next or previous settings page, as in the list above it.
+    // Phones: the settings pages slide. The page and the mark on the list above it follow the finger, and a tap slides the same way.
     // The edges of the screen belong to the phone's own Back gesture, and sliders and wide text keep their own.
     function sideways(el, end) {
       for (; el && el !== end; el = el.parentElement) {
@@ -1467,25 +1476,122 @@
       }
       return false;
     }
-    function swipePages(root) {
-      var main = root.querySelector('.ow-main'), from = null;
+    function slidePages(root) {
+      var main = root.querySelector('.ow-main'), track = main.firstElementChild, nav = root.querySelector('.ow-nav'), mark = nav.firstElementChild;
+      var ids = PAGES.map(function (pg) { return pg[0]; }), running = [], beside = null;
+      function page(id) { return track.querySelector('[data-page="' + id + '"]'); }
+      function toward(x) { return ids[ids.indexOf(root.dataset.page) - Math.sign(x)]; }
+      function place(id) {
+        var b = nav.querySelector('[data-nav="' + id + '"]');
+        return b && { left: b.offsetLeft, top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight };
+      }
+      // Where the mark is while the page is `x` away from its place. With nothing on that side it is pressed against the end.
+      function markAt(x) {
+        var at = place(root.dataset.page), to = place(toward(x)), share = Math.min(1, Math.abs(x) / main.clientWidth);
+        if (!to) to = { left: at.left + (x < 0 ? at.width : 0), top: at.top, width: 0, height: at.height };
+        Object.keys(at).forEach(function (n) { at[n] += (to[n] - at[n]) * share; });
+        return at;
+      }
+      function css(at) { return { left: at.left + 'px', top: at.top + 'px', width: at.width + 'px', height: at.height + 'px' }; }
+      function put(id, x, top) {
+        var el = page(id);
+        el.hidden = false;
+        el.inert = true;
+        el.style.cssText = 'position: absolute; top: 0; left: ' + x + 'px; width: 100%';
+        el.scrollTop = top;
+      }
+      function lift() { nav.dataset.sliding = ''; main.style.overflow = 'hidden'; }
+      // Nothing of a slide stays behind: no transform, no clip, no second page.
+      function rest() {
+        running.splice(0).forEach(function (a) { a.onfinish = null; a.cancel(); });
+        beside = null;
+        delete nav.dataset.sliding;
+        main.style.cssText = track.style.cssText = mark.style.cssText = '';
+        root.querySelectorAll('.ow-page').forEach(function (el) {
+          el.inert = false;
+          el.style.cssText = '';
+          el.hidden = el.dataset.page !== root.dataset.page;
+        });
+      }
+      function settle(x, from) {
+        var timing = { duration: 320, easing: 'cubic-bezier(.32, .72, 0, 1)' };
+        track.style.cssText = mark.style.cssText = '';
+        running = [
+          track.animate([{ transform: 'translateX(' + x + 'px)' }, { transform: 'translateX(0)' }], timing),
+          mark.animate([css(from), css(place(root.dataset.page))], timing)
+        ];
+        running[0].onfinish = rest;
+      }
+      // `x` is how far a finger has already moved the page.
+      function open(id, x) {
+        var old = root.dataset.page, step = Math.sign(ids.indexOf(id) - ids.indexOf(old));
+        if (!step) return;
+        if (!phone.matches || reduced.matches || !track.animate) {
+          show(root, id);
+          if (phone.matches) page(id).scrollTop = 0;
+          return;
+        }
+        if (!x) rest();
+        var from = markAt(x), top = page(old).scrollTop, el = page(id);
+        show(root, id);
+        beside = null;
+        el.inert = false;
+        el.style.cssText = '';
+        el.scrollTop = 0;
+        put(old, -step * main.clientWidth, top);
+        lift();
+        settle(step * main.clientWidth + x, from);
+      }
+      root.slideTo = function (id) { open(id, 0); };
+
       main.addEventListener('touchstart', function (e) {
-        var t = e.touches[0];
-        from = phone.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !sideways(e.target, main) ? { x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
+        var t = e.touches[0], on = e.target;
+        if (!phone.matches || e.touches.length > 1 || t.clientX <= 24 || t.clientX >= window.innerWidth - 24 || sideways(on, main)) return;
+        // Between phone and tablet width the window is drawn smaller than it is.
+        var scale = main.getBoundingClientRect().width / main.clientWidth || 1;
+        var x = t.clientX, y = t.clientY, start = x, moving = false, moved = 0, recent = [];
+        function stop() {
+          on.removeEventListener('touchmove', move);
+          on.removeEventListener('touchend', end);
+          on.removeEventListener('touchcancel', end);
+        }
+        function move(e) {
+          var cx = e.touches[0].clientX, across = Math.abs(cx - x), down = Math.abs(e.touches[0].clientY - y);
+          if (!moving) {
+            if (e.touches.length === 1 && Math.max(across, down) < 8) return;
+            if (e.touches.length > 1 || down > across) return stop();
+            moving = true;
+            start = cx;
+            closePop(false);
+            if (!reduced.matches) { rest(); lift(); }
+          }
+          recent = recent.filter(function (r) { return e.timeStamp - r.at < 100; });
+          recent.push({ at: e.timeStamp, x: cx });
+          moved = (cx - start) / scale;
+          if (reduced.matches) return;
+          var side = (moved && toward(moved)) || null;
+          if (beside && beside !== side) page(beside).hidden = true;
+          if (side && side !== beside) put(side, -Math.sign(moved) * main.clientWidth, 0);
+          beside = side;
+          if (!side) moved /= 4; // the first and the last page give way a little
+          track.style.transform = 'translateX(' + moved + 'px)';
+          Object.assign(mark.style, css(markAt(moved)));
+        }
+        function end(e) {
+          var done = e.type === 'touchend';
+          if (done && e.touches.length && moving) return;
+          stop();
+          if (!moving) return;
+          var first = recent[0], last = recent[recent.length - 1], next = moved && toward(moved);
+          var speed = e.timeStamp - last.at > 80 ? 0 : (last.x - first.x) / Math.max(1, last.at - first.at);
+          var turns = Math.abs(speed) > 0.3 ? Math.sign(speed) === Math.sign(moved) : Math.abs(moved) > main.clientWidth / 2;
+          if (done && next && turns) open(next, reduced.matches ? 0 : moved);
+          else if (!reduced.matches) settle(moved, markAt(moved));
+        }
+        on.addEventListener('touchmove', move, { passive: true });
+        on.addEventListener('touchend', end);
+        on.addEventListener('touchcancel', end);
       }, { passive: true });
-      main.addEventListener('touchcancel', function () { from = null; });
-      main.addEventListener('touchend', function (e) {
-        if (!from) return;
-        var dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y, quick = e.timeStamp - from.at < 700;
-        from = null;
-        if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-        var tabs = [].slice.call(root.querySelectorAll('[data-nav]')), step = dx < 0 ? 1 : -1;
-        var next = tabs[tabs.findIndex(function (b) { return b.dataset.nav === root.dataset.page; }) + step];
-        if (!next) return;
-        show(root, next.dataset.nav);
-        var page = root.querySelector('.ow-page:not([hidden])');
-        if (!reduced.matches && page.animate) page.animate([{ transform: 'translateX(' + 32 * step + 'px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 250, easing: 'cubic-bezier(.32, .72, 0, 1)' });
-      });
     }
 
     // Build every window, then keep each one at the app's size scaled to its column, or stacked on a narrow screen.
@@ -1500,7 +1606,7 @@
         if (b && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openSel(b, true); }
       });
       show(root, h.dataset.start);
-      swipePages(root);
+      slidePages(root);
       h.classList.add('ow-ready');
     });
     if (fhost) {

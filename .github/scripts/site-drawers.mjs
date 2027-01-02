@@ -1,4 +1,4 @@
-// Pulls the landing page's drawers about with a real (synthetic) finger on a
+// Pulls the landing page's drawers and the demo's settings pages about with a real (synthetic) finger on a
 // phone-size screen, checks what they do and takes a picture of each state.
 // Also checks that a desktop and an iPad still get the app's own dialog and list.
 //
@@ -70,9 +70,9 @@ const state = (page) =>
 /**
  * One finger from one point to another. `ms` is how long it takes; `hold` keeps it still before it lets go.
  * The steps go out on time and do not wait for the page's answer, as a real finger does not either.
- * Returns the speed the page saw, in px per ms.
+ * `held` runs while the finger is still down. Returns the speed the page saw, in px per ms.
  */
-async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150 } = {}) {
+async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150, held } = {}) {
   const steps = Math.max(4, Math.round(ms / 16));
   const cdp = await page.createCDPSession();
   const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
@@ -89,6 +89,7 @@ async function drag(page, [x0, y0], [x1, y1], { ms = 400, hold = 150 } = {}) {
     sent.push(send("touchMove", x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps));
   }
   if (hold) await pause(hold);
+  if (held) await held();
   sent.push(send("touchEnd"));
   await Promise.all(sent);
   await pause(750);
@@ -115,6 +116,35 @@ async function part(name, size, run) {
 const PHONE = { width: 390, height: 844 };
 const LONG = '[data-start="keyboard"] [data-act="globe-install"]';
 const SHORT = '[data-start="keyboard"] .ow-sel[data-k="layout"]';
+
+/** The demo window on top of the page, with its first settings page open, and what can be read from it. */
+async function slides(page) {
+  const host = '[data-start="devices"]';
+  const tabs = await page.$$eval(`${host} [data-nav]`, (all) => all.map((b) => b.dataset.nav));
+  await page.$eval(`${host} [data-nav="${tabs[0]}"]`, (e) => e.click());
+  await page.$eval(`${host} .ow-nav`, (e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 90, behavior: "instant" }));
+  await pause(600);
+  const look = () => page.$eval(host, (root) => {
+    const main = root.querySelector(".ow-main"), nav = root.querySelector(".ow-nav"), zero = main.getBoundingClientRect().left;
+    const box = (e) => (({ left, top, width }) => ({ left, top, width }))(e.getBoundingClientRect());
+    const open = [...root.querySelectorAll(".ow-page:not([hidden])")];
+    const left = [main, main.firstElementChild, nav.firstElementChild, ...root.querySelectorAll(".ow-page")]
+      .map((e) => e.getAttribute("style")).filter(Boolean);
+    if ("sliding" in nav.dataset) left.push("data-sliding");
+    if (open.length !== 1) left.push(`${open.length} pages`);
+    if (root.querySelector("[inert]")) left.push("inert");
+    return {
+      width: main.clientWidth,
+      pages: Object.fromEntries(open.map((e) => [e.dataset.page, e.getBoundingClientRect().left - zero])),
+      tabs: Object.fromEntries([...nav.querySelectorAll("[data-nav]")].map((b) => [b.dataset.nav, box(b)])),
+      mark: box(nav.firstElementChild),
+      left,
+      rest: left.length === 0,
+    };
+  });
+  const y = await page.$eval(`${host} .ow-main`, (e) => e.getBoundingClientRect().top + 60);
+  return { look, name: () => page.$eval(`${host} .ow`, (e) => e.dataset.page), tabs, y };
+}
 
 const parts = [
   () => part("long drawer", PHONE, async (page) => {
@@ -229,6 +259,104 @@ const parts = [
     const r = await page.$eval(`${host} .ow-page:not([hidden]) .ow-range`, (e) => (({ left, right, top, height }) => ({ left, right, y: top + height / 2 }))(e.getBoundingClientRect()));
     await drag(page, [r.right - 10, r.y], [r.left + 10, r.y], { ms: 160, hold: 0 });
     check("a slider keeps its own drag", (await at()) === home, await at());
+  }),
+
+  // The settings pages slide: the page and the mark on its tab follow the finger.
+  () => part("slide", PHONE, async (page) => {
+    const { look, name, tabs, y } = await slides(page);
+    const clean = async (after) => {
+      const s = await look();
+      check(`nothing is left behind after ${after}`, s.rest, JSON.stringify(s.left));
+    };
+    const first = tabs[0], second = tabs[1], last = tabs.at(-1);
+
+    let s = await look();
+    const width = s.width;
+    await shot(page, "slide-rest");
+    await drag(page, [330, y], [330 - 8 - width * 0.45, y + 6], { ms: 900, held: async () => {
+      s = await look();
+      check("a slow drag: the page follows the finger", near(s.pages[first], -width * 0.45, 12), JSON.stringify(s.pages));
+      check("a slow drag: the next page is right beside it", near(s.pages[second] - s.pages[first], width, 2), JSON.stringify(s.pages));
+      const part = -s.pages[first] / width, want = s.tabs[first].left + (s.tabs[second].left - s.tabs[first].left) * part;
+      check("a slow drag: the mark is as far between its tabs", near(s.mark.left, want, 2), `${s.mark.left}, should be ${want}`);
+      await shot(page, "slide-halfway");
+    } });
+    check("let go too early it springs back", (await name()) === first, await name());
+    await clean("a drag let go too early");
+
+    await drag(page, [340, y], [340 - 8 - width * 0.6, y], { ms: 900 });
+    check("a slow drag past the middle opens the next page", (await name()) === second, await name());
+    await clean("a slow drag");
+    await drag(page, [120, y], [220, y + 6], { ms: 90, hold: 0 });
+    check("a flick goes back", (await name()) === first, await name());
+    await clean("a flick");
+
+    await drag(page, [100, y], [300, y], { ms: 500, held: async () => {
+      s = await look();
+      check("the first page gives way a little", s.pages[first] > 30 && s.pages[first] < 70 && Object.keys(s.pages).length === 1, JSON.stringify(s.pages));
+      check("the mark is pressed against the start", near(s.mark.left, s.tabs[first].left, 1) && s.mark.width < s.tabs[first].width - 4, JSON.stringify(s.mark));
+      await shot(page, "slide-start");
+    } });
+    check("the first page comes back", (await name()) === first, await name());
+
+    // A tap across two tabs, seen while it slides. The list wraps, so this one also goes to another line.
+    const tapped = async (id) => {
+      const way = page.evaluate(() => new Promise((done) => {
+        const host = document.querySelector('[data-start="devices"]'), seen = [];
+        host.querySelector(".ow-nav").addEventListener("click", () => {
+          const from = performance.now();
+          (function next() {
+            const mark = host.querySelector(".ow-nav > i").getBoundingClientRect();
+            seen.push({ x: new DOMMatrix(getComputedStyle(host.querySelector(".ow-track")).transform).e, mark: mark.left, top: mark.top, pages: host.querySelectorAll(".ow-page:not([hidden])").length });
+            if (performance.now() - from < 600) requestAnimationFrame(next); else done(seen);
+          })();
+        }, { once: true });
+      }));
+      await page.tap(`[data-start="devices"] [data-nav="${id}"]`);
+      return way;
+    };
+    const way = (await tapped(tabs[2])).filter((f) => f.pages === 2);
+    const falls = way.every((f, i) => !i || f.x <= way[i - 1].x + 0.5);
+    check("a tap across two tabs slides the same way", way.length > 4 && way[0].x > width * 0.3 && falls, `${way.length} frames from ${way[0]?.x}`);
+    check("the mark slides with it", new Set(way.map((f) => Math.round(f.mark))).size > 3, way.length);
+    check("the tap opened its page", (await name()) === tabs[2], await name());
+    await clean("a tap");
+
+    // From a scrolled page: the new one starts on top.
+    await drag(page, [195, y + 300], [200, y + 40], { ms: 400 });
+    const scrolled = await page.$eval('[data-start="devices"] .ow-page:not([hidden])', (e) => e.scrollTop);
+    check("up and down the page still scrolls", scrolled > 100 && (await name()) === tabs[2], scrolled);
+    await drag(page, [320, y], [180, y], { ms: 120, hold: 0 });
+    const fresh = await page.$eval('[data-start="devices"] .ow-page:not([hidden])', (e) => e.scrollTop);
+    check("from a scrolled page the next one starts on top", fresh === 0 && (await name()) === tabs[3], `${await name()} at ${fresh}`);
+
+    await tapped(last);
+    await drag(page, [300, y], [100, y], { ms: 500, held: async () => {
+      s = await look();
+      check("the last page gives way a little", s.pages[last] < -30 && s.pages[last] > -70, JSON.stringify(s.pages));
+      await shot(page, "slide-end");
+    } });
+    check("the last page comes back", (await name()) === last, await name());
+    await clean("the end");
+  }),
+
+  () => part("slide without motion", { ...PHONE, motion: false }, async (page) => {
+    const { look, name, tabs, y } = await slides(page);
+    await drag(page, [320, y], [180, y], { ms: 300, held: async () => {
+      const s = await look();
+      check("reduced motion: nothing moves", s.rest && s.pages[tabs[0]] === 0, JSON.stringify(s.left));
+    } });
+    await drag(page, [320, y], [180, y], { ms: 120, hold: 0 });
+    check("reduced motion: a flick still opens the next page", (await name()) === tabs[1], await name());
+  }),
+
+  () => part("slide on a desktop", { width: 1440, height: 900, touch: false }, async (page) => {
+    const { look, name, tabs } = await slides(page);
+    await page.click(`[data-start="devices"] [data-nav="${tabs[3]}"]`);
+    const s = await look();
+    check("desktop: a click opens the page at once", s.rest && (await name()) === tabs[3], JSON.stringify(s.left));
+    await pause(300);
+    await shot(page, "slide-desktop");
   }),
 
   () => part("reduced motion", { ...PHONE, motion: false }, async (page) => {
